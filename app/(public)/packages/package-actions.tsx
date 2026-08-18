@@ -1,0 +1,343 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useMutation } from "@tanstack/react-query";
+import { Gift, ShoppingCart } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { FormField } from "@/components/ui/form-field";
+import { Spinner } from "@/components/ui/spinner";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+import { giftPackage, purchasePackage } from "./actions";
+import { MIN_PACKAGE_SESSIONS } from "./constants";
+import { PurchaseAuthGate } from "@/components/shared/purchase-auth-gate";
+import { useTranslations } from "next-intl";
+
+export interface PackageSummary {
+  id: string;
+  name: string;
+  pricePerTreatment: number;
+  numTreatments: number;
+}
+
+type Mode = "self" | "gift";
+
+/**
+ * The two CTAs on a package card and the modal behind them — patient notes
+ * P61, P62 and P63.
+ *
+ * Both CTAs open the same modal; gifting is a second step on top of the
+ * quantity choice rather than a separate flow, which is what P63 asks for.
+ */
+export function PackageActions({
+  pkg,
+  isLoggedIn,
+}: {
+  pkg: PackageSummary;
+  isLoggedIn: boolean;
+}) {
+  const router = useRouter();
+  const t = useTranslations("packages");
+  const [mode, setMode] = useState<Mode | null>(null);
+  const [step, setStep] = useState<"quantity" | "auth" | "recipient">("quantity");
+  // Tracked locally so authenticating inside the modal continues the purchase
+  // rather than reloading the page.
+  const [signedIn, setSignedIn] = useState(isLoggedIn);
+  const [sessions, setSessions] = useState(
+    Math.max(pkg.numTreatments || MIN_PACKAGE_SESSIONS, MIN_PACKAGE_SESSIONS)
+  );
+
+  const [recipientName, setRecipientName] = useState("");
+  const [deliveryMethod, setDeliveryMethod] = useState<"email" | "sms">("email");
+  const [contact, setContact] = useState("");
+  const [sendNow, setSendNow] = useState(true);
+  const [sendOn, setSendOn] = useState("");
+  const [message, setMessage] = useState("");
+
+  const total = useMemo(
+    () => Number((sessions * pkg.pricePerTreatment).toFixed(2)),
+    [sessions, pkg.pricePerTreatment]
+  );
+
+  const close = () => {
+    setMode(null);
+    setStep("quantity");
+  };
+
+  const { mutate: buy, isPending: isBuying } = useMutation({
+    mutationFn: () => purchasePackage(pkg.id, sessions),
+    onSuccess: (result) => {
+      if (result.success) {
+        toast.success(t("addedToWallet"));
+        close();
+        router.push("/packages?tab=mine");
+      } else toast.error(result.error ?? t("error"));
+    },
+  });
+
+  const { mutate: send, isPending: isSending } = useMutation({
+    mutationFn: () =>
+      giftPackage({
+        packageId: pkg.id,
+        sessions,
+        recipientName,
+        deliveryMethod,
+        recipientContact: contact,
+        sendOn: sendNow ? null : sendOn,
+        personalMessage: message,
+      }),
+    onSuccess: (result) => {
+      if (result.success) {
+        toast.success(sendNow ? t("giftSent") : t("giftScheduled"));
+        close();
+      } else toast.error(result.error ?? t("error"));
+    },
+  });
+
+  const openWith = (next: Mode) => {
+    setMode(next);
+    // P40 — an unauthenticated buyer configures the purchase first and then
+    // meets the gate, rather than being bounced to /login before they've
+    // decided anything.
+    setStep("quantity");
+  };
+
+  const canSend =
+    recipientName.trim().length > 0 &&
+    contact.trim().length > 0 &&
+    (sendNow || sendOn.length > 0);
+
+  return (
+    <>
+      {/* P61 — two CTAs replace the single "more details" link */}
+      <div className="mt-4 flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={() => openWith("self")}
+          className="flex h-[42px] items-center justify-center gap-2 rounded-[10px] bg-white/95 text-[15px] font-medium text-[#21544E] transition-colors hover:bg-white"
+        >
+          <ShoppingCart className="size-4" />
+          {t("buyForMyself")}
+        </button>
+        <button
+          type="button"
+          onClick={() => openWith("gift")}
+          className="flex h-[42px] items-center justify-center gap-2 rounded-[10px] border border-white/60 text-[15px] text-white transition-colors hover:bg-white/10"
+        >
+          <Gift className="size-4" />
+          {t("buyAsGift")}
+        </button>
+      </div>
+
+      <Dialog open={mode !== null} onOpenChange={(next) => !next && close()}>
+        <DialogContent className="max-w-[520px]">
+          <DialogHeader>
+            <DialogTitle>
+              {step === "auth"
+                ? t("continueToPayment")
+                : mode === "gift" && step === "recipient"
+                  ? t("recipientDetails")
+                  : pkg.name}
+            </DialogTitle>
+          </DialogHeader>
+
+          {step === "quantity" ? (
+            <div className="flex flex-col gap-4">
+              {/* P62 — quantity with a live total and a floor of 5 */}
+              <FormField label={t("sessionCount")} htmlFor="sessions">
+                <Input
+                  id="sessions"
+                  type="number"
+                  min={MIN_PACKAGE_SESSIONS}
+                  value={sessions}
+                  onChange={(e) => setSessions(Number(e.target.value) || 0)}
+                />
+              </FormField>
+              {sessions < MIN_PACKAGE_SESSIONS && (
+                <p className="text-[14px] text-destructive">
+                  {t("minSessions", { count: MIN_PACKAGE_SESSIONS })}
+                </p>
+              )}
+
+              <p className="rounded-[10px] bg-[#f4f7f7] p-3 text-[15px] text-foreground">
+                {sessions} × ₪{pkg.pricePerTreatment} ={" "}
+                <strong className="tabular-nums">₪{total}</strong>
+              </p>
+
+              <div className="flex gap-3">
+                {!signedIn ? (
+                  <Button
+                    disabled={sessions < MIN_PACKAGE_SESSIONS}
+                    onClick={() => setStep("auth")}
+                  >
+                    {t("continue")}
+                  </Button>
+                ) : mode === "self" ? (
+                  <Button
+                    disabled={sessions < MIN_PACKAGE_SESSIONS || isBuying}
+                    onClick={() => buy()}
+                  >
+                    {isBuying ? (
+                      <Spinner size="sm" className="border-white/30 border-t-white" />
+                    ) : (
+                      t("buyPackage")
+                    )}
+                  </Button>
+                ) : (
+                  <Button
+                    disabled={sessions < MIN_PACKAGE_SESSIONS}
+                    onClick={() => setStep("recipient")}
+                  >
+                    {t("continueToRecipient")}
+                  </Button>
+                )}
+                <Button variant="secondary" className="bg-[#f4f7f7]" onClick={close}>
+                  {t("cancel")}
+                </Button>
+              </div>
+            </div>
+          ) : step === "auth" ? (
+            /* P40–P44, scenario C — package purchase with no appointment */
+            <PurchaseAuthGate
+              summaryTitle={t("purchaseSummary")}
+              summaryLines={[
+                { label: t("packageLabel"), value: pkg.name },
+                { label: t("sessionCount"), value: String(sessions) },
+                { label: t("total"), value: `₪${total}` },
+              ]}
+              returnPath="/packages"
+              onAuthenticated={() => {
+                setSignedIn(true);
+                setStep(mode === "gift" ? "recipient" : "quantity");
+              }}
+            />
+          ) : (
+            /* P63 — the gift step, in the same modal */
+            <div className="flex flex-col gap-4">
+              <FormField label={t("recipientName")} htmlFor="recipientName" required>
+                <Input
+                  id="recipientName"
+                  value={recipientName}
+                  onChange={(e) => setRecipientName(e.target.value)}
+                />
+              </FormField>
+
+              <div className="flex flex-col gap-2">
+                <span className="text-[14px] font-medium text-foreground">{t("deliveryMethod")}</span>
+                <div className="flex gap-3">
+                  {(
+                    [
+                      { key: "email", labelKey: "email" },
+                      { key: "sms", labelKey: "sms" },
+                    ] as const
+                  ).map((option) => (
+                    <button
+                      key={option.key}
+                      type="button"
+                      onClick={() => setDeliveryMethod(option.key)}
+                      className={cn(
+                        "flex-1 rounded-[10px] border px-4 py-2.5 text-[15px] transition-colors",
+                        deliveryMethod === option.key
+                          ? "border-primary bg-primary/5 font-medium text-primary"
+                          : "border-border-input bg-white text-foreground"
+                      )}
+                    >
+                      {t(option.labelKey)}
+                    </button>
+                  ))}
+                </div>
+                <Input
+                  value={contact}
+                  onChange={(e) => setContact(e.target.value)}
+                  placeholder={deliveryMethod === "email" ? "name@example.com" : "050-0000000"}
+                  inputMode={deliveryMethod === "email" ? "email" : "tel"}
+                />
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <span className="text-[14px] font-medium text-foreground">{t("whenToSend")}</span>
+                <div className="flex gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setSendNow(true)}
+                    className={cn(
+                      "flex-1 rounded-[10px] border px-4 py-2.5 text-[15px] transition-colors",
+                      sendNow
+                        ? "border-primary bg-primary/5 font-medium text-primary"
+                        : "border-border-input bg-white text-foreground"
+                    )}
+                  >
+                    {t("now")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSendNow(false)}
+                    className={cn(
+                      "flex-1 rounded-[10px] border px-4 py-2.5 text-[15px] transition-colors",
+                      !sendNow
+                        ? "border-primary bg-primary/5 font-medium text-primary"
+                        : "border-border-input bg-white text-foreground"
+                    )}
+                  >
+                    {t("onDate")}
+                  </button>
+                </div>
+                {!sendNow && (
+                  <Input
+                    type="date"
+                    value={sendOn}
+                    min={new Date().toISOString().slice(0, 10)}
+                    onChange={(e) => setSendOn(e.target.value)}
+                  />
+                )}
+              </div>
+
+              <FormField label={t("personalMessage")} htmlFor="message">
+                <textarea
+                  id="message"
+                  value={message}
+                  maxLength={200}
+                  onChange={(e) => setMessage(e.target.value)}
+                  rows={3}
+                  className="w-full rounded-[10px] border border-border-input bg-white p-3 text-[15px]"
+                />
+                <span className="mt-1 block text-[13px] tabular-nums text-muted-foreground">
+                  {message.length}/200
+                </span>
+              </FormField>
+
+              <p className="rounded-[10px] bg-[#f4f7f7] p-3 text-[15px] text-foreground">
+                {sessions} {t("treatments")} · <strong className="tabular-nums">₪{total}</strong>
+              </p>
+
+              <div className="flex gap-3">
+                <Button disabled={!canSend || isSending} onClick={() => send()}>
+                  {isSending ? (
+                    <Spinner size="sm" className="border-white/30 border-t-white" />
+                  ) : (
+                    t("purchaseAndSend")
+                  )}
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="bg-[#f4f7f7]"
+                  onClick={() => setStep("quantity")}
+                >
+                  {t("back")}
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

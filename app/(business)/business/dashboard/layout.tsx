@@ -1,0 +1,83 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import { Home, Users, BarChart3, Wallet, CalendarClock, UserCog, Send } from "lucide-react";
+import { Logo } from "@/components/shared/logo";
+import { LanguageToggle } from "@/components/shared/language-toggle";
+import { fetchMyOrg } from "../actions";
+
+/**
+ * Org dashboard shell — B2B notes #17–#18.
+ *
+ * Five sidebar panels plus the persistent "send a gift" action in the topbar.
+ * Access is decided here rather than in middleware because org membership
+ * lives in `org_members`, not on `users.role`.
+ */
+
+const SIDEBAR = [
+  { href: "/business/dashboard", labelKey: "home", Icon: Home },
+  { href: "/business/dashboard/employees", labelKey: "employees", Icon: Users },
+  { href: "/business/dashboard/reports", labelKey: "reports", Icon: BarChart3 },
+  { href: "/business/dashboard/budget", labelKey: "budget", Icon: Wallet },
+  { href: "/business/dashboard/retainer", labelKey: "retainer", Icon: CalendarClock },
+  { href: "/business/dashboard/team", labelKey: "team", Icon: UserCog },
+] as const;
+
+export default async function BusinessDashboardLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const t = await getTranslations("business.dashboard");
+  const org = await fetchMyOrg();
+  // Not a member of any org — send them to register rather than showing an
+  // empty dashboard they can't populate.
+  if (!org) redirect("/business/register");
+
+  return (
+    <div className="min-h-screen bg-background">
+      {/* #18 — topbar carries one persistent action */}
+      <header className="sticky top-0 z-40 border-b border-border bg-white">
+        <div className="mx-auto flex h-[72px] max-w-[1400px] items-center justify-between px-4 md:px-8">
+          <div className="flex items-center gap-4">
+            <Logo href="/business/dashboard" />
+            <span className="hidden text-[15px] text-muted-foreground sm:inline">
+              {org.tradeName || org.legalName}
+            </span>
+          </div>
+          <div className="flex items-center gap-3">
+            {/* P3/T1 — every header carries the language switch */}
+            <LanguageToggle />
+            <Link
+              href="/business/send"
+              className="flex h-[42px] items-center gap-2 rounded-[10px] bg-accent px-5 text-[15px] font-medium text-[#102424]"
+            >
+              <Send className="size-4" />
+              {t("sendGift")}
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto flex max-w-[1400px] gap-8 px-4 py-8 md:px-8">
+        {/* Sidebar sits first in the DOM so it renders on the visual right */}
+        <aside className="hidden w-[220px] shrink-0 lg:block">
+          <nav className="sticky top-[96px] flex flex-col gap-1">
+            {SIDEBAR.map(({ href, labelKey, Icon }) => (
+              <Link
+                key={href}
+                href={href}
+                className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-[15px] text-foreground transition-colors hover:bg-white"
+              >
+                <Icon className="size-4 text-primary" />
+                {t(`nav.${labelKey}`)}
+              </Link>
+            ))}
+          </nav>
+        </aside>
+
+        <main className="min-w-0 flex-1">{children}</main>
+      </div>
+    </div>
+  );
+}

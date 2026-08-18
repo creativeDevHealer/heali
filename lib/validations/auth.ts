@@ -1,0 +1,105 @@
+import { z } from "zod";
+
+/**
+ * Auth form schemas — patient note P3 / therapist note T1.
+ *
+ * These are FACTORIES rather than plain constants because a Zod schema is built
+ * at module scope, where no translator exists, and its messages are rendered
+ * straight into the form. Passing the translator in is what lets one schema
+ * produce Hebrew or English error text without the consumer having to resolve
+ * every field's message by hand.
+ *
+ * Consumers build the schema once with `useMemo` and hand it to `zodResolver`,
+ * so `errors.field.message` arrives already translated.
+ */
+export type Translator = (key: string) => string;
+
+export function makeLoginSchema(t: Translator) {
+  return z.object({
+    email: z.string().email(t("invalidEmail")),
+    password: z.string().min(8, t("passwordMin")),
+  });
+}
+export type LoginValues = z.infer<ReturnType<typeof makeLoginSchema>>;
+
+// Patient notes #12 / #43 — the registration form now collects everything the
+// deleted /onboarding "personal details" step used to ask for, so a patient is
+// fully set up the moment they verify their email.
+//
+// "Confirm password" is deliberately gone (#12): the eye toggle on the password
+// field replaces it as the typo guard.
+export function makePatientRegisterSchema(t: Translator) {
+  return z.object({
+    fullName: z.string().trim().min(2, t("required")).max(80, t("nameTooLong")),
+    email: z.string().email(t("invalidEmail")),
+    password: z.string().min(8, t("passwordMin")).max(72, t("passwordMax")),
+    // Legal gate — must be actively checked, so `false` has to fail.
+    isOver18: z.literal(true, { message: t("confirmOver18") }),
+    dateOfBirth: z
+      .string()
+      .min(1, t("required"))
+      .refine((value) => {
+        const parsed = new Date(value);
+        if (Number.isNaN(parsed.getTime())) return false;
+        return parsed <= new Date();
+      }, t("invalidDateOfBirth")),
+    gender: z.enum(["male", "female", "other"], { message: t("selectGender") }),
+    city: z.string().min(1, t("required")),
+    phone: z.string().min(9, t("invalidPhone")),
+  });
+}
+export type PatientRegisterValues = z.infer<ReturnType<typeof makePatientRegisterSchema>>;
+
+export function makeClinicAddressSchema(t: Translator) {
+  return z.object({
+    city: z.string().min(1, t("selectCity")),
+    street: z.string().min(1, t("enterStreet")),
+  });
+}
+export type ClinicAddress = z.infer<ReturnType<typeof makeClinicAddressSchema>>;
+
+export function makePractitionerRegisterSchema(t: Translator) {
+  return z
+    .object({
+      fullName: z.string().trim().min(2, t("required")).max(80, t("nameTooLong")),
+      email: z.string().email(t("invalidEmail")),
+      password: z.string().min(8, t("passwordMin")).max(72, t("passwordMax")),
+      confirmPassword: z.string(),
+      phone: z.string().min(9, t("invalidPhone")),
+      // #6 — therapists are Male / Female only.
+      gender: z.enum(["male", "female"], { message: t("selectGender") }),
+      clinicAddresses: z.array(makeClinicAddressSchema(t)),
+      homeVisits: z.boolean(),
+    })
+    .refine((data) => data.password === data.confirmPassword, {
+      message: t("passwordsDoNotMatch"),
+      path: ["confirmPassword"],
+    })
+    .refine((data) => data.clinicAddresses.length > 0 || data.homeVisits, {
+      message: t("clinicOrHomeVisits"),
+      path: ["clinicAddresses"],
+    });
+}
+export type PractitionerRegisterValues = z.infer<
+  ReturnType<typeof makePractitionerRegisterSchema>
+>;
+
+export function makeForgotPasswordSchema(t: Translator) {
+  return z.object({
+    email: z.string().email(t("invalidEmail")),
+  });
+}
+export type ForgotPasswordValues = z.infer<ReturnType<typeof makeForgotPasswordSchema>>;
+
+export function makeResetPasswordSchema(t: Translator) {
+  return z
+    .object({
+      password: z.string().min(8, t("passwordMin")).max(72, t("passwordMax")),
+      confirmPassword: z.string(),
+    })
+    .refine((data) => data.password === data.confirmPassword, {
+      message: t("passwordsDoNotMatch"),
+      path: ["confirmPassword"],
+    });
+}
+export type ResetPasswordValues = z.infer<ReturnType<typeof makeResetPasswordSchema>>;

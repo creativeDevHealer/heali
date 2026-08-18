@@ -1,0 +1,558 @@
+"use server";
+
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { LOCALE_COOKIE, LOCALES, type Locale } from "@/i18n/request";
+import { getTranslations } from "next-intl/server";
+
+interface ActionResult {
+  success: boolean;
+  error?: string;
+  needsVerification?: boolean;
+  canResume?: boolean;
+}
+
+/**
+ * The language this brand-new account should be mailed in.
+ *
+ * Registration is the one moment a signed-out language choice can be pinned to
+ * a person. The toggle writes `users.locale` only for someone already signed
+ * in, so without this someone who browsed and registered in English would keep
+ * receiving Hebrew mail — verification, booking, approval — until they happened
+ * to toggle the language again while logged in.
+ *
+ * Null when nothing was chosen, which the email resolver reads as Hebrew, and
+ * which keeps "never chose" distinguishable from an explicit Hebrew choice.
+ */
+async function signupLocale(): Promise<Locale | null> {
+  const stored = (await cookies()).get(LOCALE_COOKIE)?.value;
+  return stored && (LOCALES as readonly string[]).includes(stored) ? (stored as Locale) : null;
+}
+
+/**
+ * Recover an orphan unconfirmed auth user so a fresh signup can proceed.
+ * Returns true when we found-and-deleted the orphan (caller should retry the
+ * signup). Returns false when no orphan was found, OR the orphan IS confirmed
+ * (a real duplicate — caller should surface the duplicate-email error).
+ *
+ * The "orphan" scenarios this handles:
+ *   - auth.users has the email, email_confirmed_at IS NULL — abandoned signup
+ *   - public.users may or may not have a mirror row; we delete both to be safe
+ */
+async function recoverOrphanUnconfirmedAuthUser(
+  admin: ReturnType<typeof createAdminClient>,
+  email: string
+): Promise<boolean> {
+  try {
+    // listUsers is paginated; the lowest-pain way to find by email is the
+    // page-1 default which Supabase sorts by created_at desc. Most orphans
+    // sit on the first page; fall back to no-op if not found there.
+    const { data: list } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
+    const lower = email.trim().toLowerCase();
+    const orphan = list?.users?.find(
+      (u) => (u.email ?? "").toLowerCase() === lower
+    );
+    if (!orphan) return false;
+    if (orphan.email_confirmed_at) return false; // genuine confirmed user — don't delete
+    // Drop the public.users mirror first (FKs cascade from auth.users delete
+    // for some tables but not all — be explicit).
+    await admin.from("users").delete().eq("id", orphan.id);
+    await admin.auth.admin.deleteUser(orphan.id);
+    return true;
+  } catch (err) {
+    console.error("[recoverOrphanUnconfirmedAuthUser] failed:", err);
+    return false;
+  }
+}
+
+export async function signIn(
+  email: string,
+  password: string
+): Promise<ActionResult & { redirectTo?: string }> {
+  const t = await getTranslations("actionErrors");
+  const tAuth = await getTranslations("auth");
+  // 5 attempts / minute per IP for login — blunts credential stuffing.
+  const rl = await checkRateLimit({ bucket: "auth-signin", max: 5, windowSeconds: 60 });
+  if (!rl.success) {
+    return { success: false, error: t("tooManyAttempts", { seconds: rl.retryAfterSeconds }) };
+  }
+
+  const supabase = await createClient();
+
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+
+  if (error) {
+    if (error.message.includes("Invalid login")) {
+      return { success: false, error: tAuth("errorInvalidCredentials") };
+    }
+    if (error.message.includes("Email not confirmed")) {
+      return { success: false, error: tAuth("errorEmailNotVerified") };
+    }
+    return { success: false, error: error.message };
+  }
+
+  // Fetch role to determine redirect
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (user) {
+    const { data: profile } = await supabase
+      .from("users")
+      .select("role, onboarding_completed, is_blocked")
+      .eq("id", user.id)
+      .single();
+
+    // Blocked accounts cannot establish a session.
+    if (profile?.is_blocked) {
+      await supabase.auth.signOut();
+      return { success: false, error: t("accountBlocked") };
+    }
+
+    if (profile?.role === "admin") {
+      return { success: true, redirectTo: "/admin" };
+    } else if (profile?.role === "practitioner") {
+      if (!profile.onboarding_completed) {
+        return { success: true, redirectTo: "/practitioner-onboarding" };
+      }
+      return { success: true, redirectTo: "/dashboard" };
+    } else if (profile?.role === "patient") {
+      if (!profile.onboarding_completed) {
+        return { success: true, redirectTo: "/welcome" };
+      }
+      // Patient's home is the /home dashboard, not the public landing ("/").
+      return { success: true, redirectTo: "/home" };
+    }
+  }
+
+  return { success: true, redirectTo: "/" };
+}
+
+/** Personal details collected at registration — patient notes #12. */
+export interface PatientRegistrationDetails {
+  dateOfBirth: string;
+  gender: "male" | "female" | "other";
+  city: string;
+  phone: string;
+}
+
+/**
+ * Write the patient's personal details and mark onboarding done.
+ *
+ * #13 deleted the /onboarding personal-details and photo screens, so the
+ * registration form is now the only place these are captured — which also means
+ * there is no later step left to complete. Flagging onboarding_completed here
+ * keeps middleware from bouncing the patient back into a flow that no longer
+ * has anything to ask them.
+ */
+async function savePatientRegistrationDetails(
+  admin: ReturnType<typeof createAdminClient>,
+  userId: string,
+  details: PatientRegistrationDetails
+): Promise<string | null> {
+  const { error: profileError } = await admin.from("patient_profiles").upsert(
+    {
+      user_id: userId,
+      date_of_birth: details.dateOfBirth,
+      gender: details.gender,
+      city: details.city,
+      phone: details.phone,
+    },
+    { onConflict: "user_id" }
+  );
+  if (profileError) return profileError.message;
+
+  const { error: userError } = await admin
+    .from("users")
+    .update({ onboarding_completed: true, updated_at: new Date().toISOString() })
+    .eq("id", userId);
+  return userError?.message ?? null;
+}
+
+export async function signUpPatient(
+  fullName: string,
+  email: string,
+  password: string,
+  details: PatientRegistrationDetails
+): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  // 3 signups / 5 min per IP — light enough not to bother real users,
+  // stops scripted abuse.
+  const rl = await checkRateLimit({ bucket: "auth-signup", max: 3, windowSeconds: 300 });
+  if (!rl.success) {
+    return { success: false, error: t("tooManyAttempts", { seconds: rl.retryAfterSeconds }) };
+  }
+
+  const admin = createAdminClient();
+  // Captured before the account exists so the very first mail we send — the
+  // verification one — can already be in the language they signed up in.
+  const chosenLocale = await signupLocale();
+
+  // NOTE: we used to pre-check `public.users` here and short-circuit when a
+  // row existed. That false-positived on orphan rows from earlier signups
+  // that never completed verification — the row was in public.users but the
+  // corresponding auth.users entry was unconfirmed (or even missing), so the
+  // user couldn't sign up AND couldn't log in. We now let Supabase be the
+  // source of truth, and on "already registered" we try to recover stale
+  // unconfirmed rows so the user isn't permanently locked out by their own
+  // earlier abandonment.
+
+  // Use admin API — still requires email verification
+  const { data: authData, error: authError } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: false, // Require email verification
+    user_metadata: { full_name: fullName, role: "patient" },
+  });
+
+  if (authError) {
+    const msg = (authError.message ?? "").toLowerCase();
+    // RATE LIMIT — Supabase's own per-IP / per-project signup throttle.
+    // This is NOT a duplicate; surface it as such instead of misclassifying.
+    if (msg.includes("rate limit") || msg.includes("too many")) {
+      return {
+        success: false,
+        error: t("signupLimitReached"),
+      };
+    }
+    // EMAIL VALIDATION — invalid format, bounced domain, etc.
+    if (msg.includes("invalid") && msg.includes("email")) {
+      return { success: false, error: t("invalidEmailAddress") };
+    }
+    // DUPLICATE — try orphan recovery first.
+    if (msg.includes("already been registered") || msg.includes("already exists") || msg.includes("already registered")) {
+      const recovered = await recoverOrphanUnconfirmedAuthUser(admin, email);
+      if (recovered) {
+        const retry = await admin.auth.admin.createUser({
+          email,
+          password,
+          email_confirm: false,
+          user_metadata: { full_name: fullName, role: "patient" },
+        });
+        if (retry.error) {
+          console.error("[signUpPatient] retry after recovery failed:", retry.error);
+          return { success: false, error: t("emailAlreadyRegistered") };
+        }
+        if (retry.data.user) {
+          const { error: insertError } = await admin.from("users").insert({
+            id: retry.data.user.id,
+            email,
+            full_name: fullName,
+            role: "patient",
+            onboarding_completed: false,
+            locale: chosenLocale,
+          });
+          if (insertError) {
+            console.error("[signUpPatient] insert after recovery failed:", insertError);
+            return { success: false, error: `DB error: ${insertError.message}` };
+          }
+          const detailsError = await savePatientRegistrationDetails(
+            admin,
+            retry.data.user.id,
+            details
+          );
+          if (detailsError) {
+            console.error("[signUpPatient] details after recovery failed:", detailsError);
+            return { success: false, error: `DB error: ${detailsError}` };
+          }
+          const supabase = await createClient();
+          await supabase.auth.resend({ type: "signup", email });
+        }
+        return { success: true, needsVerification: true };
+      }
+      return { success: false, error: t("emailAlreadyRegisteredVerified") };
+    }
+    // UNKNOWN — log everything we have, surface the raw message so it's
+    // actionable instead of pretending it's a duplicate.
+    console.error("[signUpPatient] unhandled auth error:", authError);
+    return { success: false, error: authError.message };
+  }
+
+  if (authData.user) {
+    const { error: insertError } = await admin.from("users").insert({
+      id: authData.user.id,
+      email,
+      full_name: fullName,
+      role: "patient",
+      onboarding_completed: false,
+      locale: chosenLocale,
+    });
+
+    if (insertError) {
+      console.error("Patient insert error:", insertError);
+      return { success: false, error: `DB error: ${insertError.message}` };
+    }
+
+    const detailsError = await savePatientRegistrationDetails(
+      admin,
+      authData.user.id,
+      details
+    );
+    if (detailsError) {
+      console.error("[signUpPatient] details insert error:", detailsError);
+      return { success: false, error: `DB error: ${detailsError}` };
+    }
+
+    // Send verification email
+    const supabase = await createClient();
+    await supabase.auth.resend({ type: "signup", email });
+  }
+
+  return { success: true, needsVerification: true };
+}
+
+export async function signUpPractitioner(
+  fullName: string,
+  email: string,
+  password: string,
+  phone: string,
+  clinicAddresses: { city: string; street: string }[],
+  homeVisits: boolean,
+  gender: string
+): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  // Shares the auth-signup bucket with patient signups.
+  const rl = await checkRateLimit({ bucket: "auth-signup", max: 3, windowSeconds: 300 });
+  if (!rl.success) {
+    return { success: false, error: t("tooManyAttempts", { seconds: rl.retryAfterSeconds }) };
+  }
+
+  const cities = Array.from(new Set(clinicAddresses.map((a) => a.city).filter(Boolean)));
+  const formattedAddresses = clinicAddresses
+    .filter((a) => a.city && a.street)
+    .map((a) => `${a.city} - ${a.street}`);
+  const admin = createAdminClient();
+  // Same reasoning as the patient path: the language they registered in is the
+  // one every later email — approval, rejection, new booking — is written in.
+  const chosenLocale = await signupLocale();
+
+  // CREATE THE AUTH USER WITH THE ADMIN API — exactly like signUpPatient, and
+  // deliberately NOT supabase.auth.signUp().
+  //
+  // Root cause this fixes: auth.signUp() couples account creation to the
+  // confirmation-email send. When the project's Auth email-send quota is
+  // exhausted, signUp returns 429 `over_email_send_rate_limit` and creates NO
+  // user — so practitioner signup failed for EVERY email, including brand-new
+  // ones, regardless of DB state or browser session. (Older builds also
+  // mis-reported that 429 as "email already registered".) The patient path was
+  // immune because admin.createUser never sends mail. signUp's empty-identities
+  // "duplicate" signal also only ever matches *confirmed* users, which the
+  // orphan-recovery refuses to delete, so that branch could never self-heal.
+  //
+  // admin.createUser can't be throttled by the email rate limit; the
+  // verification mail is sent separately and best-effort below.
+  const meta = { full_name: fullName, role: "practitioner", gender };
+  let { data: authData, error: authError } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: false, // Require email verification
+    user_metadata: meta,
+  });
+
+  if (authError) {
+    const msg = (authError.message ?? "").toLowerCase();
+    // RATE LIMIT — Supabase's own throttle. Not a duplicate.
+    if (msg.includes("rate limit") || msg.includes("too many")) {
+      return {
+        success: false,
+        error: t("signupLimitReached"),
+      };
+    }
+    // EMAIL VALIDATION — invalid format, bounced domain, etc.
+    if (msg.includes("invalid") && msg.includes("email")) {
+      return { success: false, error: t("invalidEmailAddress") };
+    }
+    // DUPLICATE — try orphan recovery first, then retry once.
+    if (
+      msg.includes("already been registered") ||
+      msg.includes("already exists") ||
+      msg.includes("already registered")
+    ) {
+      const recovered = await recoverOrphanUnconfirmedAuthUser(admin, email);
+      if (recovered) {
+        const retry = await admin.auth.admin.createUser({
+          email,
+          password,
+          email_confirm: false,
+          user_metadata: meta,
+        });
+        authData = retry.data;
+        authError = retry.error;
+        if (authError) {
+          console.error("[signUpPractitioner] retry after recovery failed:", authError);
+          return { success: false, error: t("emailAlreadyRegistered") };
+        }
+      } else {
+        // Genuine confirmed duplicate — offer to resume by logging in.
+        return {
+          success: false,
+          canResume: true,
+          error: t("emailAlreadyRegisteredVerified"),
+        };
+      }
+    } else {
+      // UNKNOWN — surface the raw message instead of pretending it's a dupe.
+      console.error("[signUpPractitioner] unhandled auth error:", authError);
+      return { success: false, error: authError.message };
+    }
+  }
+
+  if (authData?.user) {
+    // Use admin client for DB inserts (bypasses RLS)
+    const { error: userError } = await admin.from("users").insert({
+      id: authData.user.id,
+      email,
+      full_name: fullName,
+      role: "practitioner",
+      onboarding_completed: false,
+      locale: chosenLocale,
+    });
+
+    if (userError) {
+      console.error("Practitioner user insert error:", userError);
+      return { success: false, error: `DB user error: ${userError.message}` };
+    }
+
+    // Create practitioner profile with draft status
+    const { error: profileError } = await admin
+      .from("practitioner_profiles")
+      .insert({
+        user_id: authData.user.id,
+        phone,
+        city: cities[0] ?? "",
+        clinic_cities: cities,
+        clinic_addresses: formattedAddresses,
+        home_visits: homeVisits,
+        verification_status: "draft",
+      });
+
+    if (profileError) {
+      console.error("Practitioner profile insert error:", profileError);
+      return { success: false, error: `DB profile error: ${profileError.message}` };
+    }
+
+    // Best-effort verification email (same pattern as patient). A send failure
+    // (e.g. email rate limit) must NOT fail the signup — the account exists and
+    // the user can request a fresh code on the verify screen.
+    const supabase = await createClient();
+    const { error: mailError } = await supabase.auth.resend({ type: "signup", email });
+    if (mailError) console.error("[signUpPractitioner] verification email send failed:", mailError);
+  }
+
+  return { success: true, needsVerification: true };
+}
+
+/**
+ * Verify the 6-digit OTP from the signup confirmation email. Requires
+ * the Supabase email template "Confirm signup" to use {{ .Token }}
+ * (the OTP code) instead of {{ .ConfirmationURL }}.
+ */
+export async function verifyEmailOtp(email: string, token: string): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  if (!email || !token) return { success: false, error: t("missingEmailOrCode") };
+  // 10 verification attempts per email per 5 min — generous but blocks brute force.
+  const rl = await checkRateLimit({
+    bucket: "auth-verify",
+    max: 10,
+    windowSeconds: 300,
+    identifier: email.toLowerCase(),
+  });
+  if (!rl.success) {
+    return { success: false, error: t("tooManyAttempts", { seconds: rl.retryAfterSeconds }) };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.verifyOtp({ email, token, type: "email" });
+  if (error) {
+    if (error.message.toLowerCase().includes("expired")) {
+      return { success: false, error: t("codeExpired") };
+    }
+    return { success: false, error: t("codeInvalidOrExpired") };
+  }
+  return { success: true };
+}
+
+export async function resendEmailOtp(email: string): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  if (!email) return { success: false, error: t("missingEmail") };
+  // 1 resend per email per 60s — enough breathing room for legit users
+  // without enabling abuse of the mail server.
+  const rl = await checkRateLimit({
+    bucket: "auth-resend",
+    max: 1,
+    windowSeconds: 60,
+    identifier: email.toLowerCase(),
+  });
+  if (!rl.success) {
+    return { success: false, error: t("tryAgainInSeconds", { seconds: rl.retryAfterSeconds }) };
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resend({ type: "signup", email });
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function resetPassword(email: string): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  // Cap forgot-password to 3 per IP per 5 min so we don't spam users with
+  // reset mails or open an enumeration surface.
+  const rl = await checkRateLimit({ bucket: "auth-reset", max: 3, windowSeconds: 300 });
+  if (!rl.success) {
+    return { success: false, error: t("tooManyAttempts", { seconds: rl.retryAfterSeconds }) };
+  }
+
+  const supabase = await createClient();
+
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/reset-password`,
+  });
+
+  if (error) {
+    return { success: false, error: error.message };
+  }
+
+  return { success: true };
+}
+
+export async function updatePassword(password: string): Promise<ActionResult> {
+  const supabase = await createClient();
+
+  const { error } = await supabase.auth.updateUser({ password });
+
+  if (error) {
+    return { success: false, error: error.message };
+  }
+
+  return { success: true };
+}
+
+export async function signInWithGoogle(): Promise<void> {
+  const supabase = await createClient();
+
+  const { data } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/callback`,
+    },
+  });
+
+  if (data.url) {
+    redirect(data.url);
+  }
+}
+
+export async function signOut(): Promise<void> {
+  // Don't let a transient Supabase error keep the user signed in. We log
+  // and still redirect to /login — the worst case is a stale cookie that
+  // middleware will clear on the next request.
+  try {
+    const supabase = await createClient();
+    await supabase.auth.signOut();
+  } catch (err) {
+    console.error("[signOut] supabase.auth.signOut failed:", err);
+  }
+  redirect("/login");
+}

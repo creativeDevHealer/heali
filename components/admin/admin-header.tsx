@@ -1,0 +1,167 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { MessageSquare, ChevronDown } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Logo } from "@/components/shared/logo";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { signOut } from "@/app/(public)/auth/actions";
+import { NotificationsBell } from "@/components/shared/notifications-bell";
+import { LanguageToggle } from "@/components/shared/language-toggle";
+import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
+import { fetchPendingCount } from "@/app/(admin)/admin/pending/actions";
+
+// Primary nav — the 7 Figma-confirmed items (RTL order: dashboard nearest the logo).
+// Labels are translation keys under the `admin` namespace; module scope has no
+// hook, so the label is resolved at render time.
+const NAV_ITEMS = [
+  { labelKey: "nav.dashboard", href: "/admin" },
+  // #73 — Pending Approvals is a top-level item, sitting first among the
+  // working sections because it's the queue admin acts from daily.
+  { labelKey: "nav.pending", href: "/admin/pending" },
+  { labelKey: "nav.treatments", href: "/admin/treatments" },
+  { labelKey: "nav.practitioners", href: "/admin/practitioners" },
+  { labelKey: "nav.patients", href: "/admin/patients" },
+  { labelKey: "nav.categories", href: "/admin/categories" },
+  { labelKey: "nav.packages", href: "/admin/packages" },
+  { labelKey: "nav.articles", href: "/admin/articles" },
+] as const;
+
+// Secondary admin sections — kept reachable via the avatar dropdown so the top
+// bar matches the Figma's 7-item nav.
+const MORE_ITEMS = [
+  // T81 — platform analytics: GMV, funnels, retention, per-therapist drill-down.
+  { labelKey: "nav.analytics", href: "/admin/analytics" },
+  { labelKey: "nav.reviews", href: "/admin/reviews" },
+  { labelKey: "nav.refundRequests", href: "/admin/refund-requests" },
+  { labelKey: "nav.specialties", href: "/admin/specialties" },
+  { labelKey: "nav.payouts", href: "/admin/payouts" },
+  // T72 — who submitted a receipt this billing month and who hasn't.
+  { labelKey: "nav.invoices", href: "/admin/invoices" },
+  // B2B #97/#98 — org accounts and their transactions.
+  { labelKey: "nav.organizations", href: "/admin/organizations" },
+  { labelKey: "nav.b2bAnalytics", href: "/admin/b2b-analytics" },
+  { labelKey: "nav.b2bSettings", href: "/admin/b2b-settings" },
+] as const;
+
+interface AdminHeaderProps {
+  userName?: string;
+  userAvatarUrl?: string;
+  userId?: string;
+}
+
+export function AdminHeader({
+  userName = "",
+  userAvatarUrl,
+  userId = "",
+}: AdminHeaderProps) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const t = useTranslations("admin");
+  const tNav = useTranslations("nav");
+  const tMessaging = useTranslations("messaging");
+
+  // #74 — polled rather than realtime: the queue spans five tables, so one
+  // cheap count on an interval is simpler than five subscriptions.
+  const { data: pendingCount = 0 } = useQuery({
+    queryKey: ["admin-pending-count"],
+    queryFn: fetchPendingCount,
+    refetchInterval: 30_000,
+  });
+
+  const isActive = (href: string) => {
+    if (href === "/admin") return pathname === "/admin";
+    return pathname.startsWith(href);
+  };
+
+  return (
+    <header className="sticky top-0 z-50 h-[80px] w-full bg-white border-b border-border">
+      <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between px-[50px]">
+        {/* Left: user controls */}
+        <div className="flex items-center gap-5">
+          {/* User dropdown */}
+          <DropdownMenu>
+            <DropdownMenuTrigger className="flex items-center gap-2 outline-none">
+              <Avatar className="size-11">
+                <AvatarImage src={userAvatarUrl} />
+                <AvatarFallback className="bg-primary/10 text-primary text-sm">
+                  {userName.slice(0, 2)}
+                </AvatarFallback>
+              </Avatar>
+              <span className="text-[16px] font-sans">{userName}</span>
+              <ChevronDown className="size-4 text-muted-foreground" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              {MORE_ITEMS.map((item) => (
+                <DropdownMenuItem key={item.href} onClick={() => router.push(item.href)}>
+                  {t(item.labelKey)}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => router.push("/admin/settings")}>
+                {t("settings.personalArea")}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={() => signOut()}
+                className="text-destructive focus:text-destructive"
+              >
+                {tNav("logout")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          {/* Icons */}
+          <div className="flex items-center gap-3">
+            {/* P3/T1 — the language switch belongs on every header, admin included */}
+            <LanguageToggle />
+            <NotificationsBell userId={userId} role="admin" variant="dark" />
+            <button aria-label={tMessaging("title")} className="text-foreground hover:text-primary transition-colors">
+              <MessageSquare className="size-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Center: nav + Right: logo */}
+        <div className="flex items-center gap-[83px]">
+          {/* Nav items (RTL order) */}
+          <nav className="flex items-center gap-10">
+            {NAV_ITEMS.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={cn(
+                  "relative text-[18px] text-foreground transition-colors hover:text-primary whitespace-nowrap",
+                  isActive(item.href)
+                    ? "font-semibold" // Demi-bold
+                    : "font-light"
+                )}
+              >
+                {t(item.labelKey)}
+                {/* #74 — live count, and it disappears at zero rather than
+                    showing a "0" badge. */}
+                {item.href === "/admin/pending" && pendingCount > 0 && (
+                  <span className="absolute -top-2 -left-4 flex min-w-[20px] items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] font-medium text-white tabular-nums">
+                    {pendingCount > 99 ? "99+" : pendingCount}
+                  </span>
+                )}
+              </Link>
+            ))}
+          </nav>
+
+          {/* Logo */}
+          <Logo />
+        </div>
+      </div>
+    </header>
+  );
+}

@@ -1,0 +1,215 @@
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { PackageActions } from "./package-actions";
+import { fetchMyPackages } from "./actions";
+import {
+  TAXONOMY_NAME_COLUMNS,
+  localisedNameMap,
+  localisedPackage,
+} from "@/lib/taxonomy/localised";
+import type { Locale } from "@/i18n/request";
+import { getLocale, getTranslations } from "next-intl/server";
+
+const GRADIENT_MAP: Record<string, string> = {
+  teal: "from-[#21544E] to-[#2d7a6f]",
+  green: "from-[#166534] to-[#22c55e]",
+  purple: "from-[#581c87] to-[#a855f7]",
+  orange: "from-[#9a3412] to-[#f97316]",
+};
+
+async function fetchPackages() {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("treatment_packages")
+    .select("*")
+    .order("created_at", { ascending: false });
+  return data ?? [];
+}
+
+export default async function PackagesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const t = await getTranslations("packages");
+  const locale = (await getLocale()) as Locale;
+  const { tab } = await searchParams;
+  const activeTab: "all" | "mine" = tab === "mine" ? "mine" : "all";
+
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  const isLoggedIn = !!user;
+
+  const packages = activeTab === "all" ? await fetchPackages() : [];
+
+  // P64 — the treatment types a package unlocks, resolved to names for display.
+  const admin = createAdminClient();
+  const { data: domains } = await admin.from("treatment_domains").select(TAXONOMY_NAME_COLUMNS);
+  const domainNames = localisedNameMap(domains, locale);
+
+  // P60 — "my packages" is now backed by real purchases.
+  const myPackages = activeTab === "mine" && isLoggedIn ? await fetchMyPackages() : [];
+
+  return (
+    <div className="min-h-screen bg-background">
+      <div className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-6 md:py-10">
+        <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-2">{t("title")}</h1>
+        <p className="text-[16px] text-muted-foreground mb-8">
+          {t("subtitle")}
+        </p>
+
+        {/* Tab switcher — matches practitioner profile page pattern */}
+        <div className="flex rounded-[10px] bg-white p-[6px] mb-8 w-full max-w-[420px]">
+          <Link
+            href="/packages"
+            className={`flex-1 py-2.5 rounded-[8px] text-[16px] text-center transition-colors ${
+              activeTab === "all" ? "bg-accent font-normal text-black" : "font-light text-black"
+            }`}
+          >
+            {t("allPackages")}
+          </Link>
+          <Link
+            href="/packages?tab=mine"
+            className={`flex-1 py-2.5 rounded-[8px] text-[16px] text-center transition-colors ${
+              activeTab === "mine" ? "bg-accent font-normal text-black" : "font-light text-black"
+            }`}
+          >
+            {t("myPackages")}
+          </Link>
+        </div>
+
+        {activeTab === "all" ? (
+          packages.length === 0 ? (
+            <p className="text-center text-muted-foreground py-20">{t("comingSoon")}</p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+              {packages.map((pkg) => {
+                const gradient = GRADIENT_MAP[pkg.gradient_theme] ?? GRADIENT_MAP.teal;
+                const totalPrice = pkg.num_treatments * Number(pkg.price_per_treatment);
+                const display = localisedPackage(pkg, locale);
+
+                return (
+                  <div
+                    key={pkg.id}
+                    className={`rounded-[20px] bg-gradient-to-br ${gradient} p-6 text-white shadow-lg hover:scale-[1.02] transition-transform`}
+                  >
+                    <div className="size-[48px] rounded-[12px] bg-white/20 backdrop-blur flex items-center justify-center mb-4">
+                      <span className="text-[20px]">✦</span>
+                    </div>
+                    <h3 className="text-[20px] font-bold mb-2">{display.name}</h3>
+                    {display.description && (
+                      <p className="text-[14px] text-white/80 mb-4 line-clamp-3">{display.description}</p>
+                    )}
+                    <div className="flex items-baseline gap-1 mb-1">
+                      <span className="text-[28px] font-bold">₪{Number(pkg.price_per_treatment)}</span>
+                      <span className="text-[14px] text-white/70">{t("perTreatment")}</span>
+                    </div>
+                    <p className="text-[14px] text-white/70">
+                      {pkg.num_treatments} {t("treatments")} · {t("total")} ₪{totalPrice}
+                    </p>
+                    {/* P64 — say what the package unlocks, since it decides what
+                        the holder can book */}
+                    <p className="mt-2 text-[13px] text-white/70">
+                      {((pkg.domain_ids as string[]) ?? []).length === 0
+                        ? t("redeemableAll")
+                        : `${t("redeemableIn")}: ${((pkg.domain_ids as string[]) ?? [])
+                            .map((id) => domainNames.get(id))
+                            .filter(Boolean)
+                            .join(", ")}`}
+                    </p>
+                    <PackageActions
+                      pkg={{
+                        id: pkg.id,
+                        name: display.name,
+                        pricePerTreatment: Number(pkg.price_per_treatment),
+                        numTreatments: pkg.num_treatments,
+                      }}
+                      isLoggedIn={isLoggedIn}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : !isLoggedIn ? (
+          <div className="rounded-[20px] border border-border bg-white py-16 px-6 text-center">
+            <h2 className="text-[22px] md:text-[24px] font-semibold text-black mb-2">
+              {t("loginTitle")}
+            </h2>
+            <p className="text-[15px] font-light text-muted-foreground mb-6 max-w-[420px] mx-auto">
+              {t("loginBody")}
+            </p>
+            <Link
+              href="/login"
+              className="inline-flex h-[44px] items-center justify-center rounded-[10px] bg-primary px-8 text-[16px] font-medium text-white hover:bg-primary/90 transition-colors"
+            >
+              {t("login")}
+            </Link>
+          </div>
+        ) : myPackages.length === 0 ? (
+          <div className="rounded-[20px] border border-border bg-white py-16 px-6 text-center">
+            <h2 className="text-[22px] md:text-[24px] font-semibold text-black mb-2">
+              {t("emptyTitle")}
+            </h2>
+            <p className="text-[15px] font-light text-muted-foreground mb-6 max-w-[420px] mx-auto">
+              {t("emptyBody")}
+            </p>
+            <Link
+              href="/packages"
+              className="inline-flex h-[44px] items-center justify-center rounded-[10px] bg-accent px-8 text-[16px] font-medium text-black hover:bg-accent/90 transition-colors"
+            >
+              {t("browse")}
+            </Link>
+          </div>
+        ) : (
+          /* P60 — owned packages, with what's left in each */
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {myPackages.map((owned) => (
+              <div
+                key={owned.id}
+                className="rounded-[20px] border border-border bg-white p-6"
+              >
+                <h3 className="mb-1 text-[20px] font-bold text-black">{owned.packageName}</h3>
+                <p className="mb-4 text-[14px] text-muted-foreground">
+                  {owned.isOpen
+                    ? t("allTreatments")
+                    : owned.domainNames.join(", ") || "—"}
+                </p>
+                <p className="text-[28px] font-bold tabular-nums text-black">
+                  {owned.remainingSessions}
+                  <span className="text-[15px] font-normal text-muted-foreground">
+                    {" "}
+                    {t("outOf")} {owned.totalSessions} {t("treatments")}
+                  </span>
+                </p>
+                <div className="mt-3 h-2 w-full rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full bg-accent"
+                    style={{
+                      width: `${
+                        owned.totalSessions === 0
+                          ? 0
+                          : Math.round((owned.remainingSessions / owned.totalSessions) * 100)
+                      }%`,
+                    }}
+                  />
+                </div>
+                <p className="mt-4 text-[13px] text-muted-foreground">
+                  {owned.source === "gift" ? t("receivedAsGift") : t("purchasedByYou")} ·{" "}
+                  {new Date(owned.createdAt).toLocaleDateString(locale === "he" ? "he-IL" : "en-GB")}
+                </p>
+                <Link
+                  href="/discovery"
+                  className="mt-4 inline-flex h-[42px] items-center justify-center rounded-[10px] bg-primary px-6 text-[15px] font-medium text-white transition-colors hover:bg-primary/90"
+                >
+                  {t("bookTreatment")}
+                </Link>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

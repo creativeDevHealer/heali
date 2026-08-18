@@ -1,0 +1,250 @@
+"use server";
+
+import { createClient } from "@/lib/supabase/server";
+import { fetchAvailabilityWindows } from "@/lib/queries/availability";
+import type { AvailabilityWindow } from "@/lib/queries/availability-window";
+import { getLocale } from "next-intl/server";
+import type { Locale } from "@/i18n/request";
+import {
+  TAXONOMY_NAME_COLUMNS,
+  localisedName,
+  localisedNameMap,
+} from "@/lib/taxonomy/localised";
+
+export interface PractitionerSearchParams {
+  search?: string;
+  domainId?: string;
+  specialtyId?: string;
+  city?: string;
+  gender?: string;
+  language?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  minRating?: number;
+  sortBy?: "rating" | "price_asc" | "price_desc" | "newest";
+  page?: number;
+  limit?: number;
+}
+
+
+export interface PractitionerListItem {
+  id: string;
+  userId: string;
+  name: string;
+  domainNames: string[];
+  price: number;
+  pricingModel: string;
+  city: string;
+  rating: string;
+  reviews: number;
+  availability: AvailabilityWindow | null;
+  /** #21 — admin-granted badge shown on the card. */
+  isRecommended: boolean;
+  bio: string;
+  image: string;
+  languages: string[];
+}
+
+export interface PractitionerSearchResult {
+  practitioners: PractitionerListItem[];
+  total: number;
+  page: number;
+  totalPages: number;
+}
+
+export async function searchPractitioners(
+  params: PractitionerSearchParams = {}
+): Promise<PractitionerSearchResult> {
+  const supabase = await createClient();
+  const locale = (await getLocale()) as Locale;
+  const page = params.page ?? 1;
+  const limit = params.limit ?? 12;
+  const offset = (page - 1) * limit;
+
+  // Build query for approved, publicly visible practitioners
+  let query = supabase
+    .from("practitioner_profiles")
+    .select(`
+      id,
+      user_id,
+      domain_ids,
+      specialty_ids,
+      price,
+      pricing_model,
+      city,
+      area,
+      average_rating,
+      total_reviews,
+      bio,
+      profile_photo_url,
+      languages,
+      is_publicly_visible,
+      verification_status,
+      created_at,
+      display_name,
+      is_recommended
+    `, { count: "exact" })
+    .eq("verification_status", "approved")
+    .eq("is_publicly_visible", true);
+
+  // Filter by city
+  if (params.city) {
+    query = query.eq("city", params.city);
+  }
+
+  // Filter by language
+  if (params.language) {
+    query = query.contains("languages", [params.language]);
+  }
+
+  // Filter by price range
+  if (params.minPrice !== undefined) {
+    query = query.gte("price", params.minPrice);
+  }
+  if (params.maxPrice !== undefined) {
+    query = query.lte("price", params.maxPrice);
+  }
+
+  // Filter by minimum rating
+  if (params.minRating !== undefined) {
+    query = query.gte("average_rating", params.minRating);
+  }
+
+  // Filter by domain
+  if (params.domainId) {
+    query = query.contains("domain_ids", [params.domainId]);
+  }
+
+  // Filter by specialty
+  if (params.specialtyId) {
+    query = query.contains("specialty_ids", [params.specialtyId]);
+  }
+
+  // Sorting
+  switch (params.sortBy) {
+    case "rating":
+      query = query.order("average_rating", { ascending: false });
+      break;
+    case "price_asc":
+      query = query.order("price", { ascending: true });
+      break;
+    case "price_desc":
+      query = query.order("price", { ascending: false });
+      break;
+    case "newest":
+      query = query.order("created_at", { ascending: false });
+      break;
+    default:
+      query = query.order("average_rating", { ascending: false });
+  }
+
+  // Pagination
+  query = query.range(offset, offset + limit - 1);
+
+  const { data, count, error } = await query;
+
+  if (error) {
+    console.error("Search practitioners error:", error);
+    return { practitioners: [], total: 0, page, totalPages: 0 };
+  }
+
+  // Fetch domain names for display
+  const allDomainIds = [...new Set((data ?? []).flatMap((p: Record<string, unknown>) => (p.domain_ids as string[]) || []))];
+  let domainMap = new Map<string, string>();
+
+  if (allDomainIds.length > 0) {
+    const { data: domains } = await supabase
+      .from("treatment_domains")
+      .select(TAXONOMY_NAME_COLUMNS)
+      .in("id", allDomainIds);
+
+    domainMap = localisedNameMap(domains, locale);
+  }
+
+  const practIds = (data ?? []).map((p: Record<string, unknown>) => p.id as string);
+  const availabilityMap = await fetchAvailabilityWindows(supabase, practIds);
+
+  const practitioners: PractitionerListItem[] = (data ?? []).map((p: Record<string, unknown>) => {
+    const domainIds = (p.domain_ids as string[]) || [];
+
+    return {
+      id: p.id as string,
+      userId: p.user_id as string,
+      name: (p.display_name as string) ?? "",
+      domainNames: domainIds.map((id: string) => domainMap.get(id) ?? "").filter(Boolean),
+      price: Number(p.price) || 0,
+      pricingModel: p.pricing_model as string,
+      city: (p.city as string) ?? "",
+      rating: `${Number(p.average_rating || 0).toFixed(1)}/5`,
+      reviews: (p.total_reviews as number) ?? 0,
+      availability: availabilityMap.get(p.id as string) ?? null,
+      isRecommended: Boolean(p.is_recommended),
+      bio: (p.bio as string) ?? "",
+      image: (p.profile_photo_url as string) ?? "/images/practitioners/practitioner-1.jpg",
+      languages: (p.languages as string[]) ?? [],
+    };
+  });
+
+  const total = count ?? 0;
+
+  return {
+    practitioners,
+    total,
+    page,
+    totalPages: Math.ceil(total / limit),
+  };
+}
+
+export async function fetchFilterOptions() {
+  const supabase = await createClient();
+  const locale = (await getLocale()) as Locale;
+
+  const [domainsRes, citiesRes, pricesRes] = await Promise.all([
+    // #18 — every active domain, so a category approved by admin (whether the
+    // therapist proposed it or admin added it) shows up here with no code change.
+    supabase
+      .from("treatment_domains")
+      .select(TAXONOMY_NAME_COLUMNS)
+      .eq("is_active", true)
+      .order("name"),
+    supabase
+      .from("practitioner_profiles")
+      .select("city")
+      .eq("verification_status", "approved")
+      .eq("is_publicly_visible", true)
+      .not("city", "is", null),
+    // #24 — the price slider's bounds come from what practitioners actually
+    // charge rather than a hardcoded 0–500.
+    supabase
+      .from("practitioner_profiles")
+      .select("price")
+      .eq("verification_status", "approved")
+      .eq("is_publicly_visible", true)
+      .not("price", "is", null),
+  ]);
+
+  // The dropdown label follows the viewer's language while the option value
+  // stays the id, so an English viewer reads English names and filtering is
+  // unaffected by which name is displayed.
+  const domains = (domainsRes.data ?? []).map(
+    (d: { id: string; name: string; name_en?: string | null }) => ({
+      id: d.id,
+      name: localisedName(d, locale),
+    })
+  );
+  const cities = [...new Set((citiesRes.data ?? []).map((c: { city: string }) => c.city).filter(Boolean))].sort();
+
+  const prices = (pricesRes.data ?? [])
+    .map((r: { price: number | string }) => Number(r.price))
+    .filter((n: number) => Number.isFinite(n) && n > 0);
+  // Round outward to clean steps so the handle lands on sensible numbers, and
+  // fall back to the old bounds when no practitioner has priced anything yet.
+  const priceRange = prices.length
+    ? {
+        min: Math.floor(Math.min(...prices) / 10) * 10,
+        max: Math.ceil(Math.max(...prices) / 10) * 10,
+      }
+    : { min: 0, max: 500 };
+
+  return { domains, cities, priceRange };
+}

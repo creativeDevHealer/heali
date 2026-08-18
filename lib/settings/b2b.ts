@@ -1,0 +1,215 @@
+import "server-only";
+import { createAdminClient } from "@/lib/supabase/admin";
+import type { Locale } from "@/i18n/request";
+
+/**
+ * Admin-editable B2B configuration — notes #94, #95, #96, #99.
+ *
+ * Everything here used to be a hard-coded constant, which is exactly what the
+ * spec asks to remove: "any change that used to require a developer is handled
+ * directly by the Heali team". Values live in `platform_settings` as JSON, and
+ * every read falls back to the shipped default, so a missing row degrades to
+ * today's behaviour instead of an empty screen.
+ *
+ * Every piece of admin-written copy here carries an optional English twin. Like
+ * the taxonomy names in `lib/taxonomy/localised.ts` this is DATA, not UI copy —
+ * admin invents a new package or event type whenever they like, so next-intl
+ * cannot hold it: a row added next week would have no message key. The English
+ * fields are optional and everything falls back to the Hebrew, so an entry
+ * nobody has translated renders exactly as it does today.
+ */
+
+export interface GiftPackageSetting {
+  key: string;
+  label: string;
+  description: string;
+  /** Optional English twins; empty or absent means "show the Hebrew". */
+  labelEn?: string | null;
+  descriptionEn?: string | null;
+  /** #94 — shown on the landing card and in the wizard; 0 means unspecified. */
+  sessions: number;
+  pricePerSession: number;
+}
+
+export interface EventTypeSetting {
+  key: string;
+  label: string;
+  labelEn?: string | null;
+  /** Which employee date drives it — the only two the roster stores. */
+  field: "date_of_birth" | "start_date";
+}
+
+export interface LandingCardSetting {
+  key: string;
+  title: string;
+  body: string;
+  titleEn?: string | null;
+  bodyEn?: string | null;
+}
+
+export interface B2bSettings {
+  giftPackages: GiftPackageSetting[];
+  eventTypes: EventTypeSetting[];
+  minGiftAmount: number;
+  minRetainerAmount: number;
+  amountPresets: number[];
+  landingCards: LandingCardSetting[];
+}
+
+export const B2B_DEFAULTS: B2bSettings = {
+  giftPackages: [
+    {
+      key: "all",
+      label: "כל הטיפולים",
+      description: "קרדיט פתוח — העובד בוחר כל טיפול בפלטפורמה.",
+      labelEn: "All treatments",
+      descriptionEn: "Open credit — the employee picks any treatment on the platform.",
+      sessions: 0,
+      pricePerSession: 0,
+    },
+    {
+      key: "birth",
+      label: "חבילת לידה",
+      description: "טיפולים המותאמים לתקופה שלפני ואחרי הלידה.",
+      labelEn: "Birth package",
+      descriptionEn: "Treatments suited to the period before and after giving birth.",
+      sessions: 0,
+      pricePerSession: 0,
+    },
+    {
+      key: "reserve",
+      label: "חבילת מילואים",
+      description: "טיפולים לשחרור מתח והתאוששות אחרי שירות.",
+      labelEn: "Reserve duty package",
+      descriptionEn: "Treatments for releasing tension and recovering after service.",
+      sessions: 0,
+      pricePerSession: 0,
+    },
+    {
+      key: "couples",
+      label: "חבילת זוגיות",
+      description: "טיפולים זוגיים ותהליכים משותפים.",
+      labelEn: "Couples package",
+      descriptionEn: "Couples treatments and shared processes.",
+      sessions: 0,
+      pricePerSession: 0,
+    },
+  ],
+  eventTypes: [
+    { key: "birthday", label: "יום הולדת", labelEn: "Birthday", field: "date_of_birth" },
+    {
+      key: "anniversary",
+      label: "יום שנה בחברה",
+      labelEn: "Work anniversary",
+      field: "start_date",
+    },
+  ],
+  minGiftAmount: 150,
+  minRetainerAmount: 150,
+  amountPresets: [250, 500, 750],
+  landingCards: [
+    {
+      key: "one-time",
+      title: "מתנה לאירוע",
+      body: "שליחה ידנית לקבוצת עובדים שבחרתם — יום הולדת, יום שנה בחברה, או כל אירוע אחר. תשלום אחד לכל שליחה.",
+      titleEn: "A gift for an occasion",
+      bodyEn:
+        "Send manually to a group of employees you pick — a birthday, a work anniversary, or any other occasion. One payment per send.",
+    },
+    {
+      key: "retainer",
+      title: "הטבה חודשית קבועה",
+      body: "מגדירים פעם אחת, והמערכת טוענת קרדיט לארנק של כל עובד מדי חודש. הקרדיט נצבר ללא תפוגה.",
+      titleEn: "A fixed monthly benefit",
+      bodyEn:
+        "Set it up once and the system loads credit into every employee's wallet each month. The credit accrues and never expires.",
+    },
+  ],
+};
+
+/** Pick the English twin only when English is asked for and one was written. */
+function pick(hebrew: string, english: string | null | undefined, locale: Locale): string {
+  return locale === "en" && english ? english : hebrew;
+}
+
+/** A gift package's copy in the viewer's language — #94. */
+export function localisedGiftPackage(
+  row: GiftPackageSetting,
+  locale: Locale
+): { label: string; description: string } {
+  return {
+    label: pick(row.label, row.labelEn, locale),
+    description: pick(row.description, row.descriptionEn, locale),
+  };
+}
+
+/**
+ * An event type's label in the reader's language — #95.
+ *
+ * The reader is not always a page viewer: the HR reminder email resolves the
+ * recipient's own stored language, and the label lands inside that subject.
+ */
+export function localisedEventLabel(row: EventTypeSetting, locale: Locale): string {
+  return pick(row.label, row.labelEn, locale);
+}
+
+/** A business landing card's copy in the viewer's language — #99. */
+export function localisedLandingCard(
+  row: LandingCardSetting,
+  locale: Locale
+): { title: string; body: string } {
+  return {
+    title: pick(row.title, row.titleEn, locale),
+    body: pick(row.body, row.bodyEn, locale),
+  };
+}
+
+const KEYS = {
+  giftPackages: "b2b_gift_packages",
+  eventTypes: "b2b_event_types",
+  minGiftAmount: "b2b_min_gift_amount",
+  minRetainerAmount: "b2b_min_retainer_amount",
+  amountPresets: "b2b_amount_presets",
+  landingCards: "b2b_landing_cards",
+} as const;
+
+/** Reads all six rows in one query; missing keys fall back to the defaults. */
+export async function fetchB2bSettings(): Promise<B2bSettings> {
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("platform_settings")
+    .select("key, value")
+    .in("key", Object.values(KEYS));
+
+  const stored = new Map((data ?? []).map((r) => [r.key as string, r.value]));
+
+  const read = <K extends keyof B2bSettings>(field: K): B2bSettings[K] => {
+    const value = stored.get(KEYS[field]);
+    if (value === undefined || value === null) return B2B_DEFAULTS[field];
+    // An admin can empty a list; that is a real state, not a missing row.
+    return value as B2bSettings[K];
+  };
+
+  return {
+    giftPackages: read("giftPackages"),
+    eventTypes: read("eventTypes"),
+    minGiftAmount: Number(read("minGiftAmount")) || B2B_DEFAULTS.minGiftAmount,
+    minRetainerAmount: Number(read("minRetainerAmount")) || B2B_DEFAULTS.minRetainerAmount,
+    amountPresets: read("amountPresets"),
+    landingCards: read("landingCards"),
+  };
+}
+
+/** Writes one setting. Callers are responsible for checking admin rights. */
+export async function writeB2bSetting<K extends keyof B2bSettings>(
+  field: K,
+  value: B2bSettings[K]
+): Promise<void> {
+  const admin = createAdminClient();
+  await admin
+    .from("platform_settings")
+    .upsert(
+      { key: KEYS[field], value, updated_at: new Date().toISOString() },
+      { onConflict: "key" }
+    );
+}

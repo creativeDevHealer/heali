@@ -1,0 +1,188 @@
+"use server";
+
+import { createAdminClient } from "@/lib/supabase/admin";
+import { requireAdmin } from "@/lib/auth/require-admin";
+import { getTranslations } from "next-intl/server";
+
+/**
+ * Admin Pending Approvals — therapist notes #73–#75.
+ *
+ * One real-time action queue for everything waiting on admin. The note lists
+ * seven categories; five have storage today. "Profile changes" needs per-field
+ * change tracking and "Monthly receipts" needs My Income (#57–72) — both are
+ * returned with a zero count rather than hidden, because #75 is explicit that
+ * a category showing 0 still shows.
+ */
+export type PendingCategory =
+  | "new_therapist"
+  | "certification"
+  | "client_invoice"
+  | "profile_change"
+  | "article"
+  | "monthly_receipt"
+  | "review";
+
+export interface PendingItem {
+  id: string;
+  category: PendingCategory;
+  /** What is pending, in words — the "Item" column. */
+  label: string;
+  therapistName: string;
+  therapistId: string | null;
+  createdAt: string;
+  /** Where the admin goes to act on it. */
+  href: string;
+}
+
+export interface PendingQueue {
+  items: PendingItem[];
+  counts: Record<PendingCategory, number>;
+  total: number;
+}
+
+/**
+ * Category label keys, resolved through `actionLabels` at render time.
+ *
+ * Not exported: a "use server" module may only export async functions, and a
+ * const export here is a build error waiting to happen.
+ */
+const CATEGORY_LABEL_KEYS: Record<PendingCategory, string> = {
+  new_therapist: "pendingNewTherapist",
+  certification: "pendingCertification",
+  client_invoice: "pendingClientInvoice",
+  profile_change: "pendingProfileChange",
+  article: "pendingArticle",
+  monthly_receipt: "pendingMonthlyReceipt",
+  review: "pendingReview",
+};
+
+export async function fetchPendingQueue(): Promise<PendingQueue> {
+  const t = await getTranslations("actionLabels");
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const [therapistsRes, blocksRes, articlesRes, reviewsRes] = await Promise.all([
+    admin
+      .from("practitioner_profiles")
+      .select("id, display_name, created_at, verification_status")
+      .in("verification_status", ["submitted", "pending_approval"])
+      .order("created_at", { ascending: true }),
+    admin
+      .from("practitioner_treatment_types")
+      .select(`
+        id, practitioner_id, custom_domain_name, certificate_url, invoice_urls, created_at,
+        practitioner_profiles!inner ( display_name )
+      `)
+      .eq("status", "pending")
+      .order("created_at", { ascending: true }),
+    admin
+      .from("articles")
+      .select("id, title, author_id, created_at")
+      .eq("status", "submitted")
+      .order("created_at", { ascending: true }),
+    admin
+      .from("reviews")
+      .select("id, booking_id, rating, created_at")
+      .eq("status", "submitted")
+      .order("created_at", { ascending: true }),
+  ]);
+
+  const items: PendingItem[] = [];
+
+  for (const therapist of therapistsRes.data ?? []) {
+    items.push({
+      id: therapist.id as string,
+      category: "new_therapist",
+      label: t("pendingNewRegistration"),
+      therapistName: (therapist.display_name as string) ?? "",
+      therapistId: therapist.id as string,
+      createdAt: therapist.created_at as string,
+      href: `/admin/practitioners/${therapist.id}`,
+    });
+  }
+
+  // A treatment-type block carries its own certificate and invoices, so one
+  // pending block can surface in up to three categories (#75).
+  for (const b of blocksRes.data ?? []) {
+    const profile = b.practitioner_profiles as unknown as { display_name: string | null };
+    const name = profile?.display_name ?? "";
+    const base = {
+      therapistName: name,
+      therapistId: b.practitioner_id as string,
+      createdAt: b.created_at as string,
+      href: `/admin/practitioners/${b.practitioner_id}`,
+    };
+    if (b.certificate_url) {
+      items.push({ ...base, id: `${b.id}:cert`, category: "certification", label: t("pendingNewCertificate") });
+    }
+    const invoices = (b.invoice_urls as string[]) ?? [];
+    if (invoices.length > 0) {
+      items.push({
+        ...base,
+        id: `${b.id}:inv`,
+        category: "client_invoice",
+        label: t("pendingInvoiceCount", { count: invoices.length }),
+      });
+    }
+    if (b.custom_domain_name) {
+      items.push({
+        ...base,
+        id: `${b.id}:type`,
+        category: "profile_change",
+        label: t("pendingNewDomain", { name: b.custom_domain_name as string }),
+      });
+    }
+  }
+
+  const authorIds = [...new Set((articlesRes.data ?? []).map((a) => a.author_id).filter(Boolean))] as string[];
+  const authorNames: Record<string, string> = {};
+  if (authorIds.length > 0) {
+    const { data: authors } = await admin.from("users").select("id, full_name").in("id", authorIds);
+    for (const a of authors ?? []) authorNames[a.id as string] = (a.full_name as string) ?? "";
+  }
+  for (const a of articlesRes.data ?? []) {
+    items.push({
+      id: a.id as string,
+      category: "article",
+      label: t("pendingArticleTitled", { title: a.title as string }),
+      therapistName: authorNames[a.author_id as string] ?? "",
+      therapistId: null,
+      createdAt: a.created_at as string,
+      href: "/admin/articles",
+    });
+  }
+
+  for (const r of reviewsRes.data ?? []) {
+    items.push({
+      id: r.id as string,
+      category: "review",
+      label: t("pendingReviewStars", { rating: r.rating as number }),
+      therapistName: "",
+      therapistId: null,
+      createdAt: r.created_at as string,
+      href: "/admin/reviews",
+    });
+  }
+
+  // #75 — oldest first, so the longest-waiting item is at the top.
+  items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+  const counts = {
+    new_therapist: 0,
+    certification: 0,
+    client_invoice: 0,
+    profile_change: 0,
+    article: 0,
+    monthly_receipt: 0,
+    review: 0,
+  } as Record<PendingCategory, number>;
+  for (const item of items) counts[item.category]++;
+
+  return { items, counts, total: items.length };
+}
+
+/** Live count for the red nav badge (#74). Disappears when it reaches 0. */
+export async function fetchPendingCount(): Promise<number> {
+  const { total } = await fetchPendingQueue();
+  return total;
+}

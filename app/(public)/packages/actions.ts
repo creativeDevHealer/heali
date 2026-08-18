@@ -1,0 +1,307 @@
+"use server";
+
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { sendEmail } from "@/lib/email/client";
+import { packageGiftEmail } from "@/lib/email/package-templates";
+import { localeForEmail } from "@/lib/email/locale";
+import {
+  TAXONOMY_NAME_COLUMNS,
+  localisedNameMap,
+  localisedPackage,
+  localisedSnapshotName,
+} from "@/lib/taxonomy/localised";
+import type { Locale } from "@/i18n/request";
+import { MIN_PACKAGE_SESSIONS } from "./constants";
+import { getLocale, getTranslations } from "next-intl/server";
+
+interface ActionResult {
+  success: boolean;
+  error?: string;
+}
+
+export interface PackageCard {
+  id: string;
+  name: string;
+  description: string;
+  numTreatments: number;
+  pricePerTreatment: number;
+  gradientTheme: string;
+  domainIds: string[];
+  domainNames: string[];
+  /** P64 — the open package has no treatment-type restriction. */
+  isOpen: boolean;
+}
+
+export interface OwnedPackage {
+  id: string;
+  packageName: string;
+  totalSessions: number;
+  remainingSessions: number;
+  pricePerSession: number;
+  domainIds: string[];
+  domainNames: string[];
+  isOpen: boolean;
+  source: string;
+  createdAt: string;
+}
+
+/** P60 — every package the admin defined, with its treatment types resolved. */
+export async function fetchPackageCatalogue(): Promise<PackageCard[]> {
+  const locale = (await getLocale()) as Locale;
+  const admin = createAdminClient();
+  const [{ data: packages }, { data: domains }] = await Promise.all([
+    admin.from("treatment_packages").select("*").order("created_at", { ascending: false }),
+    admin.from("treatment_domains").select(TAXONOMY_NAME_COLUMNS),
+  ]);
+
+  const names = localisedNameMap(domains, locale);
+
+  return (packages ?? []).map((p: Record<string, unknown>) => {
+    const domainIds = (p.domain_ids as string[]) ?? [];
+    const display = localisedPackage(
+      {
+        name: p.name as string,
+        name_en: p.name_en as string | null,
+        description: p.description as string | null,
+        description_en: p.description_en as string | null,
+      },
+      locale
+    );
+    return {
+      id: p.id as string,
+      name: display.name,
+      description: display.description,
+      numTreatments: Number(p.num_treatments) || 0,
+      pricePerTreatment: Number(p.price_per_treatment) || 0,
+      gradientTheme: (p.gradient_theme as string) ?? "teal",
+      domainIds,
+      domainNames: domainIds.map((id) => names.get(id) ?? "").filter(Boolean),
+      isOpen: domainIds.length === 0,
+    };
+  });
+}
+
+/** P60 — "my packages", with what's left in each. */
+export async function fetchMyPackages(): Promise<OwnedPackage[]> {
+  const locale = (await getLocale()) as Locale;
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return [];
+
+  const admin = createAdminClient();
+  const [{ data: owned }, { data: domains }, { data: catalogue }] = await Promise.all([
+    admin
+      .from("patient_packages")
+      .select("*")
+      .eq("patient_id", user.id)
+      .order("created_at", { ascending: false }),
+    admin.from("treatment_domains").select(TAXONOMY_NAME_COLUMNS),
+    // The catalogue supplies the English name for packages that have not been
+    // renamed since purchase; see localisedSnapshotName.
+    admin.from("treatment_packages").select("id, name, name_en"),
+  ]);
+
+  const names = localisedNameMap(domains, locale);
+  const catalogueById = new Map((catalogue ?? []).map((c) => [c.id as string, c]));
+
+  return (owned ?? []).map((p: Record<string, unknown>) => {
+    const domainIds = (p.domain_ids as string[]) ?? [];
+    return {
+      id: p.id as string,
+      packageName: localisedSnapshotName(
+        p.package_name as string,
+        catalogueById.get(p.package_id as string),
+        locale
+      ),
+      totalSessions: Number(p.total_sessions) || 0,
+      remainingSessions: Number(p.remaining_sessions) || 0,
+      pricePerSession: Number(p.price_per_session) || 0,
+      domainIds,
+      domainNames: domainIds.map((id) => names.get(id) ?? "").filter(Boolean),
+      isOpen: domainIds.length === 0,
+      source: p.source as string,
+      createdAt: p.created_at as string,
+    };
+  });
+}
+
+/**
+ * P62 — buy a package for yourself.
+ *
+ * The catalogue row supplies the price and treatment types; the client only
+ * chooses how many sessions. Copying them onto the purchase means a later
+ * catalogue edit can't change what this patient holds (P60.1).
+ *
+ * Payment is not charged here — CardCom is not wired for patient purchases yet,
+ * so the package is granted and the charge is the outstanding integration.
+ */
+export async function purchasePackage(
+  packageId: string,
+  sessions: number
+): Promise<ActionResult & { patientPackageId?: string }> {
+  const t = await getTranslations("actionErrors");
+  const tPackages = await getTranslations("packages");
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { success: false, error: t("signInToPurchasePackage") };
+
+  if (!Number.isInteger(sessions) || sessions < MIN_PACKAGE_SESSIONS) {
+    return {
+      success: false,
+      error: tPackages("minSessions", { count: MIN_PACKAGE_SESSIONS }),
+    };
+  }
+
+  const admin = createAdminClient();
+  const { data: pkg } = await admin
+    .from("treatment_packages")
+    .select("id, name, price_per_treatment, domain_ids")
+    .eq("id", packageId)
+    .maybeSingle();
+  if (!pkg) return { success: false, error: t("packageNotFound") };
+
+  const { data: created, error } = await admin
+    .from("patient_packages")
+    .insert({
+      patient_id: user.id,
+      package_id: pkg.id,
+      package_name: pkg.name,
+      domain_ids: (pkg.domain_ids as string[]) ?? [],
+      total_sessions: sessions,
+      remaining_sessions: sessions,
+      price_per_session: Number(pkg.price_per_treatment),
+      source: "self",
+    })
+    .select("id")
+    .single();
+
+  if (error || !created) {
+    console.error("[purchasePackage] insert failed:", error);
+    return { success: false, error: t("packagePurchaseFailed") };
+  }
+
+  return { success: true, patientPackageId: created.id as string };
+}
+
+export interface GiftPackageInput {
+  packageId: string;
+  sessions: number;
+  recipientName: string;
+  deliveryMethod: "email" | "sms";
+  recipientContact: string;
+  sendOn: string | null;
+  personalMessage: string;
+}
+
+/**
+ * P63 — buy a package as a gift.
+ *
+ * Nothing lands in anyone's wallet at this point: the gift is a claim token,
+ * and the package only materialises when the recipient claims it. That keeps a
+ * gift to someone with no Heali account from creating a dangling record.
+ */
+export async function giftPackage(input: GiftPackageInput): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  const tPackages = await getTranslations("packages");
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { success: false, error: t("signInToSendGift") };
+
+  const recipientName = input.recipientName.trim();
+  const contact = input.recipientContact.trim();
+  if (!recipientName) return { success: false, error: t("recipientNameRequired") };
+  if (!contact) return { success: false, error: t("deliveryDetailsRequired") };
+  if (input.deliveryMethod === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(contact)) {
+    return { success: false, error: t("invalidEmailAddress") };
+  }
+  if (input.deliveryMethod === "sms" && !/^0\d{8,9}$/.test(contact.replace(/[-\s]/g, ""))) {
+    return { success: false, error: t("invalidPhoneNumber") };
+  }
+  if (!Number.isInteger(input.sessions) || input.sessions < MIN_PACKAGE_SESSIONS) {
+    return {
+      success: false,
+      error: tPackages("minSessions", { count: MIN_PACKAGE_SESSIONS }),
+    };
+  }
+  if (input.personalMessage.length > 200) {
+    return { success: false, error: t("personalMessageTooLong") };
+  }
+  if (input.sendOn && input.sendOn < new Date().toISOString().slice(0, 10)) {
+    return { success: false, error: t("sendDateInPast") };
+  }
+
+  const admin = createAdminClient();
+  const { data: pkg } = await admin
+    .from("treatment_packages")
+    .select("id, name, name_en, price_per_treatment, domain_ids")
+    .eq("id", input.packageId)
+    .maybeSingle();
+  if (!pkg) return { success: false, error: t("packageNotFound") };
+
+  const { data: gift, error } = await admin
+    .from("package_gifts")
+    .insert({
+      buyer_id: user.id,
+      package_id: pkg.id,
+      package_name: pkg.name,
+      domain_ids: (pkg.domain_ids as string[]) ?? [],
+      sessions: input.sessions,
+      price_per_session: Number(pkg.price_per_treatment),
+      recipient_name: recipientName,
+      delivery_method: input.deliveryMethod,
+      recipient_contact: contact,
+      send_on: input.sendOn,
+      sent_at: input.sendOn ? null : new Date().toISOString(),
+      personal_message: input.personalMessage.trim() || null,
+    })
+    .select("id, claim_token")
+    .single();
+
+  if (error || !gift) {
+    console.error("[giftPackage] insert failed:", error);
+    return { success: false, error: t("giftSendFailed") };
+  }
+
+  // A scheduled gift stays silent until its date; the daily job mails it.
+  if (!input.sendOn) {
+    const { data: buyer } = await admin
+      .from("users")
+      .select("full_name")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+    // The recipient may have no Heali account at all, which correctly falls
+    // back to Hebrew; an SMS gift has no address to look up in the first place.
+    const recipientLocale =
+      input.deliveryMethod === "email" ? await localeForEmail(contact) : "he";
+    const template = packageGiftEmail({
+      recipientName,
+      buyerName: (buyer?.full_name as string) ?? "",
+      // The stored `package_name` above is the Hebrew snapshot the gift is
+      // recorded under; what the recipient reads follows their own language.
+      packageName: localisedPackage(pkg, recipientLocale).name,
+      sessions: input.sessions,
+      personalMessage: input.personalMessage.trim(),
+      claimLink: `${base}/gift/${gift.claim_token as string}`,
+      locale: recipientLocale,
+    });
+
+    if (input.deliveryMethod === "email") {
+      await sendEmail({ to: contact, subject: template.subject, html: template.html });
+    } else {
+      // No SMS provider is configured; the send is recorded so the gift is not
+      // lost, and delivery switches on with the provider.
+      console.warn("[giftPackage] SMS delivery not configured — gift recorded:", gift.id);
+    }
+  }
+
+  return { success: true };
+}

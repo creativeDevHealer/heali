@@ -1,0 +1,137 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { ChevronDown, MessageCircle } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Logo } from "@/components/shared/logo";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { signOut } from "@/app/(public)/auth/actions";
+import { NotificationsBell } from "@/components/shared/notifications-bell";
+import { LanguageToggle } from "@/components/shared/language-toggle";
+
+// Therapist notes #56 — main navigation for a connected therapist.
+// Labels are keys into the `practitioner.nav` namespace, resolved at render.
+const NAV_ITEMS = [
+  { labelKey: "myClinic", href: "/dashboard" },
+  { labelKey: "myPatients", href: "/my-patients" },
+  { labelKey: "myCalendar", href: "/availability" },
+  { labelKey: "myContent", href: "/practitioner-articles" },
+  { labelKey: "myReviews", href: "/my-reviews" },
+  // T57 — standalone nav item, not nested under the profile.
+  { labelKey: "myIncome", href: "/income" },
+] as const;
+
+interface PractitionerHeaderProps {
+  userName?: string;
+  userAvatarUrl?: string;
+  userId?: string;
+}
+
+export function PractitionerHeader({
+  userName = "",
+  userAvatarUrl,
+  userId = "",
+}: PractitionerHeaderProps) {
+  const t = useTranslations("practitioner");
+  const tNav = useTranslations("nav");
+  const pathname = usePathname();
+  const router = useRouter();
+
+  return (
+    <header className="sticky top-0 z-50 w-full">
+      {/* Top bar — dark teal */}
+      <div className="h-[60px] w-full bg-primary">
+        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between px-4 md:px-[50px]">
+          {/* RIGHT in RTL — first in DOM (#37: the icons were sitting on the
+              right and the logo on the left, which is inverted for RTL) */}
+          {/* #4 — for a logged-in therapist the logo goes to My Clinic.
+              Pointing at "/" bounced through middleware into onboarding. */}
+          <Logo href="/dashboard" light />
+          {/* LEFT in RTL — last in DOM: notifications, messages, avatar */}
+          <div className="flex items-center gap-4">
+            <NotificationsBell userId={userId} role="practitioner" variant="light" />
+            {/* P3/T1 — language switch */}
+            <LanguageToggle className="hidden md:flex" />
+
+            {/* #38 — conversation with the patient; the icon was absent. */}
+            <Link
+              href="/practitioner-messages"
+              aria-label={t("nav.myMessages")}
+              title={t("nav.myMessages")}
+              className={cn(
+                "flex size-9 items-center justify-center rounded-full transition-colors hover:bg-white/10",
+                pathname.startsWith("/practitioner-messages") ? "text-accent" : "text-white"
+              )}
+            >
+              <MessageCircle className="size-5" />
+            </Link>
+
+            {/* Profile dropdown */}
+            <DropdownMenu>
+              <DropdownMenuTrigger className="flex items-center gap-2 outline-none">
+                <Avatar className="size-9 cursor-pointer">
+                  <AvatarImage src={userAvatarUrl} />
+                  <AvatarFallback className="bg-white/20 text-white text-sm">
+                    {userName.slice(0, 2)}
+                  </AvatarFallback>
+                </Avatar>
+                <ChevronDown className="size-4 text-white/70" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuItem onClick={() => router.push("/profile")}>
+                  {t("personalArea")}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => signOut()}
+                  className="text-destructive focus:text-destructive"
+                >
+                  {tNav("logout")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
+        </div>
+      </div>
+
+      {/* Nav bar — white */}
+      <div className="h-[50px] w-full bg-white border-b border-border">
+        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-end px-4 md:px-[50px]">
+          <nav className="flex items-center gap-6 md:gap-10">
+            {NAV_ITEMS.map((item) => {
+              const active =
+                item.href === "/dashboard"
+                  ? pathname === item.href
+                  : pathname.startsWith(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cn(
+                    "relative text-[14px] md:text-[16px] text-foreground transition-colors hover:text-primary whitespace-nowrap pb-[2px]",
+                    active ? "font-semibold" : "font-light"
+                  )}
+                >
+                  {t(`nav.${item.labelKey}`)}
+                  {active && (
+                    <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-accent rounded-full" />
+                  )}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+      </div>
+    </header>
+  );
+}

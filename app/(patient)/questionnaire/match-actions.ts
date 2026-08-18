@@ -1,0 +1,194 @@
+"use server";
+
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getLocale } from "next-intl/server";
+import { TAXONOMY_NAME_COLUMNS, localisedNameMap } from "@/lib/taxonomy/localised";
+import type { Locale } from "@/i18n/request";
+
+export interface AssistantMatch {
+  id: string;
+  name: string;
+  domain: string;
+  city: string;
+  rating: number;
+  reviewCount: number;
+  price: number;
+  profilePhotoUrl: string;
+  /**
+   * Why this therapist came up — the assistant keywords that matched.
+   *
+   * These are the words the decision tree and the free-text reducer produced,
+   * not rows: there is no id to look an English name up by, and they are
+   * Hebrew because the matching below runs against the Hebrew taxonomy names.
+   * `domain` beside them IS a row, so that one is localised.
+   */
+  matchedOn: string[];
+}
+
+/**
+ * Rank practitioners against the words the assistant produced — patient notes
+ * P7 and P8.
+ *
+ * The keywords come from either path: the decision tree maps each answer to
+ * taxonomy words, and the free-text field is reduced to the taxonomy words it
+ * mentions. Both then run through the same ranking, so the two entry points
+ * genuinely converge on one result set rather than two similar-looking ones.
+ *
+ * There is no AI provider configured, so free text is matched against the
+ * treatment types and specialties that actually exist on the platform. That is
+ * a real match rather than a stub, and swapping in a model later only changes
+ * how text becomes keywords — the ranking below stays.
+ */
+export async function matchPractitioners(
+  keywords: string[],
+  limit = 4
+): Promise<AssistantMatch[]> {
+  const locale = (await getLocale()) as Locale;
+  const supabase = await createClient();
+  const admin = createAdminClient();
+
+  // The patient's city is a tiebreaker, exactly as on the results screen.
+  let patientCity = "";
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (user) {
+    const { data: profile } = await admin
+      .from("patient_profiles")
+      .select("city")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    patientCity = (profile?.city as string) ?? "";
+  }
+
+  const [{ data: profiles }, { data: domains }, { data: specialties }] = await Promise.all([
+    admin
+      .from("practitioner_profiles")
+      .select("id, display_name, city, price, profile_photo_url, average_rating, total_reviews, domain_ids, specialty_ids")
+      .eq("verification_status", "approved")
+      .eq("is_publicly_visible", true),
+    admin.from("treatment_domains").select(TAXONOMY_NAME_COLUMNS),
+    // Specialties only ever feed the haystack below, never the card, so the
+    // Hebrew name is all this query needs.
+    admin.from("specialties").select("id, name"),
+  ]);
+
+  if (!profiles || profiles.length === 0) return [];
+
+  const domainNames = new Map((domains ?? []).map((d) => [d.id as string, d.name as string]));
+  const specialtyNames = new Map(
+    (specialties ?? []).map((s) => [s.id as string, s.name as string])
+  );
+  // A second, display-only view of the same rows. The matching below stays on
+  // the Hebrew names — the keywords are Hebrew, so translating the haystack
+  // would silently stop matching anything.
+  const domainDisplayNames = localisedNameMap(domains, locale);
+
+  const needles = keywords.map((k) => k.trim()).filter(Boolean);
+
+  const scored = profiles.map((p: Record<string, unknown>) => {
+    const theirDomainIds = (p.domain_ids as string[]) ?? [];
+    const theirDomains = theirDomainIds
+      .map((id) => domainNames.get(id))
+      .filter(Boolean) as string[];
+    const theirSpecialties = ((p.specialty_ids as string[]) ?? [])
+      .map((id) => specialtyNames.get(id))
+      .filter(Boolean) as string[];
+    const haystack = [...theirDomains, ...theirSpecialties];
+
+    // Substring both ways: "עיסוי" should match "עיסוי רקמות עמוק", and a
+    // keyword phrased more fully should still match the shorter taxonomy name.
+    const matchedOn = needles.filter((needle) =>
+      haystack.some((name) => name.includes(needle) || needle.includes(name))
+    );
+
+    return {
+      id: p.id as string,
+      name: (p.display_name as string) ?? "",
+      // Same first treatment type as the haystack used, in the reader's language.
+      domain: theirDomainIds.map((id) => domainDisplayNames.get(id)).find(Boolean) ?? "",
+      city: (p.city as string) ?? "",
+      rating: Number(p.average_rating) || 0,
+      reviewCount: Number(p.total_reviews) || 0,
+      price: Number(p.price) || 0,
+      profilePhotoUrl: (p.profile_photo_url as string) ?? "",
+      matchedOn,
+      score: matchedOn.length,
+      sameCity: patientCity !== "" && p.city === patientCity,
+    };
+  });
+
+  // Keyword hits first, then same-city, then rating, then review count. With no
+  // keywords at all every score is 0 and this degrades to the same
+  // rating-ordered list the results screen already showed.
+  return scored
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        Number(b.sameCity) - Number(a.sameCity) ||
+        b.rating - a.rating ||
+        b.reviewCount - a.reviewCount
+    )
+    .slice(0, limit)
+    .map(({ score: _score, sameCity: _sameCity, ...rest }) => rest);
+}
+
+/**
+ * Turn a free-text description into taxonomy keywords — P7.
+ *
+ * Runs on the server so the taxonomy stays the single source of truth for what
+ * is matchable, and so this is the one place an AI provider gets wired in.
+ */
+export async function keywordsFromFreeText(text: string): Promise<string[]> {
+  const admin = createAdminClient();
+  const [{ data: domains }, { data: specialties }] = await Promise.all([
+    admin.from("treatment_domains").select("name").eq("is_active", true),
+    admin.from("specialties").select("name").eq("is_active", true),
+  ]);
+
+  const vocabulary = [
+    ...(domains ?? []).map((d) => d.name as string),
+    ...(specialties ?? []).map((s) => s.name as string),
+  ];
+
+  const normalized = text.trim();
+  if (!normalized) return [];
+
+  // A taxonomy term the patient named outright is the strongest possible
+  // signal, so those are taken first.
+  const direct = vocabulary.filter((term) => term && normalized.includes(term));
+  if (direct.length > 0) return [...new Set(direct)];
+
+  // Otherwise fall back to the everyday words people actually use, mapped onto
+  // the terms the taxonomy uses.
+  //
+  // NOT user-visible copy and NOT translatable: the keys are matched against
+  // what the patient typed, and the values are matched against taxonomy names
+  // stored in the database. Both sides are Hebrew because the taxonomy is
+  // Hebrew — running either through next-intl would silently break matching.
+  // Supporting free text in another language means adding that language's
+  // keys here (additive), not replacing these.
+  const SYNONYMS: Record<string, string[]> = {
+    כאב: ["פיזיותרפיה", "עיסוי", "רפלקסולוגיה"],
+    גב: ["פיזיותרפיה", "כירופרקטיקה"],
+    צוואר: ["פיזיותרפיה", "עיסוי"],
+    לחץ: ["מיינדפולנס", "רייקי"],
+    מתח: ["מיינדפולנס", "עיסוי"],
+    חרדה: ["פסיכותרפיה", "מיינדפולנס"],
+    שינה: ["רפלקסולוגיה", "רייקי"],
+    זוגיות: ["זוגי"],
+    הריון: ["לידה"],
+    לידה: ["לידה"],
+    תזונה: ["תזונה"],
+    כושר: ["אימון", "פילאטיס"],
+    יוגה: ["יוגה"],
+    הרפיה: ["עיסוי", "רייקי"],
+  };
+
+  const hits = new Set<string>();
+  for (const [word, terms] of Object.entries(SYNONYMS)) {
+    if (normalized.includes(word)) for (const term of terms) hits.add(term);
+  }
+  return [...hits];
+}
