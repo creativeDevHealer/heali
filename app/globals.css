@@ -4,51 +4,54 @@
 
 /* ─── Custom fonts ─────────────────────────────────────────────────────────── */
 
-/* Discovery Fs — body & headings (client to place files in /public/fonts/) */
+/* Discovery Fs — body & headings (files in /public/fonts/) */
 @font-face {
   font-family: "Discovery Fs";
-  src: url("/fonts/DiscoveryFs-Light.woff2") format("woff2");
+  src: url("/fonts/Discovery_Fs-Light.woff") format("woff");
   font-weight: 300;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "Discovery Fs";
-  src: url("/fonts/DiscoveryFs-Regular.woff2") format("woff2");
+  src: url("/fonts/Discovery_Fs-Regular.woff") format("woff");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "Discovery Fs";
-  src: url("/fonts/DiscoveryFs-Medium.woff2") format("woff2");
+  src: url("/fonts/Discovery_Fs-Medium.woff") format("woff");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "Discovery Fs";
-  src: url("/fonts/DiscoveryFs-DemiBold.woff2") format("woff2");
+  src: url("/fonts/Discovery_Fs-Demibold.woff") format("woff");
   font-weight: 600;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "Discovery Fs";
-  src: url("/fonts/DiscoveryFs-Bold.woff2") format("woff2");
+  src: url("/fonts/Discovery_Fs-Bold.woff") format("woff");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
 }
 
-/* PloniMLv2AAA-Bold — logo only */
-@font-face {
+/* PloniMLv2AAA-Bold — logo only.
+   BLOCKED: font file not delivered by client. Drop
+   PloniMLv2AAA-Bold.woff into /public/fonts/ and uncomment,
+   then restore --font-logo below to "PloniMLv2AAA". */
+/* @font-face {
   font-family: "PloniMLv2AAA";
-  src: url("/fonts/PloniMLv2AAA-Bold.woff2") format("woff2");
+  src: url("/fonts/PloniMLv2AAA-Bold.woff") format("woff");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
-}
+} */
 
 /* ─── Theme ─────────────────────────────────────────────────────────────────  */
 
@@ -95,7 +98,7 @@
   --radius-4xl: calc(var(--radius) + 16px);
   /* Heali font stacks */
   --font-sans: "Discovery Fs", system-ui, sans-serif;
-  --font-logo: "PloniMLv2AAA", serif;
+  --font-logo: "PloniMLv2AAA", "Discovery Fs", system-ui, sans-serif;
   --font-ui: var(--font-poppins), system-ui, sans-serif;
 }
 

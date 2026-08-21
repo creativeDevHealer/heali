@@ -8,6 +8,7 @@ import {
   fetchB2bSettings,
   localisedGiftPackage,
   localisedLandingCard,
+  landingCopyResolver,
 } from "@/lib/settings/b2b";
 import type { Locale } from "@/i18n/request";
 
@@ -54,6 +55,9 @@ export default async function BusinessLandingPage() {
   // the Hebrew when nobody has translated a card yet.
   const locale = (await getLocale()) as Locale;
   const settings = await fetchB2bSettings();
+  // #99 — admin overrides sit on top of the message files; an untouched slot
+  // renders exactly the shipped copy.
+  const copy = landingCopyResolver(settings.landingCopy, locale);
   const models = settings.landingCards.map((card) => ({
     key: card.key,
     ...localisedLandingCard(card, locale),
@@ -77,31 +81,35 @@ export default async function BusinessLandingPage() {
         {/* #4 — hero */}
         <section className="mx-auto flex max-w-[1200px] flex-col gap-6 px-4 py-16 md:px-[60px] md:py-24">
           <h1 className="max-w-[18ch] text-[36px] font-bold leading-tight text-foreground md:text-[56px]">
-            {t("hero.title")}
+            {copy("heroTitle", t("hero.title"))}
           </h1>
           <p className="max-w-[52ch] text-[18px] font-light text-[#666] md:text-[20px]">
-            {t("hero.subtitle")}
+            {copy("heroSubtitle", t("hero.subtitle"))}
           </p>
           <div className="flex flex-wrap gap-3">
             <Link
               href="/business/register"
               className="flex h-[48px] items-center justify-center gap-2 rounded-[10px] bg-primary px-7 text-[16px] font-medium text-white transition-colors hover:bg-primary/90"
             >
-              {t("hero.ctaRegister")}
-              <ArrowLeft className="size-4" />
+              {copy("ctaRegister", t("hero.ctaRegister"))}
+              {/* The arrow sits on the visual LEFT in both languages. In Hebrew
+                  that falls out of DOM order; in English `order-first` moves it
+                  there without flipping the flex axis, which would drag the
+                  whole group to the other edge. */}
+              <ArrowLeft className="size-4 ltr:order-first" />
             </Link>
             <Link
               href="/business/login"
               className="flex h-[48px] items-center justify-center rounded-[10px] bg-[#f4f7f7] px-7 text-[16px] text-foreground transition-colors hover:bg-[#e8eeee]"
             >
-              {t("hero.ctaLogin")}
+              {copy("ctaLogin", t("hero.ctaLogin"))}
             </Link>
           </div>
 
           {/* #5 — social proof. Company names are placeholders until the
               client supplies real logos. */}
           <p className="mt-4 text-[15px] text-muted-foreground">
-            {t("hero.socialProof")}
+            {copy("socialProof", t("hero.socialProof"))}
           </p>
         </section>
 
@@ -109,7 +117,7 @@ export default async function BusinessLandingPage() {
         <section className="border-y border-border bg-white">
           <div className="mx-auto max-w-[1200px] px-4 py-16 md:px-[60px]">
             <h2 className="mb-10 text-[28px] font-semibold text-foreground md:text-[36px]">
-              {t("howItWorks.title")}
+              {copy("howItWorksTitle", t("howItWorks.title"))}
             </h2>
             <div className="grid gap-6 md:grid-cols-3">
               {STEPS.map(({ Icon, key }) => (
@@ -132,10 +140,10 @@ export default async function BusinessLandingPage() {
         {/* #7 — the two models, which can run in parallel */}
         <section className="mx-auto max-w-[1200px] px-4 py-16 md:px-[60px]">
           <h2 className="mb-3 text-[28px] font-semibold text-foreground md:text-[36px]">
-            {t("models.title")}
+            {copy("modelsTitle", t("models.title"))}
           </h2>
           <p className="mb-10 max-w-[56ch] text-[16px] font-light text-[#666]">
-            {t("models.subtitle")}
+            {copy("modelsSubtitle", t("models.subtitle"))}
           </p>
           <div className="grid gap-6 md:grid-cols-2">
             {models.map((model) => (
@@ -176,10 +184,10 @@ export default async function BusinessLandingPage() {
         {/* #9 / #11 — package cards carry their choice into the wizard */}
         <section className="mx-auto max-w-[1200px] px-4 py-16 md:px-[60px]">
           <h2 className="mb-3 text-[28px] font-semibold text-foreground md:text-[36px]">
-            {t("packages.title")}
+            {copy("packagesTitle", t("packages.title"))}
           </h2>
           <p className="mb-10 max-w-[56ch] text-[16px] font-light text-[#666]">
-            {t("packages.subtitle")}
+            {copy("packagesSubtitle", t("packages.subtitle"))}
           </p>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {packages.map((pkg) => (
@@ -191,8 +199,8 @@ export default async function BusinessLandingPage() {
                 <h3 className="text-[18px] font-medium text-foreground">{pkg.label}</h3>
                 <p className="text-[14px] font-light leading-relaxed text-[#666]">{pkg.description}</p>
                 <span className="mt-2 flex items-center gap-1 text-[14px] text-primary">
-                  {t("packages.sendWithThis")}
-                  <ArrowLeft className="size-3.5 transition-transform group-hover:-translate-x-1" />
+                  {copy("sendWithThis", t("packages.sendWithThis"))}
+                  <ArrowLeft className="size-3.5 transition-transform group-hover:-translate-x-1 ltr:order-first" />
                 </span>
               </Link>
             ))}
@@ -203,14 +211,18 @@ export default async function BusinessLandingPage() {
         <section className="border-t border-border bg-primary">
           <div className="mx-auto flex max-w-[1200px] flex-col items-start gap-5 px-4 py-16 md:px-[60px]">
             <h2 className="max-w-[20ch] text-[28px] font-semibold text-white md:text-[36px]">
-              {t("finalCta.title")}
+              {copy("finalCtaTitle", t("finalCta.title"))}
             </h2>
             <Link
               href="/business/register"
               className="flex h-[48px] items-center justify-center gap-2 rounded-[10px] bg-accent px-7 text-[16px] font-medium text-[#102424]"
             >
-              {t("hero.ctaRegister")}
-              <ArrowLeft className="size-4" />
+              {copy("ctaRegister", t("hero.ctaRegister"))}
+              {/* The arrow sits on the visual LEFT in both languages. In Hebrew
+                  that falls out of DOM order; in English `order-first` moves it
+                  there without flipping the flex axis, which would drag the
+                  whole group to the other edge. */}
+              <ArrowLeft className="size-4 ltr:order-first" />
             </Link>
           </div>
         </section>

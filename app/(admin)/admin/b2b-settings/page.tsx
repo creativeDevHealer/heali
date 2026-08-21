@@ -14,12 +14,18 @@ import type {
   GiftPackageSetting,
   LandingCardSetting,
 } from "@/lib/settings/b2b";
+// Client-safe: no server-only imports behind it.
+import {
+  LANDING_COPY_SLOTS,
+  type LandingCopySetting,
+} from "@/lib/settings/landing-copy-slots";
 import {
   fetchB2bConfig,
   saveGiftPackages,
   saveEventTypes,
   savePricing,
   saveLandingCards,
+  saveLandingCopy,
 } from "./actions";
 
 /**
@@ -72,6 +78,7 @@ export default function B2bSettingsPage() {
         onSaved={refresh}
       />
       <LandingBlock initial={data.landingCards} onSaved={refresh} />
+      <LandingCopyBlock initial={data.landingCopy} onSaved={refresh} />
     </div>
   );
 }
@@ -482,6 +489,78 @@ function LandingBlock({
             {t("newCard")}
           </Button>
         </div>
+      </div>
+    </Block>
+  );
+}
+
+/**
+ * #99 — the landing page's hero, section headings and button labels.
+ *
+ * Every slot is optional. Blank means "use the shipped copy", so the
+ * placeholder shows what will render if the field is left empty, and clearing a
+ * field is how an admin reverts rather than a way to blank the page.
+ */
+function LandingCopyBlock({
+  initial,
+  onSaved,
+}: {
+  initial: LandingCopySetting[];
+  onSaved: () => void;
+}) {
+  const t = useTranslations("admin.b2bSettings");
+  const tCommon = useTranslations("common");
+  const [rows, setRows] = useState<LandingCopySetting[]>(() =>
+    LANDING_COPY_SLOTS.map((slot) => {
+      const existing = initial.find((r) => r.key === slot.key);
+      return {
+        key: slot.key,
+        value: existing?.value ?? "",
+        valueEn: existing?.valueEn ?? "",
+      };
+    })
+  );
+
+  const { mutate: save, isPending } = useMutation({
+    mutationFn: () => saveLandingCopy(rows),
+    onSuccess: (result) => {
+      if (result.success) {
+        toast.success(t("toastLandingCopySaved"));
+        onSaved();
+      } else toast.error(result.error ?? tCommon("error"));
+    },
+  });
+
+  const update = (key: string, patch: Partial<LandingCopySetting>) =>
+    setRows(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+
+  return (
+    <Block title={t("landingCopyTitle")} note={t("landingCopyNote")}>
+      <div className="flex flex-col gap-4">
+        <p className="text-[13px] text-muted-foreground">{t("landingCopyBlankHint")}</p>
+        {rows.map((row) => (
+          <div key={row.key} className="grid gap-3 sm:grid-cols-2">
+            <FormField label={t(`slot.${row.key}`)} htmlFor={`copy-he-${row.key}`}>
+              <Input
+                id={`copy-he-${row.key}`}
+                value={row.value}
+                onChange={(e) => update(row.key, { value: e.target.value })}
+                placeholder={t("landingCopyDefaultPlaceholder")}
+              />
+            </FormField>
+            <FormField label={t("fieldNameEn")} htmlFor={`copy-en-${row.key}`}>
+              <Input
+                id={`copy-en-${row.key}`}
+                value={row.valueEn ?? ""}
+                onChange={(e) => update(row.key, { valueEn: e.target.value })}
+                placeholder={t("landingCopyDefaultPlaceholder")}
+              />
+            </FormField>
+          </div>
+        ))}
+        <Button disabled={isPending} onClick={() => save()} className="self-start">
+          {t("saveLandingCopy")}
+        </Button>
       </div>
     </Block>
   );

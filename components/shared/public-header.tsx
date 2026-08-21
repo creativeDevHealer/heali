@@ -16,6 +16,8 @@ const NAV_ITEMS = [
   { key: "packages", href: "/packages" },
   { key: "articlesNav", href: "/articles" },
   { key: "about", href: "/about" },
+  // B2B #2 — entry point to the organisation flow.
+  { key: "employeeBenefits", href: "/business" },
 ] as const;
 
 export function PublicHeader() {
@@ -24,21 +26,25 @@ export function PublicHeader() {
 
   return (
     <header className="sticky top-0 z-50 h-[80px] w-full bg-white">
-      {/* h-full on the inner div needs a defined parent height to resolve to a
-          real value — without it, clicks were landing on the hero behind us
-          because the header collapsed to 0 hit-area in some browsers. */}
-      <div className="relative mx-auto flex h-full max-w-[1440px] items-center justify-between px-4 md:px-[60px]">
+      {/* Full width: no max-width and no mx-auto, so the only thing setting the
+          side spacing is this element's own padding and the two edges are equal
+          by construction. The previous centred container grew with its content —
+          once the nav outran it, the overflow ate one margin and left the other,
+          which is what made the header look off-centre. */}
+      <div className="flex h-full w-full items-center justify-between gap-4 px-4 md:px-[40px] xl:px-[60px]">
 
         {/* RIGHT side in RTL (first in DOM): logo + nav grouped */}
-        <div className="flex items-center gap-6 lg:gap-[83px]">
+        <div className="flex min-w-0 items-center gap-6 xl:gap-10 2xl:gap-[60px]">
           <Logo />
-          <nav className="hidden items-center gap-6 xl:gap-[50px] lg:flex">
+          {/* min-w-0 lets this shrink instead of pushing the auth group off the
+              edge; the nav scrolls inside itself if it ever runs out of room. */}
+          <nav className="hidden min-w-0 items-center gap-5 overflow-x-auto xl:flex xl:gap-6 2xl:gap-[40px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {NAV_ITEMS.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "text-[16px] lg:text-[18px] text-foreground transition-colors hover:text-primary whitespace-nowrap leading-[1.2]",
+                  "text-[16px] 2xl:text-[18px] text-foreground transition-colors hover:text-primary whitespace-nowrap leading-[1.2]",
                   pathname.startsWith(item.href) ? "font-medium" : "font-normal"
                 )}
               >
@@ -49,15 +55,15 @@ export function PublicHeader() {
                 button, so it doesn't compete with the patient CTAs opposite. */}
             <Link
               href="/for-therapists"
-              className="text-[16px] lg:text-[18px] font-normal text-primary underline-offset-4 transition-colors hover:underline whitespace-nowrap leading-[1.2]"
+              className="text-[16px] 2xl:text-[18px] font-normal text-primary underline-offset-4 transition-colors hover:underline whitespace-nowrap leading-[1.2]"
             >
               {t("joinAsTherapist")}
             </Link>
           </nav>
         </div>
 
-        {/* LEFT side in RTL (second in DOM): auth buttons (hidden on mobile) */}
-        <div className="relative z-[1] hidden items-center gap-[11px] lg:flex">
+        {/* LEFT side in RTL (last in DOM): auth controls, never compressed */}
+        <div className="relative z-[1] hidden shrink-0 items-center gap-[11px] xl:flex">
           {/* P3/T1 — a visitor who can't read Hebrew meets this header first, so
               the switch has to be here rather than only behind a login. */}
           <LanguageToggle />

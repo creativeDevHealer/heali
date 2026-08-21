@@ -321,9 +321,11 @@ export async function signUpPractitioner(
   }
 
   const cities = Array.from(new Set(clinicAddresses.map((a) => a.city).filter(Boolean)));
+  // #7 — street is optional, so a city-only clinic still gets stored. Only the
+  // city decides whether the row is real.
   const formattedAddresses = clinicAddresses
-    .filter((a) => a.city && a.street)
-    .map((a) => `${a.city} - ${a.street}`);
+    .filter((a) => a.city)
+    .map((a) => (a.street ? `${a.city} - ${a.street}` : a.city));
   const admin = createAdminClient();
   // Same reasoning as the patient path: the language they registered in is the
   // one every later email — approval, rejection, new booking — is written in.

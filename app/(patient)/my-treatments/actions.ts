@@ -153,7 +153,7 @@ export async function cancelBooking(bookingId: string, reason?: string): Promise
   // Fetch booking to validate + use payment info for refund routing
   const { data: booking } = await supabase
     .from("bookings")
-    .select("id, patient_id, scheduled_date, scheduled_time, price_at_booking, status, payment_status, payment_transaction_id")
+    .select("id, patient_id, scheduled_date, scheduled_time, price_at_booking, status, payment_status, payment_transaction_id, patient_package_id")
     .eq("id", bookingId)
     .single();
 
@@ -208,6 +208,8 @@ export async function cancelBooking(bookingId: string, reason?: string): Promise
   const newPaymentStatus = await settleCanceledBooking({
     bookingId,
     patientId: user.id,
+    // #51 — a package-paid session goes back to the package it came from.
+    patientPackageId: (booking.patient_package_id as string | null) ?? null,
     priceAtBooking: booking.price_at_booking,
     amount: Number(booking.price_at_booking),
     transactionId: booking.payment_transaction_id ?? null,

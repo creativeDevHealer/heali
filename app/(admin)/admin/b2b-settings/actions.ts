@@ -10,6 +10,8 @@ import {
   type EventTypeSetting,
   type GiftPackageSetting,
   type LandingCardSetting,
+  type LandingCopySetting,
+  LANDING_COPY_SLOTS,
 } from "@/lib/settings/b2b";
 
 interface ActionResult {
@@ -144,5 +146,32 @@ export async function saveLandingCards(cards: LandingCardSetting[]): Promise<Act
   }
 
   await writeB2bSetting("landingCards", cleaned);
+  return { success: true };
+}
+
+/**
+ * #99 — hero, section headings and button labels on the business landing page.
+ *
+ * Unlike the card lists, an empty result is a legitimate state: it means
+ * "no overrides, use the shipped copy", so there is no atLeastOne guard.
+ * Blank slots are dropped rather than stored, which is what makes clearing a
+ * field in the form restore the default.
+ */
+export async function saveLandingCopy(rows: LandingCopySetting[]): Promise<ActionResult> {
+  const t = await getTranslations("admin.b2bSettings.errors");
+  if (!(await requireAdmin())) return { success: false, error: t("noPermission") };
+
+  const allowed = new Set<string>(LANDING_COPY_SLOTS.map((s) => s.key));
+  const cleaned = rows
+    .filter((r) => allowed.has(r.key))
+    .map((r) => ({
+      key: r.key,
+      value: r.value.trim(),
+      valueEn: r.valueEn?.trim() || null,
+    }))
+    // A slot with neither language filled in carries no override.
+    .filter((r) => r.value.length > 0 || (r.valueEn ?? "").length > 0);
+
+  await writeB2bSetting("landingCopy", cleaned);
   return { success: true };
 }

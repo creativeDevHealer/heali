@@ -32,6 +32,8 @@ function DiscoveryContent() {
   const initialSearch = urlParams.get("search") ?? undefined;
   const initialDomainId = urlParams.get("domainId") ?? undefined;
   const initialSpecialtyId = urlParams.get("specialtyId") ?? undefined;
+  // #18.1 — a package page can link straight into its own therapists.
+  const initialPackageId = urlParams.get("packageId") ?? undefined;
 
   const [searchParams, setSearchParams] = useState<PractitionerSearchParams>({
     page: 1,
@@ -40,6 +42,7 @@ function DiscoveryContent() {
     search: initialSearch,
     domainId: initialDomainId,
     specialtyId: initialSpecialtyId,
+    packageId: initialPackageId,
   });
   const [showMobileFilters, setShowMobileFilters] = useState(false);
 
@@ -56,6 +59,7 @@ function DiscoveryContent() {
       ...prev,
       search: filters.search || undefined,
       domainId: filters.domainId || undefined,
+      packageId: filters.packageId || undefined,
       city: filters.city || undefined,
       gender: filters.gender || undefined,
       language: filters.language || undefined,
@@ -142,8 +146,10 @@ function DiscoveryContent() {
               <DiscoveryFilters
                 domains={filterOptions?.domains ?? []}
                 cities={filterOptions?.cities ?? []}
+                packages={filterOptions?.packages ?? []}
                 priceRange={filterOptions?.priceRange}
                 onApply={handleFilterApply}
+                initialValues={{ packageId: initialPackageId }}
                 isMobile
                 onClose={() => setShowMobileFilters(false)}
               />
@@ -255,8 +261,10 @@ function DiscoveryContent() {
               <DiscoveryFilters
                 domains={filterOptions?.domains ?? []}
                 cities={filterOptions?.cities ?? []}
+                packages={filterOptions?.packages ?? []}
                 priceRange={filterOptions?.priceRange}
                 onApply={handleFilterApply}
+                initialValues={{ packageId: initialPackageId }}
               />
             </div>
           </aside>

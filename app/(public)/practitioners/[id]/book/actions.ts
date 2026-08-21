@@ -8,6 +8,7 @@ import { localeForUser } from "@/lib/email/locale";
 import { localisedName, localisedSnapshotName } from "@/lib/taxonomy/localised";
 import { isCardcomEnabled, createLowProfile } from "@/lib/payments/cardcom";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { isSlotBusy, type BusyWindow } from "@/lib/availability/busy";
 import { inngest } from "@/lib/inngest/client";
 import { getLocale, getTranslations } from "next-intl/server";
 import type { Locale } from "@/i18n/request";
@@ -30,6 +31,7 @@ export interface DayAvailability {
   weekday: number;
   hasSlots: boolean;
 }
+
 
 export async function fetchPractitionerAvailability(practitionerId: string, startDate: string, endDate: string) {
   const supabase = await createClient();
@@ -60,6 +62,25 @@ export async function fetchPractitionerAvailability(practitionerId: string, star
     .lte("scheduled_date", endDate)
     .in("status", ["requested", "pending_practitioner_approval", "confirmed"]);
 
+  // #35 — busy times mirrored from the therapist's linked Google Calendar.
+  const { data: busyRowsInRange } = await supabase
+    .from("practitioner_busy_windows")
+    .select("busy_date, start_time, end_time")
+    .eq("practitioner_id", practitionerId)
+    .gte("busy_date", startDate)
+    .lte("busy_date", endDate);
+
+  const busyByDate = new Map<string, BusyWindow[]>();
+  for (const w of (busyRowsInRange ?? []) as {
+    busy_date: string;
+    start_time: string;
+    end_time: string;
+  }[]) {
+    const list = busyByDate.get(w.busy_date) ?? [];
+    list.push({ startTime: w.start_time, endTime: w.end_time });
+    busyByDate.set(w.busy_date, list);
+  }
+
   const blocked = new Set((blockedDates ?? []).map((b: { blocked_date: string }) => b.blocked_date));
   const booked = new Set(
     (existingBookings ?? []).map(
@@ -71,6 +92,7 @@ export async function fetchPractitionerAvailability(practitionerId: string, star
     weeklySlots: weeklySlots ?? [],
     blockedDates: blocked,
     bookedSlots: booked,
+    busyByDate,
   };
 }
 
@@ -113,6 +135,22 @@ export async function getTimeSlotsForDate(
     (existingBookings ?? []).map((b: { scheduled_time: string }) => b.scheduled_time)
   );
 
+  // #35 — half-hours the therapist's own Google Calendar reports as busy. A
+  // therapist who books a dentist in their personal calendar stops being
+  // offered for that hour here, without touching their weekly schedule.
+  const { data: busyRows } = await supabase
+    .from("practitioner_busy_windows")
+    .select("start_time, end_time")
+    .eq("practitioner_id", practitionerId)
+    .eq("busy_date", date);
+
+  const busyWindows: BusyWindow[] = (busyRows ?? []).map(
+    (w: { start_time: string; end_time: string }) => ({
+      startTime: w.start_time,
+      endTime: w.end_time,
+    })
+  );
+
   // Generate 30-minute slots from availability ranges.
   //
   // #33 — a slot that has already passed must be blocked. When the requested
@@ -141,7 +179,7 @@ export async function getTimeSlotsForDate(
 
       const isPast = isToday && current <= minutesNow;
 
-      if (!bookedTimes.has(timeStr) && !isPast) {
+      if (!bookedTimes.has(timeStr) && !isPast && !isSlotBusy(busyWindows, timeStr)) {
         let period: "morning" | "afternoon" | "evening" = "morning";
         if (h >= 17) period = "evening";
         else if (h >= 12) period = "afternoon";

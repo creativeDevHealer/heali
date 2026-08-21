@@ -50,10 +50,13 @@ export function makePatientRegisterSchema(t: Translator) {
 }
 export type PatientRegisterValues = z.infer<ReturnType<typeof makePatientRegisterSchema>>;
 
+// #7 — city is required, street is optional. A therapist who works out of a
+// building with no street address (or who picked a city-level Places result)
+// can still register; the street is stored as "" and simply not displayed.
 export function makeClinicAddressSchema(t: Translator) {
   return z.object({
     city: z.string().min(1, t("selectCity")),
-    street: z.string().min(1, t("enterStreet")),
+    street: z.string(),
   });
 }
 export type ClinicAddress = z.infer<ReturnType<typeof makeClinicAddressSchema>>;

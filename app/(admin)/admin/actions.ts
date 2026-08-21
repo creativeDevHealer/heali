@@ -277,7 +277,7 @@ export async function adminCancelBooking(
   const { data: booking } = await supabase
     .from("bookings")
     .select(
-      "id, patient_id, practitioner_id, scheduled_date, scheduled_time, price_at_booking, status, payment_status, payment_transaction_id"
+      "id, patient_id, practitioner_id, scheduled_date, scheduled_time, price_at_booking, status, payment_status, payment_transaction_id, patient_package_id"
     )
     .eq("id", bookingId)
     .maybeSingle();
@@ -318,6 +318,8 @@ export async function adminCancelBooking(
   const newPaymentStatus = await settleCanceledBooking({
     bookingId,
     patientId: booking.patient_id as string,
+    // #51 — a package-paid session goes back to the package it came from.
+    patientPackageId: (booking.patient_package_id as string | null) ?? null,
     priceAtBooking: booking.price_at_booking,
     amount,
     transactionId,

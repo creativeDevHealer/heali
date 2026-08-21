@@ -7,6 +7,7 @@ import { Activity, Users, DollarSign, TrendingUp, MoreVertical, ChevronDown } fr
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { RatingsWidget } from "./ratings-widget";
 import { ThreeDotsMenu } from "@/components/shared/three-dots-menu";
 import { toast } from "sonner";
 import {
@@ -84,6 +85,9 @@ export default function PractitionerDashboardPage() {
       <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-6">
         {t(greetingKey)}, <span className="text-primary">{userName}</span>
       </h1>
+
+      {/* #32 — average rating and review count, opening the full list. */}
+      <RatingsWidget />
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">

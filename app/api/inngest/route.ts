@@ -18,6 +18,8 @@ import {
   retainerChargeFailureAlerts,
   employeeCreditReminders,
 } from "@/lib/inngest/b2b-emails";
+import { normalisePractitionerPhoto } from "@/lib/inngest/photos";
+import { syncGoogleCalendars, syncOneGoogleCalendar } from "@/lib/inngest/calendar";
 import {
   invoiceWindowOpened,
   invoiceReminder,
@@ -46,5 +48,8 @@ export const { GET, POST, PUT } = serve({
     invoiceReminder,
     invoiceFinalReminder,
     dispatchScheduledPackageGifts,
+    normalisePractitionerPhoto,
+    syncGoogleCalendars,
+    syncOneGoogleCalendar,
   ],
 });

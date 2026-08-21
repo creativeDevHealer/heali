@@ -12,3 +12,5 @@ export * from "./social";
 export * from "./notifications";
 export * from "./messaging";
 export * from "./organizations";
+export * from "./analytics";
+export * from "./calendar";

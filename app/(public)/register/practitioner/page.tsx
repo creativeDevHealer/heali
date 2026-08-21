@@ -1,11 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useRef, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslations } from "next-intl";
 import { Plus, Trash2 } from "lucide-react";
+import { ClinicAddressField } from "@/components/shared/clinic-address-field";
 import { AuthLayout } from "@/components/shared/auth-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -50,9 +51,7 @@ export default function PractitionerRegisterPage() {
 
   // Clinic addresses state — multiple clinics, each with city + street
   const [addresses, setAddresses] = useState<ClinicAddress[]>([{ city: "", street: "" }]);
-  const [activeDropdown, setActiveDropdown] = useState<number | null>(null);
   const [homeVisits, setHomeVisits] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
 
   const tValidation = useTranslations("validation");
   // Rebuilt when the language changes so messages follow the reader.
@@ -70,24 +69,16 @@ export default function PractitionerRegisterPage() {
 
   // Sync addresses state with form
   useEffect(() => {
-    const valid = addresses.filter((a) => a.city.trim() && a.street.trim());
+    // #7 — a row counts once it has a city; the street is optional.
+    const valid = addresses
+      .filter((a) => a.city.trim())
+      .map((a) => ({ city: a.city.trim(), street: a.street.trim() }));
     setValue("clinicAddresses", valid, { shouldValidate: valid.length > 0 || homeVisits });
   }, [addresses, homeVisits, setValue]);
 
   useEffect(() => {
     setValue("homeVisits", homeVisits);
   }, [homeVisits, setValue]);
-
-  // Close dropdown on outside click
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setActiveDropdown(null);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
 
   const updateAddress = (index: number, patch: Partial<ClinicAddress>) => {
     setAddresses((prev) => prev.map((a, i) => (i === index ? { ...a, ...patch } : a)));
@@ -101,15 +92,10 @@ export default function PractitionerRegisterPage() {
     setAddresses((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const getCityResults = (input: string, currentIndex: number) => {
-    if (!input.trim()) return [];
-    const selectedCities = addresses
-      .filter((_, i) => i !== currentIndex)
-      .map((a) => a.city);
-    return ISRAEL_CITIES.filter(
-      (c) => c.includes(input) && !selectedCities.includes(c)
-    ).slice(0, 8);
-  };
+  // Cities already used by the other clinic rows, so the same city cannot be
+  // picked twice for one therapist.
+  const citiesTakenBy = (currentIndex: number) =>
+    addresses.filter((_, i) => i !== currentIndex).map((a) => a.city);
 
   const selectedGender = watch("gender");
 
@@ -193,71 +179,41 @@ export default function PractitionerRegisterPage() {
           htmlFor="clinic-0-city"
           error={errors.clinicAddresses?.message}
         >
-          <div ref={dropdownRef} className="flex flex-col gap-3">
-            {addresses.map((addr, index) => {
-              const results = getCityResults(addr.city, index);
-              const showDropdown = activeDropdown === index && results.length > 0;
-              return (
-                <div
-                  key={index}
-                  className="flex flex-col gap-2 rounded-[12px] border border-border-input bg-white p-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-[13px] font-medium text-muted-foreground">
-                      {t("clinicNumber", { number: index + 1 })}
-                    </span>
-                    {addresses.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => removeClinic(index)}
-                        className="text-muted-foreground hover:text-destructive"
-                        aria-label={t("removeClinic")}
-                      >
-                        <Trash2 className="size-4" />
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="relative">
-                    <Input
-                      id={`clinic-${index}-city`}
-                      value={addr.city}
-                      onChange={(e) => {
-                        updateAddress(index, { city: e.target.value });
-                        setActiveDropdown(index);
-                      }}
-                      onFocus={() => setActiveDropdown(index)}
-                      placeholder={t("cityPlaceholder")}
-                      autoComplete="off"
-                    />
-                    {showDropdown && (
-                      <div className="absolute z-20 top-full mt-1 w-full bg-white border border-border rounded-[10px] shadow-lg max-h-[200px] overflow-y-auto">
-                        {results.map((city) => (
-                          <button
-                            key={city}
-                            type="button"
-                            onClick={() => {
-                              updateAddress(index, { city });
-                              setActiveDropdown(null);
-                            }}
-                            className="w-full text-right px-4 py-2.5 text-[14px] hover:bg-muted/10 transition-colors"
-                          >
-                            {city}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <Input
-                    value={addr.street}
-                    onChange={(e) => updateAddress(index, { street: e.target.value })}
-                    placeholder={t("streetPlaceholder")}
-                    autoComplete="off"
-                  />
+          <div className="flex flex-col gap-3">
+            {addresses.map((addr, index) => (
+              <div
+                key={index}
+                className="flex flex-col gap-2 rounded-[12px] border border-border-input bg-white p-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[13px] font-medium text-muted-foreground">
+                    {t("clinicNumber", { number: index + 1 })}
+                  </span>
+                  {addresses.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeClinic(index)}
+                      className="text-muted-foreground hover:text-destructive"
+                      aria-label={t("removeClinic")}
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
+                  )}
                 </div>
-              );
-            })}
+
+                {/* #7 — Google Places when the key is configured, the static
+                    city list until then. Street is optional either way. */}
+                <ClinicAddressField
+                  value={addr}
+                  onChange={(patch) => updateAddress(index, patch)}
+                  fallbackCities={ISRAEL_CITIES}
+                  excludeCities={citiesTakenBy(index)}
+                  inputId={`clinic-${index}-city`}
+                  cityPlaceholder={t("cityPlaceholder")}
+                  streetPlaceholder={t("streetPlaceholder")}
+                />
+              </div>
+            ))}
 
             <button
               type="button"

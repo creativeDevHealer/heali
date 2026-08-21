@@ -16,6 +16,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { createClient } from "@/lib/supabase/client";
 import { localisedName } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
+import { setPractitionerRecommended } from "../actions";
 import {
   approvePractitioner,
   rejectPractitioner,
@@ -34,6 +35,8 @@ interface PractitionerDetail {
   clinicCities: string[];
   clinicAddresses: string[];
   homeVisits: boolean;
+  /** T54 — admin-granted badge, shown on the card and the public profile. */
+  isRecommended: boolean;
   domainNames: string[];
   specialtyNames: string[];
   price: string;
@@ -70,6 +73,10 @@ export default function AdminPractitionerDetailPage() {
   const [clinicCitiesText, setClinicCitiesText] = useState("");
   const [clinicAddressesText, setClinicAddressesText] = useState("");
   const [homeVisits, setHomeVisits] = useState(false);
+  // T54 — held separately from the save form: the note makes this an immediate
+  // admin action, not something that waits for "save changes".
+  const [isRecommended, setIsRecommended] = useState(false);
+  const [isTogglingBadge, setIsTogglingBadge] = useState(false);
   const [pricingModel, setPricingModel] = useState("per_treatment");
   const [price, setPrice] = useState("");
   const [languagesText, setLanguagesText] = useState("");
@@ -130,6 +137,7 @@ export default function AdminPractitionerDetailPage() {
         clinicCities: (profile.clinic_cities as string[]) ?? [],
         clinicAddresses: (profile.clinic_addresses as string[]) ?? [],
         homeVisits: profile.home_visits ?? false,
+        isRecommended: Boolean(profile.is_recommended),
         domainNames,
         specialtyNames,
         price: String(profile.price),
@@ -261,6 +269,45 @@ export default function AdminPractitionerDetailPage() {
             <div className="flex items-center justify-between mb-6">
               <h1 className="text-[24px] font-bold text-black">{practitioner.name}</h1>
               <StatusBadge status={practitioner.status as "draft" | "submitted" | "approved" | "rejected"} />
+            </div>
+
+            {/* T54 — Recommended Therapist. Applies immediately and never goes
+                through the approvals queue; the note is explicit about that. */}
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-border-input bg-[#f9f9f9] px-4 py-3">
+              <div>
+                <p className="text-[14px] font-medium text-black">{t("recommendedLabel")}</p>
+                <p className="text-[13px] text-muted-foreground">{t("recommendedHint")}</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isRecommended}
+                disabled={isTogglingBadge}
+                onClick={async () => {
+                  const next = !isRecommended;
+                  setIsTogglingBadge(true);
+                  // Optimistic: the switch answers at once and rolls back if
+                  // the server refuses.
+                  setIsRecommended(next);
+                  const result = await setPractitionerRecommended(practitioner.id, next);
+                  if (result.success) {
+                    toast.success(next ? t("recommendedOn") : t("recommendedOff"));
+                  } else {
+                    setIsRecommended(!next);
+                    toast.error(result.error);
+                  }
+                  setIsTogglingBadge(false);
+                }}
+                className={`relative h-[28px] w-[52px] shrink-0 rounded-full transition-colors disabled:opacity-60 ${
+                  isRecommended ? "bg-primary" : "bg-border-input"
+                }`}
+              >
+                <span
+                  className={`absolute top-[3px] size-[22px] rounded-full bg-white transition-all ${
+                    isRecommended ? "start-[27px]" : "start-[3px]"
+                  }`}
+                />
+              </button>
             </div>
 
             {/* Read-only identity */}

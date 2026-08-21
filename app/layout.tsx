@@ -8,6 +8,7 @@ import { FloatingWhatsApp } from "@/components/shared/floating-whatsapp";
 import { HealiAssistant } from "@/components/shared/heali-assistant";
 import { Toaster } from "@/components/ui/sonner";
 import { GoogleAnalytics } from "@/components/analytics/google-analytics";
+import { VisitTracker } from "@/components/analytics/visit-tracker";
 import "./globals.css";
 
 const poppins = Poppins({
@@ -53,6 +54,8 @@ export default async function RootLayout({
         </NextIntlClientProvider>
         <Toaster position="top-center" richColors />
         <GoogleAnalytics />
+        {/* T81 — one ping a day, so admin can see visitors split therapist/patient */}
+        <VisitTracker />
       </body>
     </html>
   );

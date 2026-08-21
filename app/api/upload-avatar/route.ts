@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getTranslations } from "next-intl/server";
 import { NextResponse } from "next/server";
+import { inngest } from "@/lib/inngest/client";
 
 export async function POST(request: Request) {
   // The caller renders `error` straight into the form, so it is user copy.
@@ -50,10 +51,29 @@ export async function POST(request: Request) {
       .from("patient_profiles")
       .update({ profile_photo_url: publicUrl, updated_at: new Date().toISOString() })
       .eq("user_id", user.id);
-    await admin
+    const { data: practitionerProfile } = await admin
       .from("practitioner_profiles")
       .update({ profile_photo_url: publicUrl, updated_at: new Date().toISOString() })
-      .eq("user_id", user.id);
+      .eq("user_id", user.id)
+      .select("id")
+      .maybeSingle();
+
+    // #55 — therapist photos go on one flat background so the discovery grid
+    // reads as a single set. Handed to a background job: the cutout takes
+    // seconds and the photo the therapist just picked is already live, so
+    // there is nothing to wait for. Patients are left as uploaded.
+    if (practitionerProfile) {
+      try {
+        await inngest.send({
+          name: "practitioner/photo.uploaded",
+          data: { userId: user.id, path },
+        });
+      } catch (err) {
+        // A photo that keeps its own background is a cosmetic miss, not a
+        // failed upload — never fail the request over it.
+        console.error("[upload-avatar] inngest send failed:", err);
+      }
+    }
 
     return NextResponse.json({ url: publicUrl });
   } catch (err) {

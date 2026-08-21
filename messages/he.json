@@ -33,6 +33,7 @@
     "packages": "חבילות טיפולים",
     "articlesNav": "מדברים בריאות",
     "about": "מי אנחנו?",
+    "employeeBenefits": "הטבות לעובדים",
     "joinAsTherapist": "הצטרף/התחבר כמטפל",
     "openMenu": "פתח תפריט",
     "closeMenu": "סגור תפריט"
@@ -247,6 +248,7 @@
     "freeSearch": "חיפוש חופשי...",
     "byCategory": "מיון לפי קטגוריה",
     "byArea": "חפש לפי אזור",
+    "byPackage": "סינון לפי חבילה",
     "all": "הכל",
     "nearMe": "קרוב למיקום שלי",
     "byGender": "מיון לפי מגדר",
@@ -417,7 +419,11 @@
       "language": {
         "he": "עברית",
         "en": "אנגלית"
-      }
+      },
+      "recommendedLabel": "מטפל מומלץ",
+      "recommendedHint": "התג מוצג בכרטיס המטפל ובפרופיל הציבורי. הפעולה חלה מיד ואינה עוברת אישור.",
+      "recommendedOn": "התג הופעל והמטפל קיבל התראה",
+      "recommendedOff": "התג הוסר"
     },
     "categories": {
       "title": "ניהול קטגוריות",
@@ -759,6 +765,26 @@
         "retainerFloorEnforcedInDatabase": "מינימום ההטבה השוטפת נאכף גם במסד הנתונים — הורדה מתחת ל-₪150 דורשת שינוי סכימה",
         "atLeastOnePreset": "יש להגדיר לפחות סכום מוצע אחד",
         "atLeastOneCard": "חייב להישאר לפחות כרטיס אחד"
+      },
+      "landingCopyTitle": "טקסטים בעמוד הנחיתה",
+      "landingCopyNote": "כותרות וכפתורים בעמוד הנחיתה העסקי. שינוי נכנס לתוקף מיד, ללא פריסה.",
+      "landingCopyBlankHint": "שדה ריק — יוצג הטקסט המקורי של המערכת.",
+      "landingCopyDefaultPlaceholder": "ברירת מחדל",
+      "saveLandingCopy": "שמור טקסטים",
+      "toastLandingCopySaved": "הטקסטים נשמרו",
+      "slot": {
+        "heroTitle": "כותרת ראשית",
+        "heroSubtitle": "כותרת משנה",
+        "ctaRegister": "כפתור הרשמה",
+        "ctaLogin": "כפתור כניסה",
+        "socialProof": "שורת הוכחה חברתית",
+        "howItWorksTitle": "כותרת איך זה עובד",
+        "modelsTitle": "כותרת שתי הדרכים",
+        "modelsSubtitle": "תיאור שתי הדרכים",
+        "packagesTitle": "כותרת חבילות",
+        "packagesSubtitle": "תיאור חבילות",
+        "sendWithThis": "כפתור שליחה בחבילה",
+        "finalCtaTitle": "כותרת סיום"
       }
     },
     "errorPage": {
@@ -939,7 +965,11 @@
       "colStatus": "סטטוס",
       "sessionHistory": "היסטוריית פגישות",
       "colDate": "תאריך",
-      "colPatient": "מטופל"
+      "colPatient": "מטופל",
+      "dailyVisits": "מבקרים יומיים",
+      "visitsTherapists": "מטפלים",
+      "visitsPatients": "מטופלים",
+      "visitsGuests": "לא מחוברים"
     },
     "transactions": {
       "filters": "פילטרים",
@@ -1155,7 +1185,10 @@
       "reviewCount": "{count} ביקורות",
       "starsAria": "דירוג {rating} מתוך 5",
       "emptyTitle": "אין עדיין ביקורות",
-      "emptyDescription": "ביקורות יופיעו כאן לאחר שמטופלים ידרגו את הטיפול והמערכת תאשר אותן"
+      "emptyDescription": "ביקורות יופיעו כאן לאחר שמטופלים ידרגו את הטיפול והמערכת תאשר אותן",
+      "modalTitle": "הביקורות שלי",
+      "anonymous": "ביקורת אנונימית",
+      "close": "סגור"
     },
     "articles": {
       "loadError": "שגיאה בטעינת המאמרים",
@@ -1268,7 +1301,27 @@
       "dateBlocked": "תאריך נחסם",
       "blockRemoved": "חסימה הוסרה",
       "loadError": "שגיאה בטעינת היומן",
-      "retry": "נסה שוב"
+      "retry": "נסה שוב",
+      "googleSyncTitle": "חיבור ליומן גוגל קלנדר שלי",
+      "googleSyncDescription": "נחסמו אוטומטית השעות שבהן אתה תפוס ביומן האישי שלך, כך שלא ניתן יהיה לקבוע לך טיפול בזמנים האלה. הילי קוראת רק את שעות התפוסה — לא כותרות, לא משתתפים ולא פרטי אירועים.",
+      "googleConnect": "התחבר ליומן גוגל",
+      "googleReconnect": "התחבר מחדש",
+      "googleConnectedAs": "מחובר לחשבון {email}",
+      "googleConnectedNoEmail": "היומן מחובר",
+      "googleLastSynced": "סונכרן לאחרונה: {when}",
+      "googleNeverSynced": "עדיין לא סונכרן",
+      "googleBusyCount": "{count} שעות תפוסות נחסמו מהיומן שלך",
+      "googleSyncNow": "סנכרן עכשיו",
+      "googleDisconnect": "נתק יומן",
+      "googleDisconnectConfirm": "לנתק את יומן גוגל? השעות שנחסמו מהיומן ייפתחו מחדש להזמנה.",
+      "googleUnavailable": "סנכרון יומן גוגל עדיין לא זמין — ממתינים לפרטי ההתחברות מהלקוח.",
+      "googleReauthNeeded": "ההרשאה ליומן פגה. יש להתחבר מחדש.",
+      "googleSyncFailedNotice": "הסנכרון האחרון נכשל. נסה לסנכרן שוב.",
+      "googleSyncQueued": "הסנכרון החל — רענן בעוד רגע",
+      "googleDisconnected": "היומן נותק",
+      "googleToastConnected": "יומן גוגל חובר בהצלחה",
+      "googleToastCancelled": "החיבור ליומן בוטל",
+      "googleToastFailed": "החיבור ליומן נכשל"
     },
     "profile": {
       "saveError": "שגיאה בשמירה",
@@ -1921,7 +1974,9 @@
     "newOrganizationDescription": "{name} נרשם עם {count} עובדים.",
     "canceledByAdminTitle": "הטיפול בוטל",
     "canceledByAdminDescription": "הטיפול בוטל על ידי צוות Heali.",
-    "canceledByAdminWithReason": "הטיפול בוטל על ידי צוות Heali. הסיבה: {reason}"
+    "canceledByAdminWithReason": "הטיפול בוטל על ידי צוות Heali. הסיבה: {reason}",
+    "recommendedBadgeTitle": "נבחרת כמטפל מומלץ",
+    "recommendedBadgeDescription": "הילי בחרה אותך כ\"מטפל מומלץ\". התג מוצג בפרופיל שלך ובתוצאות החיפוש."
   },
   "authGate": {
     "title": "כמעט שם!",
@@ -2007,6 +2062,12 @@
     "resetFilters": "איפוס פילטרים",
     "metaTitle": "Heali — פלטפורמת הבריאות הטבעית",
     "metaDescription": "מצא את המטפל המושלם עבורך",
+    "address": {
+      "optional": "אופציונלי",
+      "clearAddress": "נקה כתובת",
+      "searchPlaceholder": "חפש כתובת קליניקה",
+      "cityRequiredStreetOptional": "בחר מהרשימה. עיר היא שדה חובה, רחוב אופציונלי."
+    },
     "languages": {
       "hebrew": "עברית",
       "english": "אנגלית",
@@ -2253,7 +2314,10 @@
     "cancelReasonRequired": "יש לציין את סיבת הביטול.",
     "bookingAlreadyCanceled": "הטיפול כבר בוטל.",
     "invalidPaymentStatus": "סטטוס תשלום לא חוקי.",
-    "paymentStatusUpdateFailed": "עדכון סטטוס התשלום נכשל."
+    "paymentStatusUpdateFailed": "עדכון סטטוס התשלום נכשל.",
+    "calendarSyncFailed": "סנכרון היומן נכשל",
+    "calendarDisconnectFailed": "ניתוק היומן נכשל",
+    "practitionerUpdateFailed": "עדכון המטפל נכשל"
   },
   "business": {
     "landing": {
@@ -2675,7 +2739,13 @@
       "submitRefundRequest": "שלח בקשה",
       "refundSubmitted": "הבקשה נשלחה לבדיקה",
       "loadError": "שגיאה בטעינת הארנק",
-      "retry": "נסה שוב"
+      "retry": "נסה שוב",
+      "treatmentsBalance": "יתרת טיפולים",
+      "emptyTreatmentsHint": "עדיין אין לך חבילות טיפולים",
+      "sessionsLeftOf": "{left} מתוך {total}",
+      "sessionsCount": "{count} טיפולים",
+      "packageHistory": "היסטוריית טיפולים בחבילות",
+      "moneyHistory": "היסטוריית זיכויים"
     },
     "home": {
       "heroTitle": "כאן מתחיל החיבור <accent>האמיתי שלכם</accent>",
@@ -2873,7 +2943,10 @@
     "singleTreatment": "טיפול בודד",
     "notAvailable": "—",
     "calendarTitle": "{domain} עם {practitioner}",
-    "calendarDescription": "טיפול ב-Heali — {domain} עם {practitioner}"
+    "calendarDescription": "טיפול ב-Heali — {domain} עם {practitioner}",
+    "packagePurchased": "רכישת חבילה",
+    "packageSessionBooked": "טיפול נקבע מהחבילה",
+    "packageSessionReturned": "טיפול בוטל — הוחזר לחבילה"
   },
   "validation": {
     "required": "שדה חובה",

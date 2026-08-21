@@ -283,7 +283,7 @@ function SendWizardInner() {
             <div className="flex justify-start">
               <Button disabled={selected.size === 0} onClick={() => setStep(2)}>
                 {t("continue")}
-                <ArrowLeft className="size-4" />
+                <ArrowLeft className="size-4 ltr:order-first" />
               </Button>
             </div>
           </div>

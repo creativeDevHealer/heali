@@ -12,9 +12,16 @@ interface FilterDomain {
   name: string;
 }
 
+interface FilterPackage {
+  id: string;
+  name: string;
+}
+
 interface DiscoveryFiltersProps {
   domains: FilterDomain[];
   cities: string[];
+  /** #18.1 — the admin's package catalogue, straight from the DB. */
+  packages?: FilterPackage[];
   /** #24 — bounds come from real practitioner prices, not a fixed 0–500. */
   priceRange?: { min: number; max: number };
   onApply: (filters: FilterValues) => void;
@@ -26,6 +33,7 @@ interface DiscoveryFiltersProps {
 export interface FilterValues {
   search: string;
   domainId: string;
+  packageId: string;
   city: string;
   gender: string;
   language: string;
@@ -57,6 +65,7 @@ const GENDERS = [
 export function DiscoveryFilters({
   domains,
   cities,
+  packages = [],
   priceRange,
   onApply,
   initialValues,
@@ -71,6 +80,7 @@ export function DiscoveryFilters({
 
   const [search, setSearch] = useState(initialValues?.search ?? "");
   const [domainId, setDomainId] = useState(initialValues?.domainId ?? "");
+  const [packageId, setPackageId] = useState(initialValues?.packageId ?? "");
   const [city, setCity] = useState(initialValues?.city ?? "");
   const [gender, setGender] = useState(initialValues?.gender ?? "");
   const [language, setLanguage] = useState(initialValues?.language ?? "");
@@ -105,6 +115,7 @@ export function DiscoveryFilters({
     onApply({
       search,
       domainId,
+      packageId,
       city,
       gender,
       language,
@@ -120,6 +131,7 @@ export function DiscoveryFilters({
   const handleReset = () => {
     setSearch("");
     setDomainId("");
+    setPackageId("");
     setCity("");
     setGender("");
     setLanguage("");
@@ -129,6 +141,7 @@ export function DiscoveryFilters({
     onApply({
       search: "",
       domainId: "",
+      packageId: "",
       city: "",
       gender: "",
       language: "",
@@ -180,6 +193,31 @@ export function DiscoveryFilters({
           <ChevronDown className="absolute top-1/2 left-3 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
         </div>
       </div>
+
+      {/* Package — #18.1. Always rendered, whether or not the patient owns a
+          package, so they can explore what a package would get them before
+          buying one. Hidden only when admin has defined no packages at all. */}
+      {packages.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <label className="text-[14px] font-medium text-black" htmlFor="packageFilter">
+            {t("byPackage")}
+          </label>
+          <div className="relative">
+            <select
+              id="packageFilter"
+              value={packageId}
+              onChange={(e) => setPackageId(e.target.value)}
+              className="w-full h-[50px] rounded-[10px] border border-border-input bg-white px-3 pe-8 text-[14px] appearance-none"
+            >
+              <option value="">{t("all")}</option>
+              {packages.map((pkg) => (
+                <option key={pkg.id} value={pkg.id}>{pkg.name}</option>
+              ))}
+            </select>
+            <ChevronDown className="absolute top-1/2 left-3 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+          </div>
+        </div>
+      )}
 
       {/* City / Area */}
       {/* Area list + city-per-area mapping will be supplied by the client; cities[] is used as a flat fallback for now. */}

@@ -26,6 +26,10 @@ const NAV_ITEMS = [
   { labelKey: "packages", href: "/packages" },
   { labelKey: "articles", href: "/articles" },
   { labelKey: "about", href: "/about" },
+  // B2B #2 — the homepage swaps this header in for a signed-in patient, so the
+  // org entry point has to live here too or it vanishes the moment anyone
+  // logs in.
+  { labelKey: "employeeBenefits", href: "/business" },
   { labelKey: "myTreatments", href: "/my-treatments" },
   { labelKey: "myWallet", href: "/wallet" },
 ] as const;
@@ -58,13 +62,18 @@ export function PatientHeader({
 
   return (
     <header className="sticky top-0 z-50 w-full bg-white border-b border-border">
-      <div className="mx-auto flex h-[80px] max-w-[1440px] items-center justify-between px-4 md:px-[60px]">
+      {/* Full width, same as the guest header: no max-width and no mx-auto, so
+          the side spacing comes only from this element's padding and both edges
+          are equal by construction. */}
+      <div className="flex h-[80px] w-full items-center justify-between gap-4 px-4 md:px-[40px] xl:px-[60px]">
         {/* RIGHT side in RTL: logo + nav */}
-        <div className="flex items-center gap-6 lg:gap-[60px]">
+        <div className="flex min-w-0 items-center gap-6 xl:gap-10 2xl:gap-[60px]">
           {/* #5 — for a logged-in patient the logo is their home. Pointing at
               "/" would bounce through middleware to /onboarding. */}
           <Logo href="/home" />
-          <nav className="hidden items-center gap-5 xl:gap-[40px] lg:flex">
+          {/* min-w-0 lets the nav shrink rather than pushing the user controls
+              off the edge; it scrolls inside itself if room runs out. */}
+          <nav className="hidden min-w-0 items-center gap-5 overflow-x-auto lg:flex 2xl:gap-[40px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {NAV_ITEMS.map((item) => (
               <Link
                 key={item.href}
@@ -81,7 +90,7 @@ export function PatientHeader({
         </div>
 
         {/* LEFT side in RTL: user controls */}
-        <div className="flex items-center gap-4">
+        <div className="flex shrink-0 items-center gap-4">
           {/* Notifications */}
           <NotificationsBell userId={userId} role="patient" variant="dark" />
           {/* P3/T1 — language switch */}

@@ -47,6 +47,12 @@ export interface LandingCardSetting {
   bodyEn?: string | null;
 }
 
+// #99 — the slot list and its row type live in a client-safe module so the
+// admin form can import them without pulling this server-only file into the
+// browser bundle. Re-exported here so server callers have one import site.
+export { LANDING_COPY_SLOTS, type LandingCopySetting } from "./landing-copy-slots";
+import type { LandingCopySetting } from "./landing-copy-slots";
+
 export interface B2bSettings {
   giftPackages: GiftPackageSetting[];
   eventTypes: EventTypeSetting[];
@@ -54,6 +60,7 @@ export interface B2bSettings {
   minRetainerAmount: number;
   amountPresets: number[];
   landingCards: LandingCardSetting[];
+  landingCopy: LandingCopySetting[];
 }
 
 export const B2B_DEFAULTS: B2bSettings = {
@@ -125,6 +132,8 @@ export const B2B_DEFAULTS: B2bSettings = {
         "Set it up once and the system loads credit into every employee's wallet each month. The credit accrues and never expires.",
     },
   ],
+  // No overrides by default: the message files are the shipped copy.
+  landingCopy: [],
 };
 
 /** Pick the English twin only when English is asked for and one was written. */
@@ -171,6 +180,7 @@ const KEYS = {
   minRetainerAmount: "b2b_min_retainer_amount",
   amountPresets: "b2b_amount_presets",
   landingCards: "b2b_landing_cards",
+  landingCopy: "b2b_landing_copy",
 } as const;
 
 /** Reads all six rows in one query; missing keys fall back to the defaults. */
@@ -197,6 +207,27 @@ export async function fetchB2bSettings(): Promise<B2bSettings> {
     minRetainerAmount: Number(read("minRetainerAmount")) || B2B_DEFAULTS.minRetainerAmount,
     amountPresets: read("amountPresets"),
     landingCards: read("landingCards"),
+    landingCopy: read("landingCopy"),
+  };
+}
+
+/**
+ * Resolve landing copy with admin overrides on top of the message files — #99.
+ *
+ * Returns a lookup taking the slot key and the i18n-resolved default. A slot
+ * that admin never touched, or blanked, yields the default — so clearing a
+ * field in admin restores the shipped copy rather than emptying the page.
+ */
+export function landingCopyResolver(
+  rows: LandingCopySetting[],
+  locale: Locale
+): (slotKey: string, fallback: string) => string {
+  const bySlot = new Map(rows.map((r) => [r.key, r]));
+  return (slotKey, fallback) => {
+    const row = bySlot.get(slotKey);
+    if (!row) return fallback;
+    const chosen = pick(row.value, row.valueEn, locale);
+    return chosen.trim() ? chosen : fallback;
   };
 }
 

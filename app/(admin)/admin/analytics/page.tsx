@@ -13,6 +13,7 @@ import {
   type FunnelStep,
   type TherapistRow,
   type TrendPoint,
+  type VisitPoint,
 } from "./actions";
 import { TherapistDetailDialog } from "./therapist-detail-dialog";
 
@@ -233,6 +234,13 @@ export default function AdminAnalyticsPage() {
                 />
               </div>
             )}
+          </Section>
+
+          {/* T81 — unique daily visitors, therapists vs patients. Site traffic
+              is not tied to a treatment type, so this responds to the date
+              range only, not to the domain/specialty filters. */}
+          <Section title={t("dailyVisits")}>
+            <DailyVisits rows={data.dailyVisits} />
           </Section>
 
           {/* T81 — therapist table with drill-down */}
@@ -466,6 +474,93 @@ function Trend({
           );
         })}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Unique daily visitors, stacked therapists / patients / signed-out — T81.
+ *
+ * One bar per day, each split into its three audiences, so the reader gets the
+ * total height and the mix from the same mark. Value labels are dropped once
+ * the range is longer than a month, where they would overlap into noise; the
+ * tooltip on each bar keeps the exact numbers reachable.
+ */
+function DailyVisits({ rows }: { rows: VisitPoint[] }) {
+  const t = useTranslations("admin.analytics");
+  const locale = useLocale();
+  const intlLocale = locale === "he" ? "he-IL" : "en-GB";
+
+  const totalFor = (row: VisitPoint) => row.practitioners + row.patients + row.guests;
+  const max = Math.max(...rows.map(totalFor), 1);
+  const dense = rows.length > 31;
+
+  if (rows.length === 0 || rows.every((row) => totalFor(row) === 0)) {
+    return <p className="text-[14px] text-muted-foreground">{t("noDataInRange")}</p>;
+  }
+
+  const SERIES = [
+    { key: "practitioners" as const, label: t("visitsTherapists"), className: "bg-primary" },
+    { key: "patients" as const, label: t("visitsPatients"), className: "bg-accent" },
+    { key: "guests" as const, label: t("visitsGuests"), className: "bg-border-input" },
+  ];
+
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-center gap-4">
+        {SERIES.map((series) => (
+          <span key={series.key} className="flex items-center gap-2 text-[13px] text-muted-foreground">
+            <span className={cn("size-3 rounded-[3px]", series.className)} />
+            {series.label}
+          </span>
+        ))}
+      </div>
+
+      <div className="flex h-[160px] items-end gap-[3px]">
+        {rows.map((row) => {
+          const total = totalFor(row);
+          const day = new Date(`${row.day}T00:00:00`).toLocaleDateString(intlLocale, {
+            day: "2-digit",
+            month: "2-digit",
+          });
+          return (
+            <div key={row.day} className="flex min-w-0 flex-1 flex-col items-center gap-1">
+              {!dense && (
+                <span className="text-[11px] tabular-nums text-muted-foreground">{total}</span>
+              )}
+              {/* Stacked from the bottom up, so the column height is the day's
+                  total and each band is its audience's share of it. */}
+              <div
+                className="flex w-full flex-col justify-end"
+                style={{ height: `${Math.max(2, Math.round((total / max) * 100))}%` }}
+                title={`${day} — ${SERIES.map((s) => `${s.label}: ${row[s.key]}`).join(" · ")}`}
+              >
+                {SERIES.map((series) =>
+                  row[series.key] > 0 ? (
+                    <div
+                      key={series.key}
+                      className={cn("w-full first:rounded-t-[4px]", series.className)}
+                      style={{ height: `${Math.round((row[series.key] / total) * 100)}%` }}
+                    />
+                  ) : null
+                )}
+              </div>
+              {!dense && (
+                <span className="truncate text-[11px] tabular-nums text-muted-foreground">
+                  {row.day.slice(8)}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {dense && (
+        <div className="mt-1 flex justify-between text-[11px] tabular-nums text-muted-foreground">
+          <span>{rows[0].day}</span>
+          <span>{rows[rows.length - 1].day}</span>
+        </div>
+      )}
     </div>
   );
 }

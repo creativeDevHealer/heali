@@ -16,6 +16,8 @@ const NAV_ITEMS = [
   { key: "packages", href: "/packages" },
   { key: "articlesNav", href: "/articles" },
   { key: "about", href: "/about" },
+  // B2B #2 — entry point to the organisation flow.
+  { key: "employeeBenefits", href: "/business" },
   { key: "joinAsTherapist", href: "/for-therapists" },
 ] as const;
 
@@ -30,7 +32,7 @@ export function MobileNav() {
       <Button
         variant="ghost"
         size="icon-sm"
-        className="lg:hidden"
+        className="xl:hidden"
         onClick={() => setIsOpen(true)}
         aria-label={t("openMenu")}
       >
@@ -40,7 +42,7 @@ export function MobileNav() {
       {/* Overlay */}
       {isOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 lg:hidden"
+          className="fixed inset-0 z-50 bg-black/50 xl:hidden"
           onClick={() => setIsOpen(false)}
         />
       )}
@@ -48,7 +50,7 @@ export function MobileNav() {
       {/* Drawer — slides from right (start) in RTL */}
       <div
         className={cn(
-          "fixed top-0 right-0 z-50 flex h-full w-[280px] flex-col bg-white shadow-2xl transition-transform duration-300 lg:hidden",
+          "fixed top-0 right-0 z-50 flex h-full w-[280px] flex-col bg-white shadow-2xl transition-transform duration-300 xl:hidden",
           isOpen ? "translate-x-0" : "translate-x-full"
         )}
       >

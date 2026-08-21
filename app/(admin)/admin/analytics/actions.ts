@@ -38,6 +38,14 @@ export interface TherapistRow {
   lastActive: string | null;
 }
 
+/** One day on the visitors chart — T81. */
+export interface VisitPoint {
+  day: string;
+  practitioners: number;
+  patients: number;
+  guests: number;
+}
+
 export interface CohortRow {
   cohort: string;
   size: number;
@@ -55,6 +63,7 @@ export interface AdminAnalytics {
   therapists: TherapistRow[];
   trends: TrendPoint[];
   cohorts: CohortRow[];
+  dailyVisits: VisitPoint[];
   filterOptions: {
     domains: { id: string; name: string }[];
     specialties: { id: string; name: string; domainId: string }[];
@@ -150,19 +159,29 @@ export async function fetchAdminAnalytics(
         therapists: [],
         trends: [],
         cohorts: [],
+        dailyVisits: [],
         filterOptions,
       };
     }
     bookingQuery = bookingQuery.in("practitioner_id", specialtyPractitionerIds);
   }
 
-  const [{ data: allBookings }, { data: profiles }, { data: patients }] = await Promise.all([
-    bookingQuery,
-    admin
-      .from("practitioner_profiles")
-      .select("id, user_id, display_name, verification_status, is_publicly_visible, onboarding_step, average_rating, created_at"),
-    admin.from("users").select("id, created_at").eq("role", "patient"),
-  ]);
+  const [{ data: allBookings }, { data: profiles }, { data: patients }, { data: visits }] =
+    await Promise.all([
+      bookingQuery,
+      admin
+        .from("practitioner_profiles")
+        .select("id, user_id, display_name, verification_status, is_publicly_visible, onboarding_step, average_rating, created_at"),
+      admin.from("users").select("id, created_at").eq("role", "patient"),
+      // T81 — site traffic is not attached to a treatment type, so this reads
+      // the date range only. The domain and specialty filters have nothing to
+      // narrow here and are deliberately not applied.
+      admin
+        .from("site_visits")
+        .select("visited_on, audience")
+        .gte("visited_on", filters.from)
+        .lte("visited_on", filters.to),
+    ]);
 
   const bookings = allBookings ?? [];
   const inRange = bookings.filter(
@@ -331,6 +350,33 @@ export async function fetchAdminAnalytics(
       return { cohort, size: members.length, retention };
     });
 
+  // ── Daily unique visitors (T81) ──────────────────────────────────────
+  // One row per browser per day is already what the table stores, so counting
+  // rows per day IS the unique-visitor figure. Days with no traffic are filled
+  // in with zeros so the line does not silently skip them.
+  const visitsByDay = new Map<string, { practitioners: number; patients: number; guests: number }>();
+  for (const v of visits ?? []) {
+    const day = String(v.visited_on).slice(0, 10);
+    const entry = visitsByDay.get(day) ?? { practitioners: 0, patients: 0, guests: 0 };
+    const audience = v.audience as string;
+    if (audience === "practitioner") entry.practitioners++;
+    else if (audience === "patient") entry.patients++;
+    else entry.guests++;
+    visitsByDay.set(day, entry);
+  }
+
+  const dailyVisits: VisitPoint[] = [];
+  const cursor = new Date(`${filters.from}T00:00:00Z`);
+  const lastDay = new Date(`${filters.to}T00:00:00Z`);
+  // A year of points is already more than the chart can usefully draw; the cap
+  // stops an absurd range from producing an unbounded payload.
+  for (let guard = 0; cursor <= lastDay && guard < 366; guard++) {
+    const day = cursor.toISOString().slice(0, 10);
+    const entry = visitsByDay.get(day) ?? { practitioners: 0, patients: 0, guests: 0 };
+    dailyVisits.push({ day, ...entry });
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+
   return {
     gmv,
     activeTherapists,
@@ -341,6 +387,7 @@ export async function fetchAdminAnalytics(
     therapists,
     trends,
     cohorts,
+    dailyVisits,
     filterOptions,
   };
 }

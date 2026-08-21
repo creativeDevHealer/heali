@@ -163,6 +163,13 @@ export function NotificationsPanel({ open, onClose, userId, role }: Notification
           description: t("missingPhotoDescription"),
           href: String(payload.actionUrl ?? "/profile"),
         };
+      // T54 — the moment admin grants the badge.
+      case "recommended_badge_granted":
+        return {
+          title: t("recommendedBadgeTitle"),
+          description: t("recommendedBadgeDescription"),
+          href: String(payload.actionUrl ?? "/profile"),
+        };
       case "treatment_type_approved":
         return {
           title: t("treatmentTypeApprovedTitle"),

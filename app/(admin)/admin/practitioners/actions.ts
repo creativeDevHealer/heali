@@ -662,3 +662,57 @@ export async function fetchPractitionerBusiness(practitionerId: string): Promise
     bankAccountNumber: (bank?.bank_account_number as string) ?? "",
   };
 }
+
+/**
+ * Grant or revoke the "Recommended Therapist" badge — therapist note #54,
+ * patient notes #21 and #28.
+ *
+ * Admin-initiated on purpose: the note is explicit that this does NOT go
+ * through the pending-approvals queue, so there is no request to approve and
+ * no reviewer — a toggle takes effect immediately.
+ *
+ * Turning it on notifies the therapist ("Heali has marked you as a Recommended
+ * Therapist"). Turning it off is silent: telling someone the badge was taken
+ * away serves nobody, and the note only asks for a notification on activation.
+ */
+export async function setPractitionerRecommended(
+  practitionerId: string,
+  isRecommended: boolean
+): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  // Throws on a non-admin caller, same as every other action in this file.
+  await requireAdmin();
+
+  const admin = createAdminClient();
+
+  // Conditioned on the value actually changing, so a double-click or a repeated
+  // request updates no rows and cannot fire a second notification.
+  const { data: changed, error } = await admin
+    .from("practitioner_profiles")
+    .update({ is_recommended: isRecommended, updated_at: new Date().toISOString() })
+    .eq("id", practitionerId)
+    .neq("is_recommended", isRecommended)
+    .select("user_id");
+
+  if (error) {
+    console.error("[setPractitionerRecommended] update failed:", error);
+    return { success: false, error: t("practitionerUpdateFailed") };
+  }
+
+  // No rows means it already held this value — a no-op, not a failure.
+  if (isRecommended && changed && changed.length > 0) {
+    const userId = changed[0].user_id as string;
+    const { error: notifyError } = await admin.from("notifications").insert({
+      user_id: userId,
+      type: "recommended_badge_granted",
+      payload: { actionUrl: "/profile" },
+    });
+    if (notifyError) {
+      // The badge is granted either way; a missed notification is not worth
+      // failing the action over.
+      console.error("[setPractitionerRecommended] notification failed:", notifyError);
+    }
+  }
+
+  return { success: true };
+}

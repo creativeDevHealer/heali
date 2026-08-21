@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { ChevronLeft, ChevronRight, Plus, Trash2, CalendarOff, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { GoogleCalendarCard } from "./google-calendar-card";
 import { toast } from "sonner";
 import {
   fetchAvailability,
@@ -220,8 +221,18 @@ export default function AvailabilityPage() {
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-6 md:py-10">
-      <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-2">{t("title")}</h1>
-      <p className="text-[16px] text-muted-foreground mb-6">{t("subtitle")}</p>
+      {/* #35 — the mockup puts "sync my Google calendar" on the title row,
+          above the tabs, so it is reachable from every tab rather than only
+          from "manage". Title first in DOM = visual right in RTL. */}
+      <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-2">{t("title")}</h1>
+          <p className="text-[16px] text-muted-foreground">{t("subtitle")}</p>
+        </div>
+        <div className="w-full lg:max-w-[420px]">
+          <GoogleCalendarCard />
+        </div>
+      </div>
 
       {/* Tabs */}
       <div className="flex rounded-[10px] bg-white p-[6px] mb-6 w-full max-w-[600px]">

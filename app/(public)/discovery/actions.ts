@@ -9,12 +9,19 @@ import {
   TAXONOMY_NAME_COLUMNS,
   localisedName,
   localisedNameMap,
+  localisedPackage,
 } from "@/lib/taxonomy/localised";
 
 export interface PractitionerSearchParams {
   search?: string;
   domainId?: string;
   specialtyId?: string;
+  /**
+   * #18.1 — narrows the list to therapists a given package can actually be
+   * redeemed with. Not the same as `domainId`: a package can unlock several
+   * treatment types at once, and only package-model therapists qualify.
+   */
+  packageId?: string;
   city?: string;
   gender?: string;
   language?: string;
@@ -120,6 +127,31 @@ export async function searchPractitioners(
     query = query.contains("specialty_ids", [params.specialtyId]);
   }
 
+  // #18.1 — filter by package. Two conditions have to hold: the therapist is
+  // in the package model at all, and they offer at least one of the treatment
+  // types the package unlocks. An empty `domain_ids` on the package is the
+  // "Heali All" case (T1) — no type restriction, so only the model matters.
+  if (params.packageId) {
+    const { data: pkg } = await supabase
+      .from("treatment_packages")
+      .select("domain_ids")
+      .eq("id", params.packageId)
+      .maybeSingle();
+
+    // An id that no longer resolves would otherwise silently widen the search
+    // back to everyone, which reads as "the filter did nothing".
+    if (!pkg) {
+      return { practitioners: [], total: 0, page, totalPages: 0 };
+    }
+
+    query = query.eq("package_model_enabled", true);
+
+    const packageDomainIds = (pkg.domain_ids as string[] | null) ?? [];
+    if (packageDomainIds.length > 0) {
+      query = query.overlaps("domain_ids", packageDomainIds);
+    }
+  }
+
   // Sorting
   switch (params.sortBy) {
     case "rating":
@@ -199,7 +231,7 @@ export async function fetchFilterOptions() {
   const supabase = await createClient();
   const locale = (await getLocale()) as Locale;
 
-  const [domainsRes, citiesRes, pricesRes] = await Promise.all([
+  const [domainsRes, citiesRes, pricesRes, packagesRes] = await Promise.all([
     // #18 — every active domain, so a category approved by admin (whether the
     // therapist proposed it or admin added it) shows up here with no code change.
     supabase
@@ -221,6 +253,13 @@ export async function fetchFilterOptions() {
       .eq("verification_status", "approved")
       .eq("is_publicly_visible", true)
       .not("price", "is", null),
+    // #18.1 — the package filter's options are the admin's package catalogue,
+    // so adding or removing a package in admin changes the filter with no code
+    // change. Shown to every patient, including those who own nothing yet.
+    supabase
+      .from("treatment_packages")
+      .select("id, name, name_en, description, description_en")
+      .order("name"),
   ]);
 
   // The dropdown label follows the viewer's language while the option value
@@ -246,5 +285,12 @@ export async function fetchFilterOptions() {
       }
     : { min: 0, max: 500 };
 
-  return { domains, cities, priceRange };
+  const packages = (packagesRes.data ?? []).map(
+    (p: { id: string; name: string; name_en?: string | null }) => ({
+      id: p.id,
+      name: localisedPackage(p, locale).name,
+    })
+  );
+
+  return { domains, cities, priceRange, packages };
 }

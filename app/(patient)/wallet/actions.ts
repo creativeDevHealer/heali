@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getTranslations } from "next-intl/server";
 
 interface ActionResult {
@@ -20,6 +21,31 @@ export interface WalletCredit {
   hasPendingRefundRequest: boolean;
 }
 
+/**
+ * One row of the treatments ledger — #56.
+ *
+ * Counted in sessions, not shekels, so it is deliberately a separate shape from
+ * WalletCredit: the two balances never merge (#55).
+ */
+export interface WalletPackageEntry {
+  id: string;
+  packageName: string;
+  /** Sessions added (+) or taken (−) by this row. */
+  sessions: number;
+  direction: "in" | "out";
+  actionLabel: string;
+  createdAt: string;
+}
+
+export interface WalletPackage {
+  id: string;
+  packageName: string;
+  remainingSessions: number;
+  totalSessions: number;
+  /** Empty = "Heali All", bookable against anything (#60.1). */
+  domainIds: string[];
+}
+
 export interface WalletData {
   /**
    * #55 — the spendable money balance (₪), from cancellation refunds and
@@ -33,6 +59,15 @@ export interface WalletData {
    * it is deliberately absent rather than faked. See notes #60.1 / #64.1.
    */
   credits: WalletCredit[];
+  /**
+   * #55 — the second balance, counted in treatments rather than shekels. Sum of
+   * the sessions left across every package the patient holds.
+   */
+  treatmentsBalance: number;
+  /** The packages themselves, so the wallet can show what each one covers. */
+  packages: WalletPackage[];
+  /** #56 — the treatments ledger: purchases in, bookings out, cancellations back. */
+  packageLedger: WalletPackageEntry[];
 }
 
 export async function fetchWalletData(): Promise<WalletData> {
@@ -41,7 +76,9 @@ export async function fetchWalletData(): Promise<WalletData> {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return { activeBalance: 0, credits: [] };
+  if (!user) {
+    return { activeBalance: 0, credits: [], treatmentsBalance: 0, packages: [], packageLedger: [] };
+  }
 
   const { data: credits } = await supabase
     .from("credits")
@@ -93,9 +130,86 @@ export async function fetchWalletData(): Promise<WalletData> {
     };
   });
 
+  // ── The treatments half of the wallet — #55/#56 ────────────────────────
+  //
+  // patient_packages and bookings are service-role only, so this reads through
+  // the admin client, scoped to the signed-in patient by the filters below.
+  const admin = createAdminClient();
+  const [{ data: ownedPackages }, { data: packageBookings }] = await Promise.all([
+    admin
+      .from("patient_packages")
+      .select("id, package_name, domain_ids, total_sessions, remaining_sessions, created_at")
+      .eq("patient_id", user.id)
+      .order("created_at", { ascending: false }),
+    // Only sessions actually drawn from a package appear in this ledger; a
+    // booking paid by card belongs to the money side.
+    admin
+      .from("bookings")
+      .select("id, status, scheduled_date, created_at, updated_at, patient_package_id")
+      .eq("patient_id", user.id)
+      .not("patient_package_id", "is", null)
+      .order("created_at", { ascending: false }),
+  ]);
+
+  const packages: WalletPackage[] = (ownedPackages ?? []).map((p: Record<string, unknown>) => ({
+    id: p.id as string,
+    packageName: (p.package_name as string) ?? "",
+    remainingSessions: Number(p.remaining_sessions) || 0,
+    totalSessions: Number(p.total_sessions) || 0,
+    domainIds: (p.domain_ids as string[]) ?? [],
+  }));
+
+  const treatmentsBalance = packages.reduce((sum, p) => sum + p.remainingSessions, 0);
+
+  const nameByPackageId = new Map(packages.map((p) => [p.id, p.packageName]));
+  const packageLedger: WalletPackageEntry[] = [];
+
+  // Buying the package put sessions in.
+  for (const p of ownedPackages ?? []) {
+    packageLedger.push({
+      id: `pkg-${p.id as string}`,
+      packageName: (p.package_name as string) ?? "",
+      sessions: Number(p.total_sessions) || 0,
+      direction: "in",
+      actionLabel: tLabels("packagePurchased"),
+      createdAt: p.created_at as string,
+    });
+  }
+
+  // Each booking took one out; cancelling put it back (#51), so a cancelled
+  // booking nets to zero across its two rows rather than vanishing from the
+  // history — the patient can see both halves of what happened.
+  for (const b of packageBookings ?? []) {
+    const pkgId = b.patient_package_id as string;
+    const name = nameByPackageId.get(pkgId) ?? "";
+    packageLedger.push({
+      id: `book-${b.id as string}`,
+      packageName: name,
+      sessions: 1,
+      direction: "out",
+      actionLabel: tLabels("packageSessionBooked"),
+      createdAt: (b.created_at as string) ?? (b.scheduled_date as string),
+    });
+    if (b.status === "canceled") {
+      packageLedger.push({
+        id: `cancel-${b.id as string}`,
+        packageName: name,
+        sessions: 1,
+        direction: "in",
+        actionLabel: tLabels("packageSessionReturned"),
+        createdAt: (b.updated_at as string) ?? (b.created_at as string),
+      });
+    }
+  }
+
+  packageLedger.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+
   return {
     activeBalance: Number(activeBalance.toFixed(2)),
     credits: mapped,
+    treatmentsBalance,
+    packages,
+    packageLedger,
   };
 }
 

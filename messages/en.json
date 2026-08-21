@@ -31,8 +31,9 @@
     "myWallet": "My wallet",
     "dashboard": "Dashboard",
     "packages": "Packages",
-    "articlesNav": "Health talk",
+    "articlesNav": "Articles",
     "about": "About us",
+    "employeeBenefits": "Employee benefits",
     "joinAsTherapist": "Join / log in as a therapist",
     "openMenu": "Open menu",
     "closeMenu": "Close menu"
@@ -247,6 +248,7 @@
     "freeSearch": "Search…",
     "byCategory": "Category",
     "byArea": "Area",
+    "byPackage": "Filter by package",
     "all": "All",
     "nearMe": "Near my location",
     "byGender": "Gender",
@@ -417,7 +419,11 @@
       "language": {
         "he": "Hebrew",
         "en": "English"
-      }
+      },
+      "recommendedLabel": "Recommended Therapist",
+      "recommendedHint": "Shows on the therapist card and public profile. Applies immediately, no approval step.",
+      "recommendedOn": "Badge granted and the therapist notified",
+      "recommendedOff": "Badge removed"
     },
     "categories": {
       "title": "Category management",
@@ -759,6 +765,26 @@
         "retainerFloorEnforcedInDatabase": "The recurring benefit minimum is also enforced in the database — lowering it below ₪150 requires a schema change",
         "atLeastOnePreset": "Define at least one suggested amount",
         "atLeastOneCard": "At least one card must remain"
+      },
+      "landingCopyTitle": "Landing page copy",
+      "landingCopyNote": "Headings and buttons on the business landing page. Changes apply immediately, no deploy.",
+      "landingCopyBlankHint": "Leave a field blank to use the shipped copy.",
+      "landingCopyDefaultPlaceholder": "Default",
+      "saveLandingCopy": "Save copy",
+      "toastLandingCopySaved": "Landing copy saved",
+      "slot": {
+        "heroTitle": "Hero headline",
+        "heroSubtitle": "Hero subtitle",
+        "ctaRegister": "Register button",
+        "ctaLogin": "Login button",
+        "socialProof": "Social-proof line",
+        "howItWorksTitle": "How-it-works heading",
+        "modelsTitle": "Two-ways heading",
+        "modelsSubtitle": "Two-ways subtitle",
+        "packagesTitle": "Packages heading",
+        "packagesSubtitle": "Packages subtitle",
+        "sendWithThis": "Send-with-package button",
+        "finalCtaTitle": "Closing heading"
       }
     },
     "errorPage": {
@@ -939,7 +965,11 @@
       "colStatus": "Status",
       "sessionHistory": "Session history",
       "colDate": "Date",
-      "colPatient": "Patient"
+      "colPatient": "Patient",
+      "dailyVisits": "Daily visitors",
+      "visitsTherapists": "Therapists",
+      "visitsPatients": "Patients",
+      "visitsGuests": "Signed out"
     },
     "transactions": {
       "filters": "Filters",
@@ -1155,7 +1185,10 @@
       "reviewCount": "{count} reviews",
       "starsAria": "Rated {rating} out of 5",
       "emptyTitle": "No reviews yet",
-      "emptyDescription": "Reviews will appear here once patients rate their session and it has been approved"
+      "emptyDescription": "Reviews will appear here once patients rate their session and it has been approved",
+      "modalTitle": "My reviews",
+      "anonymous": "Anonymous review",
+      "close": "Close"
     },
     "articles": {
       "loadError": "Couldn't load your articles",
@@ -1268,7 +1301,27 @@
       "dateBlocked": "Date blocked",
       "blockRemoved": "Block removed",
       "loadError": "Could not load the calendar",
-      "retry": "Try again"
+      "retry": "Try again",
+      "googleSyncTitle": "Sync to my calendar",
+      "googleSyncDescription": "Hours you are busy in your personal calendar are blocked automatically, so patients cannot book you then. Heali reads only your busy times — no titles, attendees or event details.",
+      "googleConnect": "Connect Google Calendar",
+      "googleReconnect": "Reconnect",
+      "googleConnectedAs": "Connected as {email}",
+      "googleConnectedNoEmail": "Calendar connected",
+      "googleLastSynced": "Last synced: {when}",
+      "googleNeverSynced": "Not synced yet",
+      "googleBusyCount": "{count} busy hours blocked from your calendar",
+      "googleSyncNow": "Sync now",
+      "googleDisconnect": "Disconnect",
+      "googleDisconnectConfirm": "Disconnect Google Calendar? Hours blocked from it will become bookable again.",
+      "googleUnavailable": "Google Calendar sync is not available yet — waiting on credentials from the client.",
+      "googleReauthNeeded": "Calendar access expired. Please reconnect.",
+      "googleSyncFailedNotice": "The last sync failed. Try syncing again.",
+      "googleSyncQueued": "Sync started — refresh in a moment",
+      "googleDisconnected": "Calendar disconnected",
+      "googleToastConnected": "Google Calendar connected",
+      "googleToastCancelled": "Calendar connection cancelled",
+      "googleToastFailed": "Could not connect the calendar"
     },
     "profile": {
       "saveError": "Couldn't save your changes",
@@ -1429,7 +1482,7 @@
     "home": "Home",
     "discovery": "Find a therapist",
     "giftTreatments": "Treatments as a gift",
-    "articles": "Health talk",
+    "articles": "Articles",
     "about": "About us",
     "faq": "FAQ",
     "blurb": "Finding and booking a treatment has never been easier. At Heali we set out to open up the world of healing and therapy, and to bring you the very best certified therapists. All that's left is to choose the treatment that suits you — and book it. This is where the road to a healthier, more balanced life begins.",
@@ -1921,7 +1974,9 @@
     "newOrganizationDescription": "{name} registered with {count} employees.",
     "canceledByAdminTitle": "Session canceled",
     "canceledByAdminDescription": "This session was canceled by the Heali team.",
-    "canceledByAdminWithReason": "This session was canceled by the Heali team. Reason: {reason}"
+    "canceledByAdminWithReason": "This session was canceled by the Heali team. Reason: {reason}",
+    "recommendedBadgeTitle": "You are now a Recommended Therapist",
+    "recommendedBadgeDescription": "Heali has marked you as a Recommended Therapist. The badge shows on your profile and in search results."
   },
   "authGate": {
     "title": "Almost there!",
@@ -2007,6 +2062,12 @@
     "resetFilters": "Reset filters",
     "metaTitle": "Heali — The Natural Health Platform",
     "metaDescription": "Find the therapist who's right for you",
+    "address": {
+      "optional": "optional",
+      "clearAddress": "Clear address",
+      "searchPlaceholder": "Search for your clinic address",
+      "cityRequiredStreetOptional": "Pick from the list. City is required, street is optional."
+    },
     "languages": {
       "hebrew": "Hebrew",
       "english": "English",
@@ -2253,7 +2314,10 @@
     "cancelReasonRequired": "Please give a reason for cancelling.",
     "bookingAlreadyCanceled": "This session is already canceled.",
     "invalidPaymentStatus": "That is not a valid payment status.",
-    "paymentStatusUpdateFailed": "Could not update the payment status."
+    "paymentStatusUpdateFailed": "Could not update the payment status.",
+    "calendarSyncFailed": "Calendar sync failed",
+    "calendarDisconnectFailed": "Could not disconnect the calendar",
+    "practitionerUpdateFailed": "Could not update the therapist"
   },
   "business": {
     "landing": {
@@ -2675,7 +2739,13 @@
       "submitRefundRequest": "Send request",
       "refundSubmitted": "Your request has been sent for review",
       "loadError": "Couldn't load your wallet",
-      "retry": "Try again"
+      "retry": "Try again",
+      "treatmentsBalance": "Treatments balance",
+      "emptyTreatmentsHint": "You don't have any treatment packages yet",
+      "sessionsLeftOf": "{left} of {total}",
+      "sessionsCount": "{count} treatments",
+      "packageHistory": "Package treatment history",
+      "moneyHistory": "Credit history"
     },
     "home": {
       "heroTitle": "This is where your <accent>real connection</accent> begins",
@@ -2873,7 +2943,10 @@
     "singleTreatment": "Single session",
     "notAvailable": "—",
     "calendarTitle": "{domain} with {practitioner}",
-    "calendarDescription": "Heali session — {domain} with {practitioner}"
+    "calendarDescription": "Heali session — {domain} with {practitioner}",
+    "packagePurchased": "Package purchased",
+    "packageSessionBooked": "Treatment booked from package",
+    "packageSessionReturned": "Treatment cancelled — returned to package"
   },
   "validation": {
     "required": "Required",
