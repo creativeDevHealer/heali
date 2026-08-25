@@ -37,7 +37,7 @@ export function PublicFooter() {
 
   return (
     <footer className="bg-[#08190C] text-white">
-      <div className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-10 md:py-16">
+      <div className="w-full px-4 md:px-[40px] xl:px-[60px] py-10 md:py-16">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8 md:gap-12">
           {/* Treatment types — first = right in RTL */}
           <div>

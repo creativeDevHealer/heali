@@ -18,7 +18,7 @@ const TESTIMONIALS = [
 export function Testimonials() {
   const t = useTranslations("landing");
   return (
-    <section className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-10 md:py-16">
+    <section className="w-full px-4 md:px-[40px] xl:px-[60px] py-10 md:py-16">
       {/* Header */}
       <div className="mb-8">
         <h2 className="text-[24px] md:text-[30px] font-semibold text-foreground text-center">

@@ -87,7 +87,7 @@ export function Hero() {
   }, [videoIndex]);
 
   return (
-    <div className="mx-auto max-w-[1440px] px-4 md:px-[50px]">
+    <div className="w-full px-4 md:px-[40px] xl:px-[60px]">
       <section className="relative h-[500px] md:h-[700px] lg:h-[880px] w-full overflow-hidden rounded-[20px]">
         {/* Background video — rotates between clips */}
         <video
@@ -127,7 +127,7 @@ export function Hero() {
 
         {/* Content block — right side, vertically centered */}
         <div className="absolute inset-0 flex items-center">
-          <div className="relative mx-auto w-full max-w-[1440px] h-full">
+          <div className="relative w-full h-full">
             <div className="absolute right-4 left-4 md:right-[60px] md:left-auto top-1/2 -translate-y-1/2 flex flex-col gap-6 md:gap-10 items-end md:w-[631px]">
 
               {/* Main headline */}

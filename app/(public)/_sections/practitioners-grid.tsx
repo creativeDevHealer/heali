@@ -36,7 +36,7 @@ export function PractitionersGrid() {
     [t]
   );
   return (
-    <section className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-10 md:py-16">
+    <section className="w-full px-4 md:px-[40px] xl:px-[60px] py-10 md:py-16">
       {/* Title + Subtitle */}
       <div className="mb-6 md:mb-[30px]">
         <h2 className="text-[24px] md:text-[30px] text-right text-black">

@@ -34,7 +34,7 @@ export function DomainsCarousel() {
   const visible    = DOMAINS.slice(page * PER_PAGE, (page + 1) * PER_PAGE);
 
   return (
-    <section className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-10 md:py-16">
+    <section className="w-full px-4 md:px-[40px] xl:px-[60px] py-10 md:py-16">
 
       {/* Header */}
       <div className="mb-8 md:mb-[46px] flex flex-col items-center gap-5">

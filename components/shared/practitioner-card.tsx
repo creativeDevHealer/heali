@@ -68,7 +68,7 @@ export function PractitionerCard({ practitioner: p, onToggleFavorite, showBookBu
         className="relative h-[177px] w-full rounded-t-[20px] overflow-hidden border border-white"
         style={{ background: "linear-gradient(to bottom, #ebecec 4%, white 120%)" }}
       >
-        <div className="absolute left-1/2 -translate-x-1/2 top-[6px] w-[199px] h-[170px] rounded-[12px] overflow-hidden">
+        <div className="absolute left-1/2 -translate-x-1/2 top-[6px] w-[66%] min-w-[160px] h-[170px] rounded-[12px] overflow-hidden">
           <Image src={p.image} alt={p.name} fill className="object-cover" />
         </div>
 
@@ -111,7 +111,7 @@ export function PractitionerCard({ practitioner: p, onToggleFavorite, showBookBu
       {/* Bottom — info area */}
       <div className="flex flex-col flex-1 bg-white border border-white rounded-b-[20px] p-[10px]">
         <div className="flex flex-col gap-5">
-          <div className="flex flex-col gap-[14px] items-end">
+          <div className="flex flex-col gap-[14px] items-start">
             <div className="flex items-center gap-2">
               <div
                 className="flex items-center justify-end h-[24px] px-[10px] rounded-full border border-[#d7d7d7]"
@@ -127,8 +127,8 @@ export function PractitionerCard({ practitioner: p, onToggleFavorite, showBookBu
               </div>
             </div>
 
-            <div className="flex flex-col gap-[10px] items-end w-full">
-              <div className="flex flex-col gap-[6px] items-end w-full">
+            <div className="flex flex-col gap-[10px] items-start w-full">
+              <div className="flex flex-col gap-[6px] items-start w-full">
                 <p className="text-[20px] font-medium text-black whitespace-nowrap">
                   {firstNameOf(p.name)}
                 </p>

@@ -15,7 +15,7 @@ export function Newsletter() {
 
   return (
     <section className="w-full bg-[#08190C]">
-      <div className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-10 md:py-16">
+      <div className="w-full px-4 md:px-[40px] xl:px-[60px] py-10 md:py-16">
         <div className="flex flex-col items-center text-center">
           <h2 className="text-[24px] md:text-[30px] font-semibold text-white">
             {t("newsletterTitle1")}{" "}
