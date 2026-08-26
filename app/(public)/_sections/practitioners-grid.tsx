@@ -39,11 +39,11 @@ export function PractitionersGrid() {
     <section className="w-full px-4 md:px-[40px] xl:px-[60px] py-10 md:py-16">
       {/* Title + Subtitle */}
       <div className="mb-6 md:mb-[30px]">
-        <h2 className="text-[24px] md:text-[30px] text-right text-black">
+        <h2 className="text-[24px] md:text-[30px] text-start text-black">
           <span className="font-bold">{t("practitionersTitle")}</span>
           <span className="font-light"> (2858)</span>
         </h2>
-        <p className="text-[16px] md:text-[18px] font-light text-[#9f9f9f] text-right mt-2">
+        <p className="text-[16px] md:text-[18px] font-light text-[#9f9f9f] text-start mt-2">
           {t("practitionersSubtitle")}
         </p>
       </div>

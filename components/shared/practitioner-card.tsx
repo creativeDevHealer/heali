@@ -72,7 +72,7 @@ export function PractitionerCard({ practitioner: p, onToggleFavorite, showBookBu
           <Image src={p.image} alt={p.name} fill className="object-cover" />
         </div>
 
-        <div className="absolute left-[10px] top-[9px] flex items-center gap-2">
+        <div className="absolute end-[10px] top-[9px] flex items-center gap-2">
           {/* #21 — granted by admin; absent for everyone else */}
           {p.isRecommended && (
             <span className="flex items-center gap-1 rounded-full bg-[#e9deff] px-2 py-0.5 text-[11px] font-medium text-[#7c4dff]">
@@ -83,7 +83,7 @@ export function PractitionerCard({ practitioner: p, onToggleFavorite, showBookBu
           <VerifiedBadge />
         </div>
 
-        <div className="absolute bottom-[10px] left-[10px] right-[10px] flex items-center justify-between">
+        <div className="absolute bottom-[10px] inset-x-[10px] flex items-center justify-between">
           {/* #17.1 — no badge simply means nothing free in the next fortnight;
               the card still renders so the patient can message them. */}
           {p.availability ? (
@@ -132,7 +132,7 @@ export function PractitionerCard({ practitioner: p, onToggleFavorite, showBookBu
                 <p className="text-[20px] font-medium text-black whitespace-nowrap">
                   {firstNameOf(p.name)}
                 </p>
-                <p className="text-[14px] font-light text-[#9f9f9f] leading-[18px] text-right w-full line-clamp-2">
+                <p className="text-[14px] font-light text-[#9f9f9f] leading-[18px] text-start w-full line-clamp-2">
                   {p.bio}
                 </p>
               </div>

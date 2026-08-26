@@ -53,7 +53,7 @@ export function DomainsCarousel() {
             aria-label={t("carouselPrev")}
             className="flex size-[46px] items-center justify-center rounded-full border border-[#cddbdb] bg-white transition-colors hover:bg-[#f3f6f6] disabled:opacity-40"
           >
-            <ChevronRight className="size-5" />
+            <ChevronLeft className="size-5 rtl:rotate-180" />
           </button>
           <button
             onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
@@ -61,7 +61,7 @@ export function DomainsCarousel() {
             aria-label={t("carouselNext")}
             className="flex size-[46px] items-center justify-center rounded-full border border-[#cddbdb] bg-white transition-colors hover:bg-[#f3f6f6] disabled:opacity-40"
           >
-            <ChevronLeft className="size-5" />
+            <ChevronRight className="size-5 rtl:rotate-180" />
           </button>
         </div>
       </div>
@@ -99,8 +99,8 @@ export function DomainsCarousel() {
                 >
                   {/* Background image */}
                   <Image src={domain.image} alt={domainName} fill className="object-cover opacity-20" />
-                  {/* Checkerboard row A — left=0, top=37.47 */}
-                  <div className="absolute flex" style={{ left: 0, top: 37.47 }}>
+                  {/* Checkerboard row A — flush to the inline-end edge, top=37.47 */}
+                  <div className="absolute flex" style={{ insetInlineEnd: 0, top: 37.47 }}>
                     {[0,1,2,3].map((i) => (
                       <div key={i} style={{
                         width: SQ, height: SQ, flexShrink: 0,
@@ -110,8 +110,8 @@ export function DomainsCarousel() {
                     ))}
                   </div>
 
-                  {/* Checkerboard row B — left=37.27, top=0.19 */}
-                  <div className="absolute flex" style={{ left: 37.27, top: 0.19 }}>
+                  {/* Checkerboard row B — inline-start offset 37.27, top=0.19 */}
+                  <div className="absolute flex" style={{ insetInlineEnd: 37.27, top: 0.19 }}>
                     {[0,1,2,3].map((i) => (
                       <div key={i} style={{
                         width: SQ, height: SQ, flexShrink: 0,
@@ -121,16 +121,16 @@ export function DomainsCarousel() {
                     ))}
                   </div>
 
-                  {/* Text — physically anchored to right, w-full so text-right fills correctly */}
+                  {/* Text — anchored to the reading-start edge, w-full so text-start fills correctly */}
                   <div
                     className="absolute flex flex-col gap-[6px]"
-                    style={{ top: 56.04, right: 13.08, width: 270.504 }}
+                    style={{ top: 56.04, insetInlineStart: 13.08, width: 270.504 }}
                   >
-                    <p className="w-full text-right text-[20px] font-medium leading-normal whitespace-nowrap"
+                    <p className="w-full text-start text-[20px] font-medium leading-normal whitespace-nowrap"
                        style={{ color: nameCl }}>
                       {domainName}
                     </p>
-                    <p className="w-full text-right text-[14px] font-light leading-[19.17px] whitespace-nowrap"
+                    <p className="w-full text-start text-[14px] font-light leading-[19.17px] whitespace-nowrap"
                        style={{ color: subCl }}>
                       {t("practitionersInDomain", { count: domain.count })}
                     </p>
@@ -138,7 +138,7 @@ export function DomainsCarousel() {
                 </div>
               </div>
 
-              {/* ── Pill — bottom LEFT. justify-end in RTL row = visual LEFT ── */}
+              {/* ── Pill — bottom, on the reading-end side (justify-end = inline end) ── */}
               <div className="relative z-10 flex w-full justify-end">
                 <Link
                   href={`/discovery?domain=${encodeURIComponent(domain.name)}`}
@@ -148,7 +148,7 @@ export function DomainsCarousel() {
                 >
                   <span className="whitespace-nowrap">{t("viewAllPractitioners")}</span>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/images/domain-arrow.svg" alt="" width={19} height={19} />
+                  <img src="/images/domain-arrow.svg" alt="" width={19} height={19} className="ltr:rotate-180" />
                 </Link>
               </div>
             </div>

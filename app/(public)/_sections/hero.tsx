@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFilterOptions } from "@/lib/queries/practitioners";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 const HERO_VIDEOS = ["/videos/hero-1.mp4", "/videos/hero-2.mp4", "/videos/hero-3.mp4"];
 
@@ -49,6 +49,9 @@ export function Hero() {
   const [videoFade, setVideoFade] = useState(true);
   const videoRef = useRef<HTMLVideoElement>(null);
   const t = useTranslations("landing");
+  // P3/T1 — the hero pins to the reading-start edge, so the frosted overlay
+  // behind it has to sweep the opposite way in English.
+  const isRtl = useLocale() !== "en";
 
   // Rotating placeholder examples. Pure display — nothing searches for these,
   // so unlike the chips below they translate outright.
@@ -114,37 +117,36 @@ export function Hero() {
 
         {/* Frosted overlay — full width on mobile */}
         <div
-          className="absolute right-0 top-0 h-full w-full md:w-[702px] pointer-events-none"
+          className="absolute start-0 top-0 h-full w-full md:w-[702px] pointer-events-none"
           style={{
-            background:
-              "linear-gradient(to left, rgba(4,7,4,0.25) 0%, rgba(3,6,4,0.18) 24%, rgba(0,0,0,0) 100%)",
+            background: `linear-gradient(to ${isRtl ? "left" : "right"}, rgba(4,7,4,0.25) 0%, rgba(3,6,4,0.18) 24%, rgba(0,0,0,0) 100%)`,
             backdropFilter: "blur(20px)",
             WebkitBackdropFilter: "blur(2px)",
-            maskImage: "linear-gradient(to left, black 70%, transparent 100%)",
-            WebkitMaskImage: "linear-gradient(to left, black 70%, transparent 100%)",
+            maskImage: `linear-gradient(to ${isRtl ? "left" : "right"}, black 70%, transparent 100%)`,
+            WebkitMaskImage: `linear-gradient(to ${isRtl ? "left" : "right"}, black 70%, transparent 100%)`,
           }}
         />
 
         {/* Content block — right side, vertically centered */}
         <div className="absolute inset-0 flex items-center">
           <div className="relative w-full h-full">
-            <div className="absolute right-4 left-4 md:right-[60px] md:left-auto top-1/2 -translate-y-1/2 flex flex-col gap-6 md:gap-10 items-end md:w-[631px]">
+            <div className="absolute start-4 end-4 md:start-[60px] md:end-auto top-1/2 -translate-y-1/2 flex flex-col gap-6 md:gap-10 items-start md:w-[631px]">
 
               {/* Main headline */}
-              <div className="flex flex-col gap-3 md:gap-[18px] items-end w-full md:w-[599px]">
-                <h1 className="text-[32px] md:text-[48px] lg:text-[64px] leading-none text-white text-right">
+              <div className="flex flex-col gap-3 md:gap-[18px] items-start w-full md:w-[599px]">
+                <h1 className="text-[32px] md:text-[48px] lg:text-[64px] leading-none text-white text-start">
                   <span className="font-light block">{t("heroLine1")}</span>
                   <span className="font-light block">{t("heroLine2")}</span>
                   <span className="font-bold block">{t("heroLine3")}</span>
                 </h1>
-                <p className="text-[16px] md:text-[20px] font-light text-[#f3f3f3] text-right w-full">
+                <p className="text-[16px] md:text-[20px] font-light text-[#f3f3f3] text-start w-full">
                   {t("heroSubtitle")}
                 </p>
               </div>
 
               {/* Search — glassmorphism container */}
-              <div className="w-full flex flex-col gap-3 items-end">
-                <p className="w-full text-[16px] md:text-[18px] text-[#f3f3f3] text-right">
+              <div className="w-full flex flex-col gap-3 items-start">
+                <p className="w-full text-[16px] md:text-[18px] text-[#f3f3f3] text-start">
                   {t("heroPrompt")}
                 </p>
                 <div className="w-full bg-[rgba(255,255,255,0.31)] border border-[rgba(255,255,255,0.33)] rounded-[16px] shadow-[0px_21px_44.6px_-10px_rgba(0,0,0,0.08)] p-3 md:p-4 flex items-center">
@@ -189,7 +191,7 @@ export function Hero() {
                             <li key={name}>
                               <button
                                 type="button"
-                                className="w-full px-4 py-2 text-right text-[15px] text-black transition-colors hover:bg-muted"
+                                className="w-full px-4 py-2 text-start text-[15px] text-black transition-colors hover:bg-muted"
                                 onMouseDown={(e) => {
                                   // mouseDown so the click lands before blur
                                   e.preventDefault();
@@ -230,8 +232,8 @@ export function Hero() {
               </div>
 
               {/* Popular searches — hidden on small mobile */}
-              <div className="hidden sm:flex flex-col gap-[18px] items-end w-full">
-                <p className="text-[14px] md:text-[16px] text-[#f3f3f3] text-right w-full">
+              <div className="hidden sm:flex flex-col gap-[18px] items-start w-full">
+                <p className="text-[14px] md:text-[16px] text-[#f3f3f3] text-start w-full">
                   {t("popularSearches")}
                 </p>
                 <div className="flex flex-wrap gap-2 md:gap-[14px] items-center w-full">
@@ -239,12 +241,12 @@ export function Hero() {
                     <Link
                       key={cat.key}
                       href={`/discovery?category=${encodeURIComponent(cat.query)}`}
-                      className="h-[36px] md:h-[40px] px-3 md:px-4 flex items-center gap-[10px] backdrop-blur-[3px] bg-[rgba(0,0,0,0.35)] border border-[#f3f3f3] rounded-bl-[16px] rounded-tl-[16px] rounded-tr-[16px] whitespace-nowrap transition-colors hover:bg-[rgba(0,0,0,0.5)]"
+                      className="h-[36px] md:h-[40px] px-3 md:px-4 flex items-center gap-[10px] backdrop-blur-[3px] bg-[rgba(0,0,0,0.35)] border border-[#f3f3f3] rounded-ss-[16px] rounded-se-[16px] rounded-ee-[16px] whitespace-nowrap transition-colors hover:bg-[rgba(0,0,0,0.5)]"
                     >
                       <span className="text-[14px] md:text-[18px] text-[#f3f3f3]">
                         {t(`popular.${cat.key}`)}
                       </span>
-                      <svg width="11" height="11" viewBox="0 0 11 11" fill="none" className="shrink-0">
+                      <svg width="11" height="11" viewBox="0 0 11 11" fill="none" className="shrink-0 ltr:rotate-180">
                         <path d="M6.5 1L1 5.5L6.5 10" stroke="#f3f3f3" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
                       </svg>
                     </Link>

@@ -27,7 +27,7 @@ export function ArticlesTeaser() {
           href="/articles"
           className="flex items-center gap-1 text-[14px] font-medium text-primary hover:underline"
         >
-          <ArrowLeft className="size-4" />
+          <ArrowLeft className="size-4 ltr:rotate-180" />
           {t("viewAll")}
         </Link>
       </div>

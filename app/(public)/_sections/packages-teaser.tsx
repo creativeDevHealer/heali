@@ -52,25 +52,25 @@ const PACKAGES = [
 function GridPattern() {
   return (
     <>
-      <div className="absolute left-[146px] top-[-1px] rotate-180 flex items-center opacity-[0.16]">
+      <div className="absolute end-[146px] top-[-1px] rotate-180 flex items-center opacity-[0.16]">
         <div className="size-[37.274px] bg-[rgba(243,246,246,0.9)]" />
         <div className="size-[37.274px] border-[0.852px] border-[rgba(243,246,246,0.9)]" />
         <div className="size-[37.274px] bg-[rgba(243,246,246,0.9)]" />
         <div className="size-[37.274px] border-[0.852px] border-[rgba(243,246,246,0.9)]" />
       </div>
-      <div className="absolute left-[146px] top-[36px] flex items-center opacity-[0.16]">
+      <div className="absolute end-[146px] top-[36px] flex items-center opacity-[0.16]">
         <div className="size-[37.274px] bg-[rgba(243,246,246,0.9)]" />
         <div className="size-[37.274px] border-[0.852px] border-[rgba(243,246,246,0.9)]" />
         <div className="size-[37.274px] bg-[rgba(243,246,246,0.9)]" />
         <div className="size-[37.274px] border-[0.852px] border-[rgba(243,246,246,0.9)]" />
       </div>
-      <div className="absolute left-[-12px] top-[258px] rotate-180 flex items-center opacity-[0.10]">
+      <div className="absolute end-[-12px] top-[258px] rotate-180 flex items-center opacity-[0.10]">
         <div className="size-[37.274px] bg-[rgba(243,246,246,0.9)]" />
         <div className="size-[37.274px] border-[0.852px] border-[rgba(243,246,246,0.9)]" />
         <div className="size-[37.274px] bg-[rgba(243,246,246,0.9)]" />
         <div className="size-[37.274px] border-[0.852px] border-[rgba(243,246,246,0.9)]" />
       </div>
-      <div className="absolute left-[-12px] top-[295px] flex items-center opacity-[0.16]">
+      <div className="absolute end-[-12px] top-[295px] flex items-center opacity-[0.16]">
         <div className="size-[37.274px] bg-[rgba(243,246,246,0.9)]" />
         <div className="size-[37.274px] border-[0.852px] border-[rgba(243,246,246,0.9)]" />
         <div className="size-[37.274px] bg-[rgba(243,246,246,0.9)]" />
@@ -112,7 +112,7 @@ function PackageCard({ pkg }: { pkg: (typeof PACKAGES)[0] }) {
       </div>
 
       <div
-        className="absolute right-[17px] top-[17px] flex items-center h-[28px] px-[10px] py-[2px] rounded-full"
+        className="absolute start-[17px] top-[17px] flex items-center h-[28px] px-[10px] py-[2px] rounded-full"
         style={{
           backgroundColor: pkg.badgeBg,
           borderWidth: "0.7px",
@@ -125,13 +125,13 @@ function PackageCard({ pkg }: { pkg: (typeof PACKAGES)[0] }) {
         </span>
       </div>
 
-      <div className="absolute right-[24px] top-[211px] flex flex-col gap-[8px] w-[252px] text-right text-white">
+      <div className="absolute start-[24px] top-[211px] flex flex-col gap-[8px] w-[252px] text-start text-white">
         <p className="text-[20px] font-bold leading-normal">{t(`package.${pkg.key}.name`)}</p>
         <p className="text-[14px] font-light leading-[19.17px]">{t(`package.${pkg.key}.description`)}</p>
       </div>
 
-      <div className="absolute left-[17px] top-[272px] size-[38px] rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center">
-        <ArrowLeft className="size-[18px] text-white" />
+      <div className="absolute end-[17px] top-[272px] size-[38px] rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center">
+        <ArrowLeft className="size-[18px] text-white ltr:rotate-180" />
       </div>
     </div>
   );
@@ -162,11 +162,11 @@ export function PackagesTeaser() {
       </div>
 
       {/* Carousel navigation arrows — hidden on mobile */}
-      <button className="hidden md:flex absolute right-[40px] top-[calc(50%+40px)] size-[46px] rounded-full border border-border bg-white items-center justify-center shadow-sm hover:bg-gray-50 transition-colors">
-        <ChevronRight className="size-[22px] text-foreground" />
+      <button className="hidden md:flex absolute start-[40px] top-[calc(50%+40px)] size-[46px] rounded-full border border-border bg-white items-center justify-center shadow-sm hover:bg-gray-50 transition-colors">
+        <ChevronLeft className="size-[22px] text-foreground rtl:rotate-180" />
       </button>
-      <button className="hidden md:flex absolute left-[40px] top-[calc(50%+40px)] size-[46px] rounded-full border border-border bg-white items-center justify-center shadow-sm hover:bg-gray-50 transition-colors">
-        <ChevronLeft className="size-[22px] text-foreground" />
+      <button className="hidden md:flex absolute end-[40px] top-[calc(50%+40px)] size-[46px] rounded-full border border-border bg-white items-center justify-center shadow-sm hover:bg-gray-50 transition-colors">
+        <ChevronRight className="size-[22px] text-foreground rtl:rotate-180" />
       </button>
     </div>
     </section>

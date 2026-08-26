@@ -37,10 +37,10 @@ export function Faq() {
                 value={`item-${i}`}
                 className="rounded-[12px] border border-border bg-white px-4 md:px-6 shadow-sm"
               >
-                <AccordionTrigger className="text-right text-[15px] md:text-[16px] font-medium text-foreground hover:no-underline py-4 md:py-5">
+                <AccordionTrigger className="text-start text-[15px] md:text-[16px] font-medium text-foreground hover:no-underline py-4 md:py-5">
                   {t("items." + key + ".q")}
                 </AccordionTrigger>
-                <AccordionContent className="text-right text-[14px] font-light text-muted-foreground leading-relaxed">
+                <AccordionContent className="text-start text-[14px] font-light text-muted-foreground leading-relaxed">
                   {t("items." + key + ".a")}
                 </AccordionContent>
               </AccordionItem>
