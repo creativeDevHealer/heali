@@ -39,6 +39,8 @@ export const practitionerProfiles = pgTable("practitioner_profiles", {
    * Admin-initiated only: it does not go through the approval queue.
    */
   isRecommended: boolean("is_recommended").notNull().default(false),
+  /** Admin requirements 2026-09 — the clinic has a protected space (מרחב מוגן). */
+  hasProtectedSpace: boolean("has_protected_space").notNull().default(false),
   /** #15 — one toggle for the whole therapist, not per treatment type. */
   packageModelEnabled: boolean("package_model_enabled").notNull().default(false),
   profilePhotoUrl: text("profile_photo_url"),

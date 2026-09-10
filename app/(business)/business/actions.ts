@@ -7,7 +7,9 @@ import { sendEmail } from "@/lib/email/client";
 import { adminNewOrgEmail, orgWelcomeEmail } from "@/lib/email/b2b-templates";
 import { localeForEmail, localesForEmails } from "@/lib/email/locale";
 import { inngest } from "@/lib/inngest/client";
-import { getTranslations } from "next-intl/server";
+import { sendVerificationCode } from "@/lib/auth/auth-email";
+import type { Locale } from "@/i18n/request";
+import { getLocale, getTranslations } from "next-intl/server";
 
 interface ActionResult {
   success: boolean;
@@ -71,16 +73,55 @@ export async function fetchMyOrg(): Promise<OrgSummary | null> {
   };
 }
 
+export interface BusinessRegistrationState {
+  signedIn: boolean;
+  email: string | null;
+  /** The organisation this user already belongs to, if any. */
+  orgName: string | null;
+}
+
+/** What the registration page needs to know before showing the form. */
+export async function fetchBusinessRegistrationState(): Promise<BusinessRegistrationState> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { signedIn: false, email: null, orgName: null };
+
+  const org = await fetchMyOrg();
+  return {
+    signedIn: true,
+    email: user.email ?? null,
+    orgName: org ? org.tradeName || org.legalName : null,
+  };
+}
+
+/** A new organisation owner's own login — only when nobody is signed in. */
+export interface OrgOwnerAccountInput {
+  fullName: string;
+  password: string;
+  acceptedTerms: boolean;
+}
+
 /**
  * Register an organisation — #15. Business details only, no payment: the card
  * is captured later, at the first send or when a retainer is activated (#67).
  *
  * The registering user becomes the owner (#49), the one member other people
  * can't remove.
+ *
+ * Completing the form IS the registration (client request, 2026-09). A visitor
+ * who isn't signed in gives a name and password with the company details, and
+ * this creates their account together with the organisation. It used to reject
+ * them only after the whole form was filled, with "sign in first". The contact
+ * email doubles as the login, and is verified with a code like any sign-up.
  */
 export async function registerOrganization(
-  input: OrgRegistrationInput
-): Promise<ActionResult & { orgId?: string }> {
+  input: OrgRegistrationInput,
+  account?: OrgOwnerAccountInput
+): Promise<
+  ActionResult & { orgId?: string; needsVerification?: boolean; canLogIn?: boolean }
+> {
   const t = await getTranslations("actionErrors");
   const rl = await checkRateLimit({ bucket: "org-signup", max: 3, windowSeconds: 300 });
   if (!rl.success) {
@@ -91,29 +132,96 @@ export async function registerOrganization(
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return { success: false, error: t("signInFirst") };
 
   const legalName = input.legalName.trim();
   const companyId = input.companyId.trim();
+  const contactEmail = input.contactEmail.trim();
   if (legalName.length < 2) return { success: false, error: t("orgLegalNameRequired") };
   if (!/^\d{8,9}$/.test(companyId)) {
     return { success: false, error: t("orgCompanyIdInvalid") };
   }
-  if (!input.contactEmail.includes("@")) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(contactEmail)) {
     return { success: false, error: t("invalidEmailAddress") };
+  }
+
+  const fullName = account?.fullName.trim() ?? "";
+  if (!user) {
+    if (fullName.length < 2 || (account?.password.length ?? 0) < 8) {
+      return { success: false, error: t("orgAccountDetailsRequired") };
+    }
+    if (!account?.acceptedTerms) {
+      return { success: false, error: (await getTranslations("validation"))("acceptTermsRequired") };
+    }
   }
 
   const admin = createAdminClient();
 
   // One org per user for now — the spec has no notion of belonging to two.
-  const { data: existing } = await admin
-    .from("org_members")
-    .select("org_id")
-    .eq("user_id", user.id)
-    .limit(1);
-  if (existing && existing.length > 0) {
-    return { success: false, error: t("userAlreadyInOrg") };
+  // Only a membership they actually joined counts: a pending invite to someone
+  // else's team used to block registering here, while the dashboard (which
+  // counts joined memberships only) sent them back to this page — a loop.
+  if (user) {
+    const { data: existing } = await admin
+      .from("org_members")
+      .select("org_id")
+      .eq("user_id", user.id)
+      .not("joined_at", "is", null)
+      .limit(1);
+    if (existing && existing.length > 0) {
+      return { success: false, error: t("userAlreadyInOrg") };
+    }
   }
+
+  // No session: create the owner's account first, so the organisation always
+  // has someone who can log into it.
+  let ownerId = user?.id ?? null;
+  const ownerEmail = user?.email ?? contactEmail;
+  if (!user && account) {
+    const { data: created, error: authError } = await admin.auth.admin.createUser({
+      email: contactEmail,
+      password: account.password,
+      email_confirm: false,
+      user_metadata: { full_name: fullName, role: "patient" },
+    });
+    if (authError || !created.user) {
+      const msg = (authError?.message ?? "").toLowerCase();
+      if (msg.includes("already")) {
+        return { success: false, error: t("emailAlreadyRegisteredVerified"), canLogIn: true };
+      }
+      if (msg.includes("rate limit") || msg.includes("too many")) {
+        return { success: false, error: t("signupLimitReached") };
+      }
+      console.error("[registerOrganization] account create failed:", authError);
+      return { success: false, error: t("orgCreateFailed") };
+    }
+
+    // Org access comes from org_members, not users.role, so the owner is a
+    // plain account. Onboarded from the start: there is no patient
+    // registration for them to finish.
+    const { error: userInsertError } = await admin.from("users").insert({
+      id: created.user.id,
+      email: contactEmail,
+      full_name: fullName,
+      role: "patient",
+      onboarding_completed: true,
+      terms_accepted_at: new Date().toISOString(),
+    });
+    if (userInsertError) {
+      console.error("[registerOrganization] users insert failed:", userInsertError);
+      await admin.auth.admin.deleteUser(created.user.id);
+      return { success: false, error: t("orgCreateFailed") };
+    }
+    ownerId = created.user.id;
+  }
+  if (!ownerId) return { success: false, error: t("signInFirst") };
+
+  // Undo a just-created owner account if the organisation can't be created, so
+  // the address isn't left registered to an empty account.
+  const discardNewAccount = async () => {
+    if (user || !ownerId) return;
+    await admin.from("users").delete().eq("id", ownerId);
+    await admin.auth.admin.deleteUser(ownerId);
+  };
 
   const { data: org, error } = await admin
     .from("organizations")
@@ -123,19 +231,20 @@ export async function registerOrganization(
       trade_name: input.tradeName.trim() || null,
       industry: input.industry.trim() || null,
       employee_count: input.employeeCount,
-      contact_email: input.contactEmail.trim(),
+      contact_email: contactEmail,
     })
     .select("id")
     .single();
   if (error || !org) {
     console.error("[registerOrganization] insert failed:", error);
+    await discardNewAccount();
     return { success: false, error: t("orgCreateFailed") };
   }
 
   const { error: memberError } = await admin.from("org_members").insert({
     org_id: org.id,
-    user_id: user.id,
-    email: user.email ?? input.contactEmail.trim(),
+    user_id: ownerId,
+    email: ownerEmail,
     is_owner: true,
     joined_at: new Date().toISOString(),
   });
@@ -143,6 +252,7 @@ export async function registerOrganization(
     console.error("[registerOrganization] owner insert failed:", memberError);
     // Don't strand an org nobody can reach.
     await admin.from("organizations").delete().eq("id", org.id);
+    await discardNewAccount();
     return { success: false, error: t("orgCreateFailed") };
   }
 
@@ -194,7 +304,6 @@ export async function registerOrganization(
   // #77 — welcome mail, sent unconditionally to every new account. It goes to
   // the HR contact address, so their own stored preference decides the language.
   const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-  const contactEmail = input.contactEmail.trim();
   const welcome = orgWelcomeEmail({
     orgName: input.tradeName.trim() || legalName,
     dashboardLink: `${base}/business/dashboard`,
@@ -208,6 +317,15 @@ export async function registerOrganization(
 
   // #78 — starts the 3-day clock for the "you haven't added anyone" nudge.
   await inngest.send({ name: "org/registered", data: { orgId: org.id } });
+
+  // A brand-new owner verifies their address with a code, exactly like any
+  // other sign-up. The organisation already exists, so they land on its
+  // dashboard as soon as the code is accepted.
+  if (!user) {
+    const sent = await sendVerificationCode(contactEmail, (await getLocale()) as Locale);
+    if (!sent.success) console.error("[registerOrganization] verification email failed");
+    return { success: true, orgId: org.id as string, needsVerification: true };
+  }
 
   return { success: true, orgId: org.id as string };
 }

@@ -12,6 +12,18 @@ export async function GET(request: Request) {
     const { error } = await supabase.auth.verifyOtp({ token_hash, type });
 
     if (!error) {
+      // A link that says where it leads (the password-reset email does) goes
+      // there; a recovery link without one still has to reach the reset form,
+      // not the user's home. Same-origin paths only.
+      const rawNext = searchParams.get("next");
+      const next =
+        rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//")
+          ? rawNext
+          : type === "recovery"
+            ? "/auth/reset-password"
+            : null;
+      if (next) return NextResponse.redirect(`${origin}${next}`);
+
       const {
         data: { user },
       } = await supabase.auth.getUser();

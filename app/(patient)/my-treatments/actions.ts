@@ -6,6 +6,7 @@ import { settleCanceledBooking } from "@/lib/payments/settle-cancellation";
 import { sendEmail } from "@/lib/email/client";
 import { localeForUser } from "@/lib/email/locale";
 import { bookingCanceledEmail } from "@/lib/email/templates";
+import { removeBookingFromTherapistCalendar } from "@/lib/google/events";
 import { getLocale, getTranslations } from "next-intl/server";
 import { TAXONOMY_NAME_COLUMNS, localisedNameMap } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
@@ -42,6 +43,12 @@ export interface BookingItem {
    * would refuse.
    */
   canReschedule: boolean;
+  /**
+   * Wallet credit this booking produced when it was cancelled or declined —
+   * 0 when none was issued (never charged, refunded to the card, or paid from
+   * a package). The cancelled tab used to show the booking price regardless.
+   */
+  creditAmount: number;
 }
 
 export async function fetchMyBookings(): Promise<{
@@ -98,6 +105,21 @@ export async function fetchMyBookings(): Promise<{
     domainMap = localisedNameMap(domains, locale);
   }
 
+  const isEnded = (b: Record<string, unknown>) =>
+    ["canceled", "declined"].includes(b.status as string);
+  const endedIds = bookings.filter(isEnded).map((b: Record<string, unknown>) => b.id as string);
+  const creditByBooking = new Map<string, number>();
+  if (endedIds.length > 0) {
+    const { data: credits } = await admin
+      .from("credits")
+      .select("source_booking_id, amount")
+      .in("source_booking_id", endedIds);
+    for (const c of credits ?? []) {
+      const id = c.source_booking_id as string;
+      creditByBooking.set(id, (creditByBooking.get(id) ?? 0) + Number(c.amount));
+    }
+  }
+
   /** Hours from now until the booking starts; negative once it's past. */
   const hoursUntil = (b: Record<string, unknown>) => {
     const at = new Date(`${b.scheduled_date as string}T${b.scheduled_time as string}`);
@@ -126,6 +148,7 @@ export async function fetchMyBookings(): Promise<{
       canReschedule: hoursUntil(b) > 24 && !b.rescheduled_at,
       isPendingApproval:
         b.status === "requested" || b.status === "pending_practitioner_approval",
+      creditAmount: creditByBooking.get(b.id as string) ?? 0,
     };
   };
 
@@ -137,9 +160,7 @@ export async function fetchMyBookings(): Promise<{
     .filter((b: Record<string, unknown>) => b.status === "completed")
     .map(mapBooking);
 
-  const canceled = bookings
-    .filter((b: Record<string, unknown>) => ["canceled", "declined"].includes(b.status as string))
-    .map(mapBooking);
+  const canceled = bookings.filter(isEnded).map(mapBooking);
 
   return { active, completed, canceled };
 }
@@ -216,6 +237,9 @@ export async function cancelBooking(bookingId: string, reason?: string): Promise
     wasCharged,
     currentPaymentStatus: booking.payment_status,
   });
+
+  // Off the therapist's Google Calendar, if it was on it.
+  await removeBookingFromTherapistCalendar(bookingId);
 
   // Best-effort: send the patient a cancellation confirmation. Failure here
   // doesn't block the cancel (already committed).
@@ -356,6 +380,10 @@ export async function rescheduleBooking(
     console.error("[rescheduleBooking] update failed:", error);
     return { success: false, error: t("rescheduleFailed") };
   }
+
+  // Back to pending, so the old slot comes off the therapist's Google
+  // Calendar; the new one is added when they approve it.
+  await removeBookingFromTherapistCalendar(bookingId);
 
   return { success: true };
 }

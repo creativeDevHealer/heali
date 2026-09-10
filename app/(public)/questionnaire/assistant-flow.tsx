@@ -18,6 +18,7 @@ import {
 } from "@/lib/questionnaire/tree";
 import { saveQuestionnaireResponses } from "./actions";
 import { keywordsFromFreeText } from "./match-actions";
+import { trackEvent } from "@/lib/analytics/events";
 
 type Stage = "entry" | "questions";
 
@@ -65,8 +66,18 @@ export function AssistantFlow({ initialMode }: { initialMode?: "ai" | "questions
     const flat: Record<string, string> = {};
     for (const [key, value] of Object.entries(responses)) flat[key] = value.join(",");
     if (freeText.trim()) flat.free_text = freeText.trim();
-    await saveQuestionnaireResponses(flat);
+    // Saving is a convenience for a signed-in patient's profile; the results
+    // don't depend on it, so a failed save must not strand them here.
+    try {
+      await saveQuestionnaireResponses(flat);
+    } catch (err) {
+      console.error("[assistant] saving responses failed:", err);
+    }
 
+    trackEvent("assistant_complete", {
+      mode: freeText.trim() ? "free_text" : "questions",
+      matched_keywords: keywords.length,
+    });
     const params = new URLSearchParams();
     if (keywords.length > 0) params.set("k", keywords.join("|"));
     router.push(`/questionnaire/results${params.size > 0 ? `?${params}` : ""}`);
@@ -75,7 +86,15 @@ export function AssistantFlow({ initialMode }: { initialMode?: "ai" | "questions
   const handleFreeTextSubmit = async () => {
     if (!freeText.trim()) return;
     setIsSubmitting(true);
-    const keywords = await keywordsFromFreeText(freeText);
+    let keywords: string[];
+    try {
+      keywords = await keywordsFromFreeText(freeText);
+    } catch (err) {
+      console.error("[assistant] reading free text failed:", err);
+      setIsSubmitting(false);
+      toast.error(tCommon("error"));
+      return;
+    }
     if (keywords.length === 0) {
       // Nothing recognisable — say so rather than showing an arbitrary list.
       setIsSubmitting(false);
@@ -115,7 +134,9 @@ export function AssistantFlow({ initialMode }: { initialMode?: "ai" | "questions
       return;
     }
     if (initialMode === "questions") {
-      router.push("/home");
+      // "/" rather than /home: a guest can be here now, and middleware sends a
+      // signed-in patient on from "/" to /home anyway.
+      router.push("/");
       return;
     }
     setStage("entry");

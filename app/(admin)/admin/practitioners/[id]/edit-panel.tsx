@@ -9,6 +9,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
+import { createTaxonomyEntry } from "@/app/(admin)/admin/categories/actions";
 import {
   fetchPractitionerBusiness,
   fetchTaxonomyOptions,
@@ -40,11 +41,18 @@ export function AdminPractitionerEditPanel({
   onSaved: () => void;
 }) {
   const t = useTranslations("admin.practitioners");
+  const tPanel = useTranslations("adminPanel.practitioners");
   const tc = useTranslations("common");
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<Record<string, string> | null>(null);
   const [domainIds, setDomainIds] = useState<string[] | null>(null);
   const [specialtyIds, setSpecialtyIds] = useState<string[] | null>(null);
+  // Admin requirements 2026-09 — add a treatment type or specialty that
+  // doesn't exist yet, without leaving this screen.
+  const [newDomain, setNewDomain] = useState("");
+  const [newSpecialty, setNewSpecialty] = useState("");
+  const [newSpecialtyDomain, setNewSpecialtyDomain] = useState("");
+  const [isAdding, setIsAdding] = useState(false);
 
   const { data: business, isLoading } = useQuery({
     queryKey: ["admin-practitioner-business", practitionerId],
@@ -91,6 +99,11 @@ export function AdminPractitionerEditPanel({
     if (selectedDomains.length === 0) return all;
     return all.filter((s) => selectedDomains.includes(s.domainId));
   }, [taxonomy, selectedDomains]);
+  // A new specialty hangs under one of the chosen types, or any type when none is chosen.
+  const parentOptions = useMemo(() => {
+    const all = taxonomy?.domains ?? [];
+    return selectedDomains.length === 0 ? all : all.filter((d) => selectedDomains.includes(d.id));
+  }, [taxonomy, selectedDomains]);
 
   if (isLoading || !business) {
     return (
@@ -112,6 +125,36 @@ export function AdminPractitionerEditPanel({
       bankBranchNumber: business.bankBranchNumber,
       bankAccountNumber: business.bankAccountNumber,
     });
+
+  /** Create the entry (active immediately — admin is the approver) and select it. */
+  const addEntry = async (kind: "domain" | "specialty") => {
+    const name = (kind === "domain" ? newDomain : newSpecialty).trim();
+    const domainId = newSpecialtyDomain || parentOptions[0]?.id;
+    if (!name || (kind === "specialty" && !domainId)) return;
+    setIsAdding(true);
+    const result = await createTaxonomyEntry(
+      kind === "domain" ? { kind: "domain", name } : { kind: "specialty", name, domainId }
+    );
+    setIsAdding(false);
+    if (!result.success || !result.id) {
+      toast.error(result.error ?? tc("error"));
+      return;
+    }
+    await queryClient.invalidateQueries({ queryKey: ["admin-taxonomy-options"] });
+    const newId = result.id;
+    if (kind === "domain") {
+      setDomainIds((prev) => [...(prev ?? business.domainIds), newId]);
+      setNewDomain("");
+    } else {
+      // Its parent has to be selected too, or the specialty would be filtered out.
+      if (domainId && !selectedDomains.includes(domainId)) {
+        setDomainIds((prev) => [...(prev ?? business.domainIds), domainId]);
+      }
+      setSpecialtyIds((prev) => [...(prev ?? business.specialtyIds), newId]);
+      setNewSpecialty("");
+    }
+    toast.success(tPanel("added"));
+  };
 
   if (!draft) {
     return (
@@ -225,6 +268,23 @@ export function AdminPractitionerEditPanel({
           })
         }
       />
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Input
+          value={newDomain}
+          onChange={(e) => setNewDomain(e.target.value)}
+          placeholder={tPanel("newDomainPlaceholder")}
+          className="h-10 max-w-[260px]"
+        />
+        <Button
+          type="button"
+          variant="secondary"
+          className="h-10 bg-[#f4f7f7]"
+          disabled={!newDomain.trim() || isAdding}
+          onClick={() => addEntry("domain")}
+        >
+          {tPanel("add")}
+        </Button>
+      </div>
 
       <Picker
         label={t("labelSpecialties")}
@@ -239,6 +299,33 @@ export function AdminPractitionerEditPanel({
           })
         }
       />
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Input
+          value={newSpecialty}
+          onChange={(e) => setNewSpecialty(e.target.value)}
+          placeholder={tPanel("newSpecialtyPlaceholder")}
+          className="h-10 max-w-[240px]"
+        />
+        <select
+          value={newSpecialtyDomain || parentOptions[0]?.id || ""}
+          onChange={(e) => setNewSpecialtyDomain(e.target.value)}
+          aria-label={tPanel("parentDomain")}
+          className="h-10 rounded-[10px] border border-border-input bg-white px-3 text-[14px]"
+        >
+          {parentOptions.map((d) => (
+            <option key={d.id} value={d.id}>{d.name}</option>
+          ))}
+        </select>
+        <Button
+          type="button"
+          variant="secondary"
+          className="h-10 bg-[#f4f7f7]"
+          disabled={!newSpecialty.trim() || isAdding || parentOptions.length === 0}
+          onClick={() => addEntry("specialty")}
+        >
+          {tPanel("add")}
+        </Button>
+      </div>
 
       <div className="mt-5 flex gap-3">
         <Button disabled={isPending} onClick={() => save()} className="bg-accent text-black">

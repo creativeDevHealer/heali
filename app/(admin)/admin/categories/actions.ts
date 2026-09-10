@@ -245,7 +245,7 @@ export async function createTaxonomyEntry(input: {
   name: string;
   nameEn?: string;
   domainId?: string;
-}): Promise<ActionResult> {
+}): Promise<ActionResult & { id?: string }> {
   await requireAdmin();
   const t = await getTranslations("actionErrors");
   const name = input.name.trim();
@@ -273,9 +273,15 @@ export async function createTaxonomyEntry(input: {
       : input.kind === "domain"
         ? { name, name_en: nameEn, is_active: true }
         : { name, name_en: nameEn, domain_id: input.domainId, is_active: true };
-  const { error } = await admin.from(tableFor(input.kind)).insert(row);
-  if (error) return { success: false, error: t("addFailed") };
-  return { success: true };
+  // The new id comes back so a caller (the therapist edit screen) can select
+  // the entry it just created.
+  const { data: created, error } = await admin
+    .from(tableFor(input.kind))
+    .insert(row)
+    .select("id")
+    .single();
+  if (error || !created) return { success: false, error: t("addFailed") };
+  return { success: true, id: created.id as string };
 }
 
 /** The parent options for adding a specialty. */

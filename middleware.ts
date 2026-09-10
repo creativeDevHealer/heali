@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { SESSION_ONLY_COOKIE, withoutExpiry } from "@/lib/supabase/session-cookie";
 
 // Every protected route prefix mapped to the roles allowed to access it.
 // `admin` is allowed everywhere. Keep this in sync with the route groups.
@@ -19,7 +20,9 @@ const ROUTE_ROLES: Record<string, string[]> = {
   // /onboarding is gone (#13, #15) — replaced by the post-verification choice
   // screen and the standalone questionnaire.
   "/welcome": ["patient", "admin"],
-  "/questionnaire": ["patient", "admin"],
+  // /questionnaire is deliberately NOT here: the Heali Assistant helps first
+  // and asks for an account only when the visitor goes to book (client
+  // request, 2026-09).
   "/patient-profile": ["patient", "admin"],
   "/patient-messages": ["patient", "admin"],
   "/my-treatments": ["patient", "admin"],
@@ -46,6 +49,8 @@ export async function middleware(request: NextRequest) {
   }
 
   let supabaseResponse = NextResponse.next({ request });
+  // "Remember me" unticked: refreshed auth cookies stay session cookies.
+  const sessionOnly = request.cookies.get(SESSION_ONLY_COOKIE)?.value === "1";
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -61,7 +66,11 @@ export async function middleware(request: NextRequest) {
           );
           supabaseResponse = NextResponse.next({ request });
           cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, options)
+            supabaseResponse.cookies.set(
+              name,
+              value,
+              sessionOnly ? withoutExpiry(options) : options
+            )
           );
         },
       },
@@ -90,9 +99,14 @@ export async function middleware(request: NextRequest) {
     return res;
   };
 
-  // Unauthenticated users may not reach protected routes.
+  // Unauthenticated users may not reach protected routes. Where they were
+  // going rides along, so logging in continues there instead of dropping them
+  // on their role home.
   if (isProtected && !user) {
-    return redirectTo("/login");
+    return redirectTo(
+      "/login",
+      `next=${encodeURIComponent(pathname + request.nextUrl.search)}`
+    );
   }
 
   // Load role / onboarding / blocked state once, only when needed.
@@ -117,6 +131,22 @@ export async function middleware(request: NextRequest) {
 
   // Authenticated users on auth pages / landing -> their role home.
   if ((isAuthPage || pathname === "/") && profile) {
+    // An auth page reached with `?next=` (e.g. "log in to an existing account"
+    // on the business page) sends an already signed-in user on to that page
+    // rather than to their role home. Same-origin paths only. A therapist who
+    // hasn't finished onboarding still has to finish it first.
+    const rawNext = request.nextUrl.searchParams.get("next");
+    const safeNext =
+      rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : null;
+    if (
+      isAuthPage &&
+      safeNext &&
+      !(profile.role === "practitioner" && !profile.onboarding_completed)
+    ) {
+      const target = new URL(safeNext, request.url);
+      return redirectTo(target.pathname, target.search);
+    }
+
     if (profile.role === "admin") {
       if (isAuthPage) return redirectTo("/admin");
     } else if (profile.role === "practitioner") {

@@ -65,7 +65,11 @@ function VerifyInner() {
     setIsSubmitting(false);
     if (result.success) {
       toast.success(t("emailVerified"));
-      router.push("/login?verified=1");
+      // verifyOtp has already signed them in, so a flow that sent them here
+      // mid-way (a purchase, a gift claim, a new organisation account)
+      // continues where it left off. Without one, /login forwards a signed-in
+      // user to their home.
+      router.push(nextPath ?? "/login?verified=1");
     } else {
       toast.error(result.error ?? tCommon("error"));
       setCode("");

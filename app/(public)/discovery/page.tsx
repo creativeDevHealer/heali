@@ -29,7 +29,10 @@ function DiscoveryContent() {
   // #4 — the hero search bar hands over either a free-text term or, when the
   // patient picked an autocomplete suggestion, the exact taxonomy id it stands
   // for. The id is the better filter, so it's used when present.
-  const initialSearch = urlParams.get("search") ?? undefined;
+  // `category` and `domain` are older links that carried a name instead of an
+  // id; they are read as free text so a bookmarked link still filters.
+  const initialSearch =
+    urlParams.get("search") ?? urlParams.get("category") ?? urlParams.get("domain") ?? undefined;
   const initialDomainId = urlParams.get("domainId") ?? undefined;
   const initialSpecialtyId = urlParams.get("specialtyId") ?? undefined;
   // #18.1 — a package page can link straight into its own therapists.
@@ -44,6 +47,14 @@ function DiscoveryContent() {
     specialtyId: initialSpecialtyId,
     packageId: initialPackageId,
   });
+  // The sidebar starts from whatever the link filtered by, so the category a
+  // patient arrived through shows as selected — and applying another filter
+  // keeps it instead of silently dropping it.
+  const initialFilterValues = {
+    search: initialSearch,
+    domainId: initialDomainId,
+    packageId: initialPackageId,
+  };
   const [showMobileFilters, setShowMobileFilters] = useState(false);
 
   const { data, isLoading } = usePractitioners(searchParams);
@@ -149,7 +160,7 @@ function DiscoveryContent() {
                 packages={filterOptions?.packages ?? []}
                 priceRange={filterOptions?.priceRange}
                 onApply={handleFilterApply}
-                initialValues={{ packageId: initialPackageId }}
+                initialValues={initialFilterValues}
                 isMobile
                 onClose={() => setShowMobileFilters(false)}
               />
@@ -264,7 +275,7 @@ function DiscoveryContent() {
                 packages={filterOptions?.packages ?? []}
                 priceRange={filterOptions?.priceRange}
                 onApply={handleFilterApply}
-                initialValues={{ packageId: initialPackageId }}
+                initialValues={initialFilterValues}
               />
             </div>
           </aside>

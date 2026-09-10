@@ -1,22 +1,34 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
-import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Star, MapPin } from "lucide-react";
-import { fetchMatchedPractitioners } from "./actions";
+import { matchPractitioners } from "../match-actions";
 
-export default function OnboardingResultsPage() {
+/**
+ * The assistant's results — patient notes P7/P8.
+ *
+ * Ranked by the keywords the answers produced (`?k=a|b|c`). This screen used
+ * to ignore them and show the same top-rated list to everyone, whatever they
+ * had chosen. Open to guests: an account is asked for only when they book.
+ */
+function ResultsInner() {
   const router = useRouter();
   const t = useTranslations("patient.results");
   const tErrors = useTranslations("errors");
+  const params = useSearchParams();
+  const keywords = (params.get("k") ?? "")
+    .split("|")
+    .map((k) => k.trim())
+    .filter(Boolean);
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["matched-practitioners"],
-    queryFn: () => fetchMatchedPractitioners(4),
+    queryKey: ["assistant-matches", keywords.join("|")],
+    queryFn: () => matchPractitioners(keywords, 4),
   });
 
   if (isError) {
@@ -60,10 +72,13 @@ export default function OnboardingResultsPage() {
                 key={practitioner.id}
                 className="flex items-center gap-5 rounded-[10px] border border-border-input bg-white p-5 transition-shadow hover:shadow-md"
               >
-                {/* Avatar */}
+                {/* Avatar — a plain <img>: therapist photos can come from any
+                    host, and next/image throws at render for a host missing
+                    from next.config, which took down the whole results page. */}
                 <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-b from-[#ebecec] to-white overflow-hidden">
                   {practitioner.profilePhotoUrl ? (
-                    <Image
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
                       src={practitioner.profilePhotoUrl}
                       alt={practitioner.name}
                       width={80}
@@ -141,5 +156,15 @@ export default function OnboardingResultsPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function AssistantResultsPage() {
+  // useSearchParams needs a Suspense boundary to keep the route statically
+  // renderable.
+  return (
+    <Suspense fallback={null}>
+      <ResultsInner />
+    </Suspense>
   );
 }

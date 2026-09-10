@@ -4,43 +4,63 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useFilterOptions } from "@/lib/queries/practitioners";
+import { useQuery } from "@tanstack/react-query";
+import { fetchSearchSuggestions, type SearchSuggestion } from "@/lib/search/actions";
+import type { SiteCopy, SiteCopyKey } from "@/lib/settings/site-copy-slots";
 import { useLocale, useTranslations } from "next-intl";
 
 const HERO_VIDEOS = ["/videos/hero-1.mp4", "/videos/hero-2.mp4", "/videos/hero-3.mp4"];
 
 /**
- * The popular-search chips. `query` is the Hebrew treatment-type name and is
- * matched against the database on /discovery, so it stays Hebrew whatever the
- * reader's language; only the chip's label follows the UI.
+ * The popular-search chips. `query` is free text matched against treatment-type
+ * names on /discovery (substring, Hebrew or English), so it stays Hebrew
+ * whatever the reader's language; only the chip's label follows the UI. Each
+ * query is a stem of a real type name — "פסיכולוגיה" matched nothing, because
+ * the type on the platform is "פסיכותרפיה".
  */
 const POPULAR_SEARCHES = [
-  { key: "psychology", query: "פסיכולוגיה" },
+  { key: "psychology", query: "פסיכותרפיה" },
   { key: "yoga", query: "יוגה" },
   { key: "meditation", query: "מדיטציה" },
-  { key: "acupuncture", query: "דיקור סיני" },
+  { key: "acupuncture", query: "דיקור" },
 ] as const;
 
-export function Hero() {
+/**
+ * @param copy — admin overrides for the texts (/admin/site-content); anything
+ *   absent falls back to the message files.
+ */
+export function Hero({ copy }: { copy?: SiteCopy } = {}) {
   const router = useRouter();
   // #4 — real search state feeding /discovery
   const [query, setQuery] = useState("");
   const [suggestOpen, setSuggestOpen] = useState(false);
-  const { data: filterOptions } = useFilterOptions();
 
-  const suggestions = (() => {
-    const q = query.trim();
-    if (!q) return [];
-    return (filterOptions?.domains ?? [])
-      .map((d: { name: string }) => d.name)
-      .filter((name: string) => name.includes(q))
-      .slice(0, 6);
-  })();
+  // Treatment types, specialties and therapist names (P4). This banner now
+  // also heads the signed-in home, whose old search offered all three, so it
+  // offers all three too.
+  const trimmedQuery = query.trim();
+  const { data: suggestionResults = [] } = useQuery({
+    queryKey: ["search-suggestions", trimmedQuery],
+    queryFn: () => fetchSearchSuggestions(trimmedQuery),
+    // Two characters is where suggestions stop being noise.
+    enabled: trimmedQuery.length >= 2,
+  });
+  const suggestions = suggestionResults.slice(0, 8);
 
   const submitSearch = (value: string) => {
     const q = value.trim();
     setSuggestOpen(false);
     router.push(q ? `/discovery?search=${encodeURIComponent(q)}` : "/discovery");
+  };
+
+  // A picked suggestion is exact, so it filters by id — or, for a therapist,
+  // opens their profile.
+  const openSuggestion = (suggestion: SearchSuggestion) => {
+    setSuggestOpen(false);
+    const id = encodeURIComponent(suggestion.id);
+    if (suggestion.kind === "domain") router.push(`/discovery?domainId=${id}`);
+    else if (suggestion.kind === "specialty") router.push(`/discovery?specialtyId=${id}`);
+    else router.push(`/practitioners/${id}`);
   };
 
   const [termIndex, setTermIndex] = useState(0);
@@ -49,6 +69,8 @@ export function Hero() {
   const [videoFade, setVideoFade] = useState(true);
   const videoRef = useRef<HTMLVideoElement>(null);
   const t = useTranslations("landing");
+  const tSearch = useTranslations("search");
+  const text = (key: SiteCopyKey) => copy?.[key] || t(key);
   // P3/T1 — the hero pins to the reading-start edge, so the frosted overlay
   // behind it has to sweep the opposite way in English.
   const isRtl = useLocale() !== "en";
@@ -91,7 +113,9 @@ export function Hero() {
 
   return (
     <div className="w-full px-4 md:px-[40px] xl:px-[60px]">
-      <section className="relative h-[500px] md:h-[700px] lg:h-[880px] w-full overflow-hidden rounded-[20px]">
+      {/* Compact on desktop — at 880px the hero filled the whole first screen
+          and pushed every treatment below the fold. */}
+      <section className="relative h-[480px] md:h-[560px] lg:h-[620px] w-full overflow-hidden rounded-[20px]">
         {/* Background video — rotates between clips */}
         <video
           ref={videoRef}
@@ -130,24 +154,24 @@ export function Hero() {
         {/* Content block — right side, vertically centered */}
         <div className="absolute inset-0 flex items-center">
           <div className="relative w-full h-full">
-            <div className="absolute start-4 end-4 md:start-[60px] md:end-auto top-1/2 -translate-y-1/2 flex flex-col gap-6 md:gap-10 items-start md:w-[631px]">
+            <div className="absolute start-4 end-4 md:start-[60px] md:end-auto top-1/2 -translate-y-1/2 flex flex-col gap-5 md:gap-7 items-start md:w-[631px]">
 
               {/* Main headline */}
-              <div className="flex flex-col gap-3 md:gap-[18px] items-start w-full md:w-[599px]">
-                <h1 className="text-[32px] md:text-[48px] lg:text-[64px] leading-none text-white text-start">
-                  <span className="font-light block">{t("heroLine1")}</span>
-                  <span className="font-light block">{t("heroLine2")}</span>
-                  <span className="font-bold block">{t("heroLine3")}</span>
+              <div className="flex flex-col gap-3 md:gap-[14px] items-start w-full md:w-[599px]">
+                <h1 className="text-[32px] md:text-[44px] lg:text-[54px] leading-none text-white text-start">
+                  <span className="font-light block">{text("heroLine1")}</span>
+                  <span className="font-light block">{text("heroLine2")}</span>
+                  <span className="font-bold block">{text("heroLine3")}</span>
                 </h1>
                 <p className="text-[16px] md:text-[20px] font-light text-[#f3f3f3] text-start w-full">
-                  {t("heroSubtitle")}
+                  {text("heroSubtitle")}
                 </p>
               </div>
 
               {/* Search — glassmorphism container */}
               <div className="w-full flex flex-col gap-3 items-start">
                 <p className="w-full text-[16px] md:text-[18px] text-[#f3f3f3] text-start">
-                  {t("heroPrompt")}
+                  {text("heroPrompt")}
                 </p>
                 <div className="w-full bg-[rgba(255,255,255,0.31)] border border-[rgba(255,255,255,0.33)] rounded-[16px] shadow-[0px_21px_44.6px_-10px_rgba(0,0,0,0.08)] p-3 md:p-4 flex items-center">
                   <div className="w-full h-[50px] md:h-[62px] bg-white border border-[#a7d6b4] rounded-[16px] flex items-center justify-between overflow-hidden px-[10px]">
@@ -187,18 +211,25 @@ export function Hero() {
                       {/* Autocomplete over treatment domains */}
                       {suggestOpen && suggestions.length > 0 && (
                         <ul className="absolute top-full inset-x-0 z-30 mt-2 max-h-[240px] overflow-auto rounded-[12px] border border-border-input bg-white py-1 shadow-xl">
-                          {suggestions.map((name) => (
-                            <li key={name}>
+                          {suggestions.map((suggestion) => (
+                            <li key={`${suggestion.kind}-${suggestion.id}`}>
                               <button
                                 type="button"
-                                className="w-full px-4 py-2 text-start text-[15px] text-black transition-colors hover:bg-muted"
+                                className="flex w-full items-center justify-between gap-3 px-4 py-2 text-start text-[15px] text-black transition-colors hover:bg-muted"
                                 onMouseDown={(e) => {
                                   // mouseDown so the click lands before blur
                                   e.preventDefault();
-                                  submitSearch(name);
+                                  openSuggestion(suggestion);
                                 }}
                               >
-                                {name}
+                                <span className="min-w-0 truncate">{suggestion.label}</span>
+                                <span className="shrink-0 text-[13px] text-muted-foreground">
+                                  {suggestion.kind === "practitioner"
+                                    ? tSearch("kindPractitioner")
+                                    : suggestion.kind === "domain"
+                                      ? tSearch("kindDomain")
+                                      : tSearch("kindSpecialty")}
+                                </span>
                               </button>
                             </li>
                           ))}
@@ -240,7 +271,7 @@ export function Hero() {
                   {POPULAR_SEARCHES.map((cat) => (
                     <Link
                       key={cat.key}
-                      href={`/discovery?category=${encodeURIComponent(cat.query)}`}
+                      href={`/discovery?search=${encodeURIComponent(cat.query)}`}
                       className="h-[36px] md:h-[40px] px-3 md:px-4 flex items-center gap-[10px] backdrop-blur-[3px] bg-[rgba(0,0,0,0.35)] border border-[#f3f3f3] rounded-ss-[16px] rounded-se-[16px] rounded-ee-[16px] whitespace-nowrap transition-colors hover:bg-[rgba(0,0,0,0.5)]"
                     >
                       <span className="text-[14px] md:text-[18px] text-[#f3f3f3]">

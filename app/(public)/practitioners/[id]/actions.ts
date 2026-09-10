@@ -32,6 +32,8 @@ export interface PractitionerProfile {
   isRecommended: boolean;
   /** #15 — participates in Heali's package model. */
   packageModelEnabled: boolean;
+  /** Admin requirements 2026-09 — the clinic has a protected space (מרחב מוגן). */
+  hasProtectedSpace: boolean;
 }
 
 export interface PractitionerReview {
@@ -47,27 +49,13 @@ export async function fetchPractitionerById(id: string): Promise<PractitionerPro
   const supabase = await createClient();
   const locale = (await getLocale()) as Locale;
 
+  // `*` rather than a column list: has_protected_space arrives with a
+  // migration, and naming a column that doesn't exist yet would fail the whole
+  // query and take the profile page down with it. Only the fields mapped below
+  // ever leave this server action.
   const { data, error } = await supabase
     .from("practitioner_profiles")
-    .select(`
-      id,
-      user_id,
-      domain_ids,
-      specialty_ids,
-      price,
-      pricing_model,
-      city,
-      area,
-      average_rating,
-      total_reviews,
-      bio,
-      profile_photo_url,
-      languages,
-      verification_status,
-      display_name,
-      is_recommended,
-      package_model_enabled
-    `)
+    .select("*")
     .eq("id", id)
     .single();
 
@@ -116,6 +104,7 @@ export async function fetchPractitionerById(id: string): Promise<PractitionerPro
     isHighlyRated: avgRating >= 4.5,
     isRecommended: Boolean(data.is_recommended),
     packageModelEnabled: Boolean(data.package_model_enabled),
+    hasProtectedSpace: Boolean(data.has_protected_space),
   };
 }
 

@@ -33,6 +33,8 @@ export const bookings = pgTable("bookings", {
    */
   rescheduledAt: timestamp("rescheduled_at", { withTimezone: true }),
   cancellationReason: text("cancellation_reason"),
+  /** The event in the therapist's Google Calendar, once the booking is confirmed. */
+  googleEventId: text("google_event_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

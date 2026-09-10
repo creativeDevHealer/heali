@@ -29,6 +29,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.1",
+    "exceljs": "^4.4.0",
     "geist": "^1.7.0",
     "inngest": "^3.54.0",
     "isomorphic-dompurify": "^3.17.0",

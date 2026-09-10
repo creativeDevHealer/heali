@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Search, ChevronDown } from "lucide-react";
 import { PractitionerCard, type PractitionerCardData } from "@/components/shared/practitioner-card";
 import { useTranslations } from "next-intl";
+import type { SiteCopy } from "@/lib/settings/site-copy-slots";
 
 /**
  * Placeholder cards until the client supplies real practitioners. Only the
@@ -22,7 +23,7 @@ const PRACTITIONER_CARDS = [
   { id: "8", price: 250, rating: "4.7/5", reviews: 380, availability: "today" as const, image: "/images/practitioners/practitioner-8.jpg" },
 ];
 
-export function PractitionersGrid() {
+export function PractitionersGrid({ copy }: { copy?: SiteCopy } = {}) {
   const t = useTranslations("landing");
   const practitioners: PractitionerCardData[] = useMemo(
     () =>
@@ -40,11 +41,11 @@ export function PractitionersGrid() {
       {/* Title + Subtitle */}
       <div className="mb-6 md:mb-[30px]">
         <h2 className="text-[24px] md:text-[30px] text-start text-black">
-          <span className="font-bold">{t("practitionersTitle")}</span>
+          <span className="font-bold">{copy?.practitionersTitle || t("practitionersTitle")}</span>
           <span className="font-light"> (2858)</span>
         </h2>
         <p className="text-[16px] md:text-[18px] font-light text-[#9f9f9f] text-start mt-2">
-          {t("practitionersSubtitle")}
+          {copy?.practitionersSubtitle || t("practitionersSubtitle")}
         </p>
       </div>
 

@@ -12,6 +12,8 @@ export const treatmentPackages = pgTable("treatment_packages", {
   // T78 — the treatment types a package unlocks. A patient who buys it can
   // only book within these; empty means every type.
   domainIds: uuid("domain_ids").array().notNull().default([]),
+  /** Optional narrower limit to specific specialties; empty means any. */
+  specialtyIds: uuid("specialty_ids").array().notNull().default([]),
   backgroundImageUrl: text("background_image_url"),
   gradientTheme: text("gradient_theme").notNull().default("teal"), // teal | green | purple | orange
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -40,6 +42,7 @@ export const patientPackages = pgTable("patient_packages", {
   packageId: uuid("package_id"),
   packageName: text("package_name").notNull(),
   domainIds: uuid("domain_ids").array().notNull().default([]),
+  specialtyIds: uuid("specialty_ids").array().notNull().default([]),
   totalSessions: integer("total_sessions").notNull(),
   remainingSessions: integer("remaining_sessions").notNull(),
   pricePerSession: numeric("price_per_session", { precision: 10, scale: 2 }).notNull(),
@@ -57,10 +60,15 @@ export const patientPackages = pgTable("patient_packages", {
  */
 export const packageGifts = pgTable("package_gifts", {
   id: uuid("id").primaryKey().defaultRandom(),
-  buyerId: uuid("buyer_id").notNull(),
+  /** Null for a guest gift — gifting doesn't require an account. */
+  buyerId: uuid("buyer_id"),
+  /** Set for a guest gift, which has no users row to read them from. */
+  buyerName: text("buyer_name"),
+  buyerEmail: text("buyer_email"),
   packageId: uuid("package_id"),
   packageName: text("package_name").notNull(),
   domainIds: uuid("domain_ids").array().notNull().default([]),
+  specialtyIds: uuid("specialty_ids").array().notNull().default([]),
   sessions: integer("sessions").notNull(),
   pricePerSession: numeric("price_per_session", { precision: 10, scale: 2 }).notNull(),
   recipientName: text("recipient_name").notNull(),

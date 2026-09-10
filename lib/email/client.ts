@@ -6,6 +6,8 @@ export async function sendEmail(params: {
   to: string;
   subject: string;
   html: string;
+  /** Plain-text alternative. Optional, but it helps keep mail out of spam. */
+  text?: string;
   replyTo?: string;
 }): Promise<{ success: boolean; error?: string }> {
   const apiKey = process.env.RESEND_API_KEY;
@@ -21,6 +23,7 @@ export async function sendEmail(params: {
       to: params.to,
       subject: params.subject,
       html: params.html,
+      ...(params.text ? { text: params.text } : {}),
       ...(params.replyTo ? { replyTo: params.replyTo } : {}),
     });
     if (error) {

@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAvailabilityWindows } from "@/lib/queries/availability";
 import type { AvailabilityWindow } from "@/lib/queries/availability-window";
 import { getLocale } from "next-intl/server";
@@ -59,6 +60,99 @@ export interface PractitionerSearchResult {
   totalPages: number;
 }
 
+type IdRows = { data: { id: string }[] | null };
+
+/**
+ * PostgREST `or` clauses that make a free-text term match a practitioner: a
+ * treatment type or specialty named like it (either language), or a therapist
+ * whose name or city contains it.
+ *
+ * The term itself only ever goes into parameterised `ilike` lookups. What ends
+ * up in the raw `or` expression is ids read back from the database, so nothing
+ * a visitor types — commas, quotes, parentheses — can change the filter.
+ */
+async function searchClauses(term: string): Promise<string[]> {
+  const admin = createAdminClient();
+  const pattern = `%${term}%`;
+  const taxonomyByName = (table: "treatment_domains" | "specialties") =>
+    Promise.all(
+      (["name", "name_en"] as const).map((column) =>
+        admin.from(table).select("id").eq("is_active", true).ilike(column, pattern)
+      )
+    );
+
+  const [domainRes, specialtyRes, nameRes, cityRes] = await Promise.all([
+    taxonomyByName("treatment_domains"),
+    taxonomyByName("specialties"),
+    admin.from("practitioner_profiles").select("id").ilike("display_name", pattern).limit(200),
+    admin.from("practitioner_profiles").select("id").ilike("city", pattern).limit(200),
+  ]);
+
+  const idsOf = (results: IdRows[]) => [
+    ...new Set(results.flatMap((r) => (r.data ?? []).map((row) => row.id))),
+  ];
+  const domainIds = idsOf(domainRes as IdRows[]);
+  const specialtyIds = idsOf(specialtyRes as IdRows[]);
+  const practitionerIds = idsOf([nameRes, cityRes] as IdRows[]);
+
+  const clauses: string[] = [];
+  if (domainIds.length > 0) clauses.push(`domain_ids.ov.{${domainIds.join(",")}}`);
+  if (specialtyIds.length > 0) clauses.push(`specialty_ids.ov.{${specialtyIds.join(",")}}`);
+  if (practitionerIds.length > 0) clauses.push(`id.in.(${practitionerIds.join(",")})`);
+  return clauses;
+}
+
+export interface DomainHighlight {
+  id: string;
+  /** In the viewer's language. */
+  name: string;
+  /** Stable, language-neutral key for the category's image file. */
+  imageSlug: string;
+  practitionerCount: number;
+}
+
+/**
+ * The homepage "our treatments" carousel — one card per real treatment type.
+ *
+ * It used to be a hardcoded list whose names didn't match the database, so
+ * every card led to the same unfiltered list. Cards now carry the domain id,
+ * and the count is how many published therapists actually offer it.
+ */
+export async function fetchDomainHighlights(): Promise<DomainHighlight[]> {
+  const supabase = await createClient();
+  const locale = (await getLocale()) as Locale;
+
+  const [{ data: domains }, { data: profiles }] = await Promise.all([
+    supabase.from("treatment_domains").select(TAXONOMY_NAME_COLUMNS).eq("is_active", true),
+    supabase
+      .from("practitioner_profiles")
+      .select("domain_ids")
+      .eq("verification_status", "approved")
+      .eq("is_publicly_visible", true),
+  ]);
+
+  const counts = new Map<string, number>();
+  for (const p of profiles ?? []) {
+    for (const id of (p.domain_ids as string[] | null) ?? []) {
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+  }
+
+  const rows: DomainHighlight[] = (domains ?? [])
+    .map((d: { id: string; name: string; name_en?: string | null }) => ({
+      id: d.id,
+      name: localisedName(d, locale),
+      imageSlug: (d.name_en ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+      practitionerCount: counts.get(d.id) ?? 0,
+    }))
+    .sort((a, b) => b.practitionerCount - a.practitionerCount || a.name.localeCompare(b.name));
+
+  // A card that opens an empty list reads as broken, so types nobody offers
+  // yet are left out — unless that would leave the section empty.
+  const offered = rows.filter((r) => r.practitionerCount > 0);
+  return offered.length > 0 ? offered : rows;
+}
+
 export async function searchPractitioners(
   params: PractitionerSearchParams = {}
 ): Promise<PractitionerSearchResult> {
@@ -115,6 +209,18 @@ export async function searchPractitioners(
   // Filter by minimum rating
   if (params.minRating !== undefined) {
     query = query.gte("average_rating", params.minRating);
+  }
+
+  // Free text — the hero search bar and the discovery sidebar both send it.
+  // It used to be accepted and silently ignored, so every search returned the
+  // whole list.
+  if (params.search?.trim()) {
+    const clauses = await searchClauses(params.search.trim());
+    // A term that matches nothing must show nothing, not everyone.
+    if (clauses.length === 0) {
+      return { practitioners: [], total: 0, page, totalPages: 0 };
+    }
+    query = query.or(clauses.join(","));
   }
 
   // Filter by domain

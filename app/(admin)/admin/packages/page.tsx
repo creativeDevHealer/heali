@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { Plus, X } from "lucide-react";
@@ -17,6 +17,7 @@ import {
   localisedPackage,
 } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
+import { fetchPackageSales } from "./actions";
 
 const GRADIENTS: Record<string, string> = {
   teal: "from-[#21544E] to-[#2d7a6f]",
@@ -43,10 +44,14 @@ interface Pkg {
   pricePerTreatment: number;
   gradientTheme: string;
   domainIds: string[];
+  specialtyIds: string[];
+  /** False until the specialty migration has run on this database. */
+  hasSpecialtyColumn: boolean;
 }
 
 export default function AdminPackagesPage() {
   const t = useTranslations("admin");
+  const tPanel = useTranslations("adminPanel.packages");
   const tc = useTranslations("common");
   const locale = useLocale() as Locale;
   const [showModal, setShowModal] = useState(false);
@@ -64,12 +69,15 @@ export default function AdminPackagesPage() {
   const [theme, setTheme] = useState("teal");
   // T78 — the treatment types this package unlocks for the patient who buys it.
   const [domainIds, setDomainIds] = useState<string[]>([]);
+  // Admin requirements 2026-09 — optionally narrowed to specific specialties.
+  const [specialtyIds, setSpecialtyIds] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState(false);
 
   const resetForm = () => {
     setName(""); setDesc(""); setNum("5"); setPrice("100"); setTheme("teal");
     setNameEn(""); setDescEn("");
     setDomainIds([]);
+    setSpecialtyIds([]);
     setEditingId(null);
   };
 
@@ -87,6 +95,7 @@ export default function AdminPackagesPage() {
     setPrice(String(pkg.pricePerTreatment));
     setTheme(pkg.gradientTheme);
     setDomainIds(pkg.domainIds);
+    setSpecialtyIds(pkg.specialtyIds);
     setShowModal(true);
   };
 
@@ -110,6 +119,8 @@ export default function AdminPackagesPage() {
           numTreatments: p.num_treatments,
           pricePerTreatment: Number(p.price_per_treatment), gradientTheme: p.gradient_theme,
           domainIds: (p.domain_ids as string[]) ?? [],
+          specialtyIds: (p.specialty_ids as string[] | undefined) ?? [],
+          hasSpecialtyColumn: "specialty_ids" in p,
         };
       });
     },
@@ -127,10 +138,49 @@ export default function AdminPackagesPage() {
     },
   });
 
+  const { data: specialties = [] } = useQuery({
+    queryKey: ["active-specialties", locale],
+    queryFn: async (): Promise<{ id: string; name: string; domainId: string }[]> => {
+      const supabase = createClient();
+      const { data } = await supabase
+        .from("specialties")
+        .select("id, name, name_en, domain_id")
+        .eq("is_active", true)
+        .order("name");
+      return (data ?? []).map((s) => ({
+        id: s.id as string,
+        name: localisedName(s, locale),
+        domainId: s.domain_id as string,
+      }));
+    },
+  });
+
+  // Admin requirements 2026-09 — which package sells most, least, and in total.
+  const { data: sales = [] } = useQuery({
+    queryKey: ["admin-package-sales"],
+    queryFn: fetchPackageSales,
+  });
+  const salesById = useMemo(() => new Map(sales.map((s) => [s.packageId, s])), [sales]);
+  const soldOf = (id: string) => {
+    const s = salesById.get(id);
+    return s ? s.purchases + s.gifts : 0;
+  };
+
+  // Specialties are offered for the chosen treatment types, or all of them
+  // when the package isn't limited by type.
+  const specialtyOptions = useMemo(
+    () => (domainIds.length === 0 ? specialties : specialties.filter((s) => domainIds.includes(s.domainId))),
+    [specialties, domainIds]
+  );
+
+  const supportsSpecialties = packages.length === 0 || packages.some((p) => p.hasSpecialtyColumn);
+
   const handleSave = async () => {
     if (!name.trim()) { toast.error(t("packages.errorNameRequired")); return; }
     setIsSaving(true);
     const supabase = createClient();
+    // A specialty that no longer belongs to a chosen type would be unreachable.
+    const keptSpecialties = specialtyIds.filter((id) => specialtyOptions.some((s) => s.id === id));
     const payload = {
       name,
       description: desc || null,
@@ -142,6 +192,9 @@ export default function AdminPackagesPage() {
       price_per_treatment: price,
       gradient_theme: theme,
       domain_ids: domainIds,
+      // Only sent once the column exists, so saving keeps working on a
+      // database the migration hasn't reached yet.
+      ...(supportsSpecialties ? { specialty_ids: keptSpecialties } : {}),
     };
     const { error } = editingId
       ? await supabase.from("treatment_packages").update(payload).eq("id", editingId)
@@ -177,6 +230,10 @@ export default function AdminPackagesPage() {
   const totalPackages = packages.length;
   const totalTreatments = packages.reduce((s, p) => s + p.numTreatments, 0);
   const avgPrice = packages.length > 0 ? Math.round(packages.reduce((s, p) => s + p.pricePerTreatment, 0) / packages.length) : 0;
+  const totalSold = sales.reduce((s, p) => s + p.purchases + p.gifts, 0);
+  const ranked = [...packages].sort((a, b) => soldOf(b.id) - soldOf(a.id));
+  const most = totalSold > 0 ? ranked[0] : null;
+  const least = totalSold > 0 ? ranked[ranked.length - 1] : null;
 
   return (
     <div>
@@ -186,7 +243,7 @@ export default function AdminPackagesPage() {
       </div>
 
       {/* Stat cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
         <div className="rounded-[12px] border border-border bg-white p-4 text-center">
           <p className="text-[13px] text-muted-foreground">{t("packages.statTotal")}</p>
           <p className="text-[24px] font-bold text-black">{totalPackages}</p>
@@ -201,7 +258,24 @@ export default function AdminPackagesPage() {
         </div>
         <div className="rounded-[12px] border border-border bg-white p-4 text-center">
           <p className="text-[13px] text-muted-foreground">{t("packages.statSold")}</p>
-          <p className="text-[24px] font-bold text-black">0</p>
+          {/* Was hard-coded to 0 — now purchases plus gifts. */}
+          <p className="text-[24px] font-bold text-black">{totalSold}</p>
+        </div>
+      </div>
+
+      {/* Package analytics */}
+      <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="rounded-[12px] border border-border bg-white p-4">
+          <p className="text-[13px] text-muted-foreground">{tPanel("mostPurchased")}</p>
+          <p className="text-[18px] font-semibold text-black">
+            {most ? `${most.displayName} · ${tPanel("soldTimes", { count: soldOf(most.id) })}` : tPanel("noSales")}
+          </p>
+        </div>
+        <div className="rounded-[12px] border border-border bg-white p-4">
+          <p className="text-[13px] text-muted-foreground">{tPanel("leastPurchased")}</p>
+          <p className="text-[18px] font-semibold text-black">
+            {least ? `${least.displayName} · ${tPanel("soldTimes", { count: soldOf(least.id) })}` : tPanel("noSales")}
+          </p>
         </div>
       </div>
 
@@ -209,27 +283,34 @@ export default function AdminPackagesPage() {
         <p className="text-center text-muted-foreground py-20">{t("packages.empty")}</p>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {packages.map((pkg) => (
-            <div key={pkg.id} className={`rounded-[20px] bg-gradient-to-br ${GRADIENTS[pkg.gradientTheme] ?? GRADIENTS.teal} p-6 text-white shadow-lg relative`}>
-              <div className="absolute top-3 left-3">
-                <ThreeDotsMenu className="text-white" items={[
-                  { label: t("packages.editPackage"), onClick: () => openEdit(pkg) },
-                  { label: t("packages.deletePackage"), onClick: () => setDeleteTarget(pkg.id), destructive: true },
-                ]} />
+          {packages.map((pkg) => {
+            const s = salesById.get(pkg.id);
+            return (
+              <div key={pkg.id} className={`rounded-[20px] bg-gradient-to-br ${GRADIENTS[pkg.gradientTheme] ?? GRADIENTS.teal} p-6 text-white shadow-lg relative`}>
+                <div className="absolute top-3 left-3">
+                  <ThreeDotsMenu className="text-white" items={[
+                    { label: t("packages.editPackage"), onClick: () => openEdit(pkg) },
+                    { label: t("packages.deletePackage"), onClick: () => setDeleteTarget(pkg.id), destructive: true },
+                  ]} />
+                </div>
+                <div className="size-[40px] rounded-[10px] bg-white/20 flex items-center justify-center mb-3"><span className="text-[18px]">✦</span></div>
+                <h3 className="text-[18px] font-bold mb-1">{pkg.displayName}</h3>
+                <p className="text-[13px] text-white/80 mb-3 line-clamp-2">{pkg.displayDescription}</p>
+                <p className="text-[22px] font-bold">₪{pkg.pricePerTreatment} <span className="text-[13px] font-normal text-white/70">{t("packages.perSession")}</span></p>
+                <p className="text-[13px] text-white/70">{t("packages.sessionsCount", { count: pkg.numTreatments })}</p>
+                <p className="mt-2 text-[13px] text-white/90">
+                  {tPanel("soldTimes", { count: s ? s.purchases + s.gifts : 0 })}
+                  {s && s.gifts > 0 ? ` · ${tPanel("gifts", { count: s.gifts })}` : ""}
+                </p>
               </div>
-              <div className="size-[40px] rounded-[10px] bg-white/20 flex items-center justify-center mb-3"><span className="text-[18px]">✦</span></div>
-              <h3 className="text-[18px] font-bold mb-1">{pkg.displayName}</h3>
-              <p className="text-[13px] text-white/80 mb-3 line-clamp-2">{pkg.displayDescription}</p>
-              <p className="text-[22px] font-bold">₪{pkg.pricePerTreatment} <span className="text-[13px] font-normal text-white/70">{t("packages.perSession")}</span></p>
-              <p className="text-[13px] text-white/70">{t("packages.sessionsCount", { count: pkg.numTreatments })}</p>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="w-full max-w-[500px] rounded-[16px] bg-white p-6">
+          <div className="w-full max-w-[560px] max-h-[90vh] overflow-y-auto rounded-[16px] bg-white p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-[22px] font-bold text-black">
                 {editingId ? t("packages.editPackage") : t("packages.newPackage")}
@@ -265,27 +346,29 @@ export default function AdminPackagesPage() {
                   amount: (Number(num) || 0) * (Number(price) || 0),
                 })}
               </p>
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[14px] text-black">{t("packages.domainsLabel")}</label>
-                <p className="text-[13px] text-muted-foreground">{t("packages.domainsHelp")}</p>
-                <div className="max-h-[160px] overflow-auto rounded-[10px] border border-border-input">
-                  {domains.map((d) => (
-                    <label key={d.id} className="flex items-center gap-2 border-b border-border px-3 py-2 last:border-0 text-[14px]">
-                      <input
-                        type="checkbox"
-                        className="size-4 accent-primary"
-                        checked={domainIds.includes(d.id)}
-                        onChange={() =>
-                          setDomainIds((prev) =>
-                            prev.includes(d.id) ? prev.filter((x) => x !== d.id) : [...prev, d.id]
-                          )
-                        }
-                      />
-                      {d.name}
-                    </label>
-                  ))}
-                </div>
-              </div>
+
+              <CheckList
+                label={t("packages.domainsLabel")}
+                help={t("packages.domainsHelp")}
+                options={domains}
+                selected={domainIds}
+                onChange={setDomainIds}
+                selectAllLabel={tPanel("selectAll")}
+                clearLabel={tPanel("clearAll")}
+              />
+
+              {supportsSpecialties && (
+                <CheckList
+                  label={tPanel("specialtiesLabel")}
+                  help={tPanel("specialtiesHelp")}
+                  options={specialtyOptions}
+                  selected={specialtyIds}
+                  onChange={setSpecialtyIds}
+                  selectAllLabel={tPanel("selectAll")}
+                  clearLabel={tPanel("clearAll")}
+                />
+              )}
+
               <div className="flex flex-col gap-1">
                 <label className="text-[14px] text-black">{t("packages.themeLabel")}</label>
                 <div className="flex gap-2">
@@ -307,6 +390,60 @@ export default function AdminPackagesPage() {
       {deleteTarget && (
         <ConfirmDialog open onOpenChange={() => setDeleteTarget(null)} title={t("packages.deletePackage")} description={t("packages.deleteConfirm")} confirmLabel={tc("delete")} onConfirm={handleDelete} destructive />
       )}
+    </div>
+  );
+}
+
+/**
+ * A checkbox list with "select all" / "clear" — admin requirements 2026-09.
+ * Selecting nothing means "no limit", which the help text under the label says.
+ */
+function CheckList({
+  label,
+  help,
+  options,
+  selected,
+  onChange,
+  selectAllLabel,
+  clearLabel,
+}: {
+  label: string;
+  help: string;
+  options: { id: string; name: string }[];
+  selected: string[];
+  onChange: (ids: string[]) => void;
+  selectAllLabel: string;
+  clearLabel: string;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <label className="text-[14px] text-black">{label}</label>
+        <div className="flex gap-3 text-[13px]">
+          <button type="button" className="text-primary hover:underline" onClick={() => onChange(options.map((o) => o.id))}>
+            {selectAllLabel}
+          </button>
+          <button type="button" className="text-muted-foreground hover:underline" onClick={() => onChange([])}>
+            {clearLabel}
+          </button>
+        </div>
+      </div>
+      <p className="text-[13px] text-muted-foreground">{help}</p>
+      <div className="max-h-[160px] overflow-auto rounded-[10px] border border-border-input">
+        {options.map((o) => (
+          <label key={o.id} className="flex items-center gap-2 border-b border-border px-3 py-2 last:border-0 text-[14px]">
+            <input
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={selected.includes(o.id)}
+              onChange={() =>
+                onChange(selected.includes(o.id) ? selected.filter((x) => x !== o.id) : [...selected, o.id])
+              }
+            />
+            {o.name}
+          </label>
+        ))}
+      </div>
     </div>
   );
 }

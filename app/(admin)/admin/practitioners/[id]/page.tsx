@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { toast } from "sonner";
 import { useLocale, useTranslations } from "next-intl";
@@ -20,10 +21,13 @@ import { setPractitionerRecommended } from "../actions";
 import {
   approvePractitioner,
   rejectPractitioner,
+  setPractitionerProtectedSpace,
+  setPractitionerRemoved,
   updatePractitionerDetails,
   type PractitionerEdits,
 } from "../actions";
 import { AdminPractitionerEditPanel } from "./edit-panel";
+import { PractitionerActivityPanel } from "./activity-panel";
 
 interface PractitionerDetail {
   id: string;
@@ -37,6 +41,10 @@ interface PractitionerDetail {
   homeVisits: boolean;
   /** T54 — admin-granted badge, shown on the card and the public profile. */
   isRecommended: boolean;
+  /** Admin requirements 2026-09 — protected space (מרחב מוגן) at the clinic. */
+  hasProtectedSpace: boolean;
+  /** Removed by admin: hidden from the site and blocked from logging in. */
+  isRemoved: boolean;
   domainNames: string[];
   specialtyNames: string[];
   price: string;
@@ -77,6 +85,10 @@ export default function AdminPractitionerDetailPage() {
   // admin action, not something that waits for "save changes".
   const [isRecommended, setIsRecommended] = useState(false);
   const [isTogglingBadge, setIsTogglingBadge] = useState(false);
+  const [hasProtectedSpace, setHasProtectedSpace] = useState(false);
+  const [isTogglingSpace, setIsTogglingSpace] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const tPanel = useTranslations("adminPanel.practitioners");
   const [pricingModel, setPricingModel] = useState("per_treatment");
   const [price, setPrice] = useState("");
   const [languagesText, setLanguagesText] = useState("");
@@ -90,7 +102,7 @@ export default function AdminPractitionerDetailPage() {
       const supabase = createClient();
       const { data: profile } = await supabase
         .from("practitioner_profiles")
-        .select("*, users!inner(full_name, email, locale)")
+        .select("*, users!inner(full_name, email, locale, is_blocked)")
         .eq("id", id)
         .single();
 
@@ -125,6 +137,7 @@ export default function AdminPractitionerDetailPage() {
         full_name: string;
         email: string;
         locale: string | null;
+        is_blocked: boolean | null;
       };
 
       return {
@@ -138,6 +151,8 @@ export default function AdminPractitionerDetailPage() {
         clinicAddresses: (profile.clinic_addresses as string[]) ?? [],
         homeVisits: profile.home_visits ?? false,
         isRecommended: Boolean(profile.is_recommended),
+        hasProtectedSpace: Boolean(profile.has_protected_space),
+        isRemoved: Boolean(users.is_blocked),
         domainNames,
         specialtyNames,
         price: String(profile.price),
@@ -171,7 +186,20 @@ export default function AdminPractitionerDetailPage() {
     setPrice(practitioner.price);
     setLanguagesText(practitioner.languages.join(", "));
     setBio(practitioner.bio);
+    setIsRecommended(practitioner.isRecommended);
+    setHasProtectedSpace(practitioner.hasProtectedSpace);
   }, [practitioner]);
+
+  const handleRemoveToggle = async () => {
+    if (!practitioner) return;
+    const removing = !practitioner.isRemoved;
+    const res = await setPractitionerRemoved(practitioner.id, removing);
+    if (res.success) {
+      toast.success(removing ? tPanel("removedToast") : tPanel("restoredToast"));
+      void refetch();
+    } else toast.error(res.error ?? tc("error"));
+    setConfirmRemove(false);
+  };
 
   const handleApprove = async () => {
     if (!practitioner) return;
@@ -310,6 +338,42 @@ export default function AdminPractitionerDetailPage() {
               </button>
             </div>
 
+            {/* Admin requirements 2026-09 — protected space (מרחב מוגן) */}
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-border-input bg-[#f9f9f9] px-4 py-3">
+              <div>
+                <p className="text-[14px] font-medium text-black">{tPanel("protectedSpaceLabel")}</p>
+                <p className="text-[13px] text-muted-foreground">{tPanel("protectedSpaceHint")}</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={hasProtectedSpace}
+                disabled={isTogglingSpace}
+                onClick={async () => {
+                  const next = !hasProtectedSpace;
+                  setIsTogglingSpace(true);
+                  setHasProtectedSpace(next);
+                  const result = await setPractitionerProtectedSpace(practitioner.id, next);
+                  if (result.success) {
+                    toast.success(next ? tPanel("protectedOn") : tPanel("protectedOff"));
+                  } else {
+                    setHasProtectedSpace(!next);
+                    toast.error(result.error ?? tc("error"));
+                  }
+                  setIsTogglingSpace(false);
+                }}
+                className={`relative h-[28px] w-[52px] shrink-0 rounded-full transition-colors disabled:opacity-60 ${
+                  hasProtectedSpace ? "bg-primary" : "bg-border-input"
+                }`}
+              >
+                <span
+                  className={`absolute top-[3px] size-[22px] rounded-full bg-white transition-all ${
+                    hasProtectedSpace ? "start-[27px]" : "start-[3px]"
+                  }`}
+                />
+              </button>
+            </div>
+
             {/* Read-only identity */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-6">
               <FormField label={t("labelEmail")} htmlFor="email">
@@ -426,6 +490,11 @@ export default function AdminPractitionerDetailPage() {
               onSaved={() => void refetch()}
             />
           </div>
+
+          {/* Admin requirements 2026-09 — linked treatments and patients */}
+          <div className="mt-4">
+            <PractitionerActivityPanel practitionerId={practitioner.id} />
+          </div>
         </div>
 
         <div className="w-full lg:w-[350px] shrink-0">
@@ -464,6 +533,35 @@ export default function AdminPractitionerDetailPage() {
               <p className="text-[14px] text-black">{practitioner.rejectionReason}</p>
             </div>
           )}
+
+          {/* Admin requirements 2026-09 — removing a therapist */}
+          <div className="mt-4 rounded-[12px] border border-border bg-white p-6">
+            <h2 className="text-[18px] font-semibold text-black mb-2">{tPanel("accountTitle")}</h2>
+            <p className="text-[13px] text-muted-foreground mb-3">
+              {practitioner.isRemoved ? tPanel("removedNote") : tPanel("removeNote")}
+            </p>
+            <Button
+              type="button"
+              variant={practitioner.isRemoved ? "secondary" : "destructive"}
+              className="w-full"
+              onClick={() => setConfirmRemove(true)}
+            >
+              {practitioner.isRemoved ? tPanel("restore") : tPanel("remove")}
+            </Button>
+          </div>
+          <ConfirmDialog
+            open={confirmRemove}
+            onOpenChange={setConfirmRemove}
+            title={practitioner.isRemoved ? tPanel("restore") : tPanel("removeConfirmTitle")}
+            description={
+              practitioner.isRemoved
+                ? tPanel("restoreConfirmBody", { name: practitioner.name })
+                : tPanel("removeConfirmBody", { name: practitioner.name })
+            }
+            confirmLabel={practitioner.isRemoved ? tPanel("restore") : tPanel("remove")}
+            onConfirm={handleRemoveToggle}
+            destructive={!practitioner.isRemoved}
+          />
         </div>
       </div>
     </div>

@@ -68,6 +68,8 @@ export interface AdminPractitioner {
   status: string;
   createdAt: string;
   isPubliclyVisible: boolean;
+  /** Removed by admin — hidden from the site and unable to log in. */
+  isRemoved: boolean;
 }
 
 export async function fetchAllPractitioners(statusFilter?: string): Promise<AdminPractitioner[]> {
@@ -80,7 +82,7 @@ export async function fetchAllPractitioners(statusFilter?: string): Promise<Admi
     .select(`
       id, user_id, phone, city, domain_ids, verification_status,
       is_publicly_visible, created_at,
-      users!inner (full_name, email)
+      users!inner (full_name, email, is_blocked)
     `)
     .order("created_at", { ascending: false });
 
@@ -98,7 +100,7 @@ export async function fetchAllPractitioners(statusFilter?: string): Promise<Admi
   }
 
   return (data ?? []).map((p: Record<string, unknown>) => {
-    const user = p.users as unknown as { full_name: string; email: string };
+    const user = p.users as unknown as { full_name: string; email: string; is_blocked: boolean };
     const domainIds = (p.domain_ids as string[]) || [];
     return {
       id: p.id as string,
@@ -111,8 +113,144 @@ export async function fetchAllPractitioners(statusFilter?: string): Promise<Admi
       status: p.verification_status as string,
       createdAt: p.created_at as string,
       isPubliclyVisible: p.is_publicly_visible as boolean,
+      isRemoved: Boolean(user.is_blocked),
     };
   });
+}
+
+/**
+ * Remove a therapist, or bring them back — admin requirements 2026-09 ("how
+ * does the admin remove a therapist?").
+ *
+ * Removal hides the profile from the site and blocks the account from logging
+ * in; nothing is deleted, so the booking, payout and review history stays
+ * intact. Restoring re-enables the login and republishes the profile if it was
+ * approved and has a photo (the publication rule from note #53).
+ */
+export async function setPractitionerRemoved(
+  practitionerId: string,
+  removed: boolean
+): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const { data: profile } = await admin
+    .from("practitioner_profiles")
+    .select("user_id, verification_status, profile_photo_url")
+    .eq("id", practitionerId)
+    .maybeSingle();
+  if (!profile) return { success: false, error: t("practitionerNotFound") };
+
+  const visible =
+    !removed && profile.verification_status === "approved" && Boolean(profile.profile_photo_url);
+  const [{ error: userError }, { error: profileError }] = await Promise.all([
+    admin
+      .from("users")
+      .update({ is_blocked: removed, updated_at: new Date().toISOString() })
+      .eq("id", profile.user_id),
+    admin
+      .from("practitioner_profiles")
+      .update({ is_publicly_visible: visible, updated_at: new Date().toISOString() })
+      .eq("id", practitionerId),
+  ]);
+  if (userError || profileError) return { success: false, error: t("practitionerUpdateFailed") };
+  return { success: true };
+}
+
+/** Admin requirements 2026-09 — the clinic has a protected space (מרחב מוגן). */
+export async function setPractitionerProtectedSpace(
+  practitionerId: string,
+  hasProtectedSpace: boolean
+): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  await requireAdmin();
+  const { error } = await createAdminClient()
+    .from("practitioner_profiles")
+    .update({ has_protected_space: hasProtectedSpace, updated_at: new Date().toISOString() })
+    .eq("id", practitionerId);
+  if (error) {
+    console.error("[setPractitionerProtectedSpace] update failed:", error);
+    return { success: false, error: t("practitionerUpdateFailed") };
+  }
+  return { success: true };
+}
+
+export interface PractitionerActivity {
+  bookings: {
+    id: string;
+    patientId: string;
+    patientName: string;
+    scheduledDate: string;
+    scheduledTime: string;
+    domainName: string;
+    status: string;
+    price: number;
+  }[];
+  patients: {
+    id: string;
+    name: string;
+    email: string;
+    sessions: number;
+    lastSession: string;
+  }[];
+}
+
+/**
+ * The treatments and patients linked to a therapist — admin requirements
+ * 2026-09. The detail page used to show the profile only.
+ */
+export async function fetchPractitionerActivity(practitionerId: string): Promise<PractitionerActivity> {
+  await requireAdmin();
+  const admin = createAdminClient();
+  const locale = (await getLocale()) as Locale;
+
+  const [{ data: rows }, { data: domains }] = await Promise.all([
+    admin
+      .from("bookings")
+      .select("id, patient_id, scheduled_date, scheduled_time, status, price_at_booking, domain_id, patient:users ( full_name, email )")
+      .eq("practitioner_id", practitionerId)
+      .order("scheduled_date", { ascending: false }),
+    admin.from("treatment_domains").select(TAXONOMY_NAME_COLUMNS),
+  ]);
+  const domainNames = localisedNameMap(domains ?? [], locale);
+
+  const bookings = ((rows ?? []) as Record<string, unknown>[]).map((b) => {
+    const patient = b.patient as { full_name: string; email: string } | null;
+    return {
+      id: b.id as string,
+      patientId: b.patient_id as string,
+      patientName: patient?.full_name ?? "—",
+      patientEmail: patient?.email ?? "",
+      scheduledDate: b.scheduled_date as string,
+      scheduledTime: (b.scheduled_time as string) ?? "",
+      domainName: domainNames.get(b.domain_id as string) ?? "—",
+      status: b.status as string,
+      price: Number(b.price_at_booking) || 0,
+    };
+  });
+
+  const patients = new Map<string, PractitionerActivity["patients"][number]>();
+  for (const b of bookings) {
+    const existing = patients.get(b.patientId);
+    if (existing) {
+      existing.sessions += 1;
+      if (b.scheduledDate > existing.lastSession) existing.lastSession = b.scheduledDate;
+    } else {
+      patients.set(b.patientId, {
+        id: b.patientId,
+        name: b.patientName,
+        email: b.patientEmail,
+        sessions: 1,
+        lastSession: b.scheduledDate,
+      });
+    }
+  }
+
+  return {
+    bookings: bookings.map(({ patientEmail: _email, ...rest }) => rest),
+    patients: [...patients.values()].sort((a, b) => b.lastSession.localeCompare(a.lastSession)),
+  };
 }
 
 /**

@@ -30,11 +30,13 @@ async function fetchPackages() {
 export default async function PackagesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; buy?: string }>;
 }) {
   const t = await getTranslations("packages");
   const locale = (await getLocale()) as Locale;
-  const { tab } = await searchParams;
+  // `buy` — a package card elsewhere (the homepage) links straight into this
+  // package's purchase, which opens on arrival.
+  const { tab, buy } = await searchParams;
   const activeTab: "all" | "mine" = tab === "mine" ? "mine" : "all";
 
   const supabase = await createClient();
@@ -90,8 +92,16 @@ export default async function PackagesPage({
                 const display = localisedPackage(pkg, locale);
 
                 return (
-                  <div
+                  <PackageActions
                     key={pkg.id}
+                    pkg={{
+                      id: pkg.id,
+                      name: display.name,
+                      pricePerTreatment: Number(pkg.price_per_treatment),
+                      numTreatments: pkg.num_treatments,
+                    }}
+                    isLoggedIn={isLoggedIn}
+                    autoOpen={buy === pkg.id}
                     className={`rounded-[20px] bg-gradient-to-br ${gradient} p-6 text-white shadow-lg hover:scale-[1.02] transition-transform`}
                   >
                     <div className="size-[48px] rounded-[12px] bg-white/20 backdrop-blur flex items-center justify-center mb-4">
@@ -118,16 +128,7 @@ export default async function PackagesPage({
                             .filter(Boolean)
                             .join(", ")}`}
                     </p>
-                    <PackageActions
-                      pkg={{
-                        id: pkg.id,
-                        name: display.name,
-                        pricePerTreatment: Number(pkg.price_per_treatment),
-                        numTreatments: pkg.num_treatments,
-                      }}
-                      isLoggedIn={isLoggedIn}
-                    />
-                  </div>
+                  </PackageActions>
                 );
               })}
             </div>

@@ -2,6 +2,8 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { sendEmail } from "@/lib/email/client";
+import { adminMessageEmail } from "@/lib/email/admin-templates";
 import { getTranslations } from "next-intl/server";
 
 interface ActionResult {
@@ -36,6 +38,15 @@ export interface AdminOrgRow {
   giftsSent: number;
   totalSpent: number;
   activePlans: number;
+  /**
+   * The people behind the account — the owner first, then team members who
+   * joined (admin requirements 2026-09: "contact person name(s)").
+   */
+  contacts: { name: string; email: string; isOwner: boolean }[];
+  /** Which track the org is on — its active monthly plans, by name. */
+  activePlanNames: string[];
+  /** The package of its most recent gift send, for orgs without a plan. */
+  lastGiftLabel: string | null;
 }
 
 /** #97 — every org account, with the numbers that decide who to look at first. */
@@ -43,7 +54,7 @@ export async function fetchOrganizations(): Promise<AdminOrgRow[]> {
   if (!(await requireAdmin())) return [];
 
   const admin = createAdminClient();
-  const [{ data: orgs }, { data: employees }, { data: sends }, { data: plans }] =
+  const [{ data: orgs }, { data: employees }, { data: sends }, { data: plans }, { data: members }] =
     await Promise.all([
       admin
         .from("organizations")
@@ -52,10 +63,38 @@ export async function fetchOrganizations(): Promise<AdminOrgRow[]> {
       admin.from("org_employees").select("org_id"),
       admin
         .from("org_gift_sends")
-        .select("org_id, recipient_count, total_amount, sent_at")
-        .not("sent_at", "is", null),
-      admin.from("org_retainer_plans").select("org_id, cancelled_at, end_date"),
+        .select("org_id, recipient_count, total_amount, sent_at, package_label")
+        .not("sent_at", "is", null)
+        .order("sent_at", { ascending: false }),
+      admin.from("org_retainer_plans").select("org_id, name, cancelled_at, end_date"),
+      admin
+        .from("org_members")
+        .select("org_id, email, is_owner, joined_at, users ( full_name )")
+        .not("joined_at", "is", null),
     ]);
+
+  const contactsByOrg = new Map<string, AdminOrgRow["contacts"]>();
+  for (const m of members ?? []) {
+    const key = m.org_id as string;
+    const list = contactsByOrg.get(key) ?? [];
+    const user = m.users as unknown as { full_name: string | null } | null;
+    list.push({
+      name: user?.full_name ?? "",
+      email: m.email as string,
+      isOwner: Boolean(m.is_owner),
+    });
+    contactsByOrg.set(key, list);
+  }
+  for (const list of contactsByOrg.values()) {
+    list.sort((a, b) => Number(b.isOwner) - Number(a.isOwner));
+  }
+
+  const lastGiftByOrg = new Map<string, string>();
+  for (const s of sends ?? []) {
+    const key = s.org_id as string;
+    // Newest first, so the first one seen is the latest.
+    if (!lastGiftByOrg.has(key) && s.package_label) lastGiftByOrg.set(key, s.package_label as string);
+  }
 
   const employeeCounts = new Map<string, number>();
   for (const e of employees ?? []) {
@@ -74,10 +113,12 @@ export async function fetchOrganizations(): Promise<AdminOrgRow[]> {
 
   const today = new Date().toISOString().slice(0, 10);
   const planCounts = new Map<string, number>();
+  const planNames = new Map<string, string[]>();
   for (const p of plans ?? []) {
     if (p.cancelled_at || (p.end_date as string) <= today) continue;
     const key = p.org_id as string;
     planCounts.set(key, (planCounts.get(key) ?? 0) + 1);
+    planNames.set(key, [...(planNames.get(key) ?? []), p.name as string]);
   }
 
   return (orgs ?? []).map((o: Record<string, unknown>) => {
@@ -97,8 +138,48 @@ export async function fetchOrganizations(): Promise<AdminOrgRow[]> {
       giftsSent: stats?.recipients ?? 0,
       totalSpent: Number((stats?.spent ?? 0).toFixed(2)),
       activePlans: planCounts.get(id) ?? 0,
+      contacts: contactsByOrg.get(id) ?? [],
+      activePlanNames: planNames.get(id) ?? [],
+      lastGiftLabel: lastGiftByOrg.get(id) ?? null,
     };
   });
+}
+
+/**
+ * Email organizations from the admin panel (admin requirements, 2026-09).
+ *
+ * Each org is written to at its contact address and at every team member who
+ * joined, deduplicated, so one message reaches the people who actually run the
+ * account. Returns how many addresses it went to.
+ */
+export async function sendOrganizationEmail(
+  orgIds: string[],
+  subject: string,
+  body: string
+): Promise<ActionResult & { sent?: number }> {
+  const t = await getTranslations("admin.organizations.errors");
+  const tPanel = await getTranslations("adminPanel.orgs");
+  if (!(await requireAdmin())) return { success: false, error: t("noPermission") };
+  if (orgIds.length === 0) return { success: false, error: tPanel("noneSelected") };
+  if (!subject.trim() || !body.trim()) return { success: false, error: tPanel("subjectBodyRequired") };
+
+  const orgs = (await fetchOrganizations()).filter((o) => orgIds.includes(o.id));
+  const recipients = new Set<string>();
+  for (const org of orgs) {
+    for (const address of [org.contactEmail, ...org.contacts.map((c) => c.email)]) {
+      const clean = address?.trim().toLowerCase();
+      if (clean && clean.includes("@")) recipients.add(clean);
+    }
+  }
+  if (recipients.size === 0) return { success: false, error: tPanel("noRecipients") };
+
+  const template = adminMessageEmail({ subject, body });
+  const results = await Promise.all(
+    [...recipients].map((to) => sendEmail({ to, ...template }))
+  );
+  const sent = results.filter((r) => r.success).length;
+  if (sent === 0) return { success: false, error: tPanel("sendFailed") };
+  return { success: true, sent };
 }
 
 export interface AdminOrgDetail {

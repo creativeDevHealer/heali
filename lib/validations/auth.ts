@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isKnownCity } from "@/lib/constants/israel-cities";
 
 /**
  * Auth form schemas — patient note P3 / therapist note T1.
@@ -18,6 +19,10 @@ export function makeLoginSchema(t: Translator) {
   return z.object({
     email: z.string().email(t("invalidEmail")),
     password: z.string().min(8, t("passwordMin")),
+    // Client request, 2026-09 — "remember me", and explicit consent to the
+    // Terms of Use and Privacy Policy (must be ticked, so `false` fails).
+    rememberMe: z.boolean(),
+    acceptTerms: z.literal(true, { message: t("acceptTermsRequired") }),
   });
 }
 export type LoginValues = z.infer<ReturnType<typeof makeLoginSchema>>;
@@ -44,8 +49,11 @@ export function makePatientRegisterSchema(t: Translator) {
         return parsed <= new Date();
       }, t("invalidDateOfBirth")),
     gender: z.enum(["male", "female", "other"], { message: t("selectGender") }),
-    city: z.string().min(1, t("required")),
+    // Picked from the fixed list, never free text — it is what matches a
+    // patient to nearby therapists.
+    city: z.string().min(1, t("required")).refine(isKnownCity, t("selectCityFromList")),
     phone: z.string().min(9, t("invalidPhone")),
+    acceptTerms: z.literal(true, { message: t("acceptTermsRequired") }),
   });
 }
 export type PatientRegisterValues = z.infer<ReturnType<typeof makePatientRegisterSchema>>;
@@ -55,7 +63,7 @@ export type PatientRegisterValues = z.infer<ReturnType<typeof makePatientRegiste
 // can still register; the street is stored as "" and simply not displayed.
 export function makeClinicAddressSchema(t: Translator) {
   return z.object({
-    city: z.string().min(1, t("selectCity")),
+    city: z.string().min(1, t("selectCity")).refine(isKnownCity, t("selectCityFromList")),
     street: z.string(),
   });
 }
@@ -73,6 +81,7 @@ export function makePractitionerRegisterSchema(t: Translator) {
       gender: z.enum(["male", "female"], { message: t("selectGender") }),
       clinicAddresses: z.array(makeClinicAddressSchema(t)),
       homeVisits: z.boolean(),
+      acceptTerms: z.literal(true, { message: t("acceptTermsRequired") }),
     })
     .refine((data) => data.password === data.confirmPassword, {
       message: t("passwordsDoNotMatch"),

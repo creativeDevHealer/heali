@@ -4,7 +4,9 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isCardcomEnabled, chargeToken } from "@/lib/payments/cardcom";
 import { sendEmail } from "@/lib/email/client";
-import { bookingConfirmedEmail } from "@/lib/email/templates";
+import { bookingConfirmedEmail, bookingDeclinedEmail } from "@/lib/email/templates";
+import { settleCanceledBooking } from "@/lib/payments/settle-cancellation";
+import { addBookingToTherapistCalendar } from "@/lib/google/events";
 import { generateGoogleCalendarLink } from "@/lib/utils/calendar-link";
 import { deriveBookingStatus, type DisplayBookingStatus } from "@/lib/bookings/derive-status";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -216,7 +218,9 @@ export async function approveBooking(bookingId: string) {
     .from("bookings")
     .update({
       status: "confirmed",
-      payment_status: "charged",
+      // A session paid from a package stays "paid". Marking it charged made a
+      // later cancellation both return the session AND credit the price.
+      payment_status: booking.payment_status === "paid" ? "paid" : "charged",
       payment_transaction_id: transactionId ?? undefined,
       updated_at: new Date().toISOString(),
     })
@@ -227,6 +231,10 @@ export async function approveBooking(bookingId: string) {
     .maybeSingle();
   if (error) return { success: false, error: t("bookingApproveFailed") };
   if (!data) return { success: false, error: t("unauthorized") };
+
+  // Confirmed — the booking goes on the therapist's Google Calendar when one
+  // is connected. Best-effort, never blocks the approval.
+  await addBookingToTherapistCalendar(bookingId);
 
   // Best-effort: send the patient a confirmation email with an "Add to Google
   // Calendar" link. Failure here doesn't block the approval — the booking is
@@ -248,6 +256,19 @@ export async function approveBooking(bookingId: string) {
           .eq("id", booking.domain_id)
           .single(),
       ]);
+
+      // In-app as well as by email. Only the 24h auto-approval used to create
+      // this notification, so a therapist's own approval was silent in the app.
+      await admin.from("notifications").insert({
+        user_id: booking.patient_id,
+        type: "booking_approved",
+        payload: {
+          bookingId,
+          practitionerName: pracUser?.full_name ?? "",
+          scheduledDate: booking.scheduled_date,
+          scheduledTime: booking.scheduled_time,
+        },
+      });
 
       if (patientUser?.email) {
         const practitionerName = pracUser?.full_name ?? "";
@@ -301,6 +322,16 @@ export async function declineBooking(bookingId: string) {
   if (!practitionerId) return { success: false, error: t("unauthorized") };
 
   const supabase = await createClient();
+  const { data: booking } = await supabase
+    .from("bookings")
+    .select("id, patient_id, price_at_booking, payment_status, payment_transaction_id, patient_package_id")
+    .eq("id", bookingId)
+    .eq("practitioner_id", practitionerId)
+    .maybeSingle();
+  if (!booking) return { success: false, error: t("unauthorized") };
+
+  // Claim first, money second — the conditional update is what makes the
+  // settlement below run exactly once.
   const { data, error } = await supabase
     .from("bookings")
     .update({ status: "declined", updated_at: new Date().toISOString() })
@@ -311,5 +342,54 @@ export async function declineBooking(bookingId: string) {
     .maybeSingle();
   if (error) return { success: false, error: t("bookingDeclineFailed") };
   if (!data) return { success: false, error: t("unauthorized") };
+
+  // A declined request is settled like a cancellation: a package session goes
+  // back to its package, and anything charged comes back. Before this, the
+  // status changed and the patient silently lost the session.
+  await settleCanceledBooking({
+    bookingId,
+    patientId: booking.patient_id as string,
+    patientPackageId: (booking.patient_package_id as string | null) ?? null,
+    priceAtBooking: booking.price_at_booking,
+    amount: Number(booking.price_at_booking),
+    transactionId: (booking.payment_transaction_id as string | null) ?? null,
+    wasCharged: booking.payment_status === "charged",
+    currentPaymentStatus: booking.payment_status as string,
+  });
+
+  // …and the patient is told, in the app and (best-effort) by email.
+  try {
+    const admin = createAdminClient();
+    const { data: pracProfile } = await admin
+      .from("practitioner_profiles")
+      .select("users!inner (full_name)")
+      .eq("id", practitionerId)
+      .single();
+    const practitionerName =
+      (pracProfile?.users as unknown as { full_name: string } | null)?.full_name ?? "";
+
+    await admin.from("notifications").insert({
+      user_id: booking.patient_id,
+      type: "booking_declined",
+      payload: { bookingId, practitionerName },
+    });
+
+    const { data: patientUser } = await admin
+      .from("users")
+      .select("full_name, email")
+      .eq("id", booking.patient_id)
+      .single();
+    if (patientUser?.email) {
+      const { subject, html } = bookingDeclinedEmail({
+        patientName: patientUser.full_name ?? "",
+        practitionerName,
+        locale: await localeForUser(booking.patient_id as string),
+      });
+      await sendEmail({ to: patientUser.email, subject, html });
+    }
+  } catch (err) {
+    console.error("[declineBooking] patient notification failed:", err);
+  }
+
   return { success: true };
 }

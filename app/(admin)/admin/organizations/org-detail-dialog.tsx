@@ -41,6 +41,7 @@ export function OrgDetailDialog({
   onClose: () => void;
 }) {
   const t = useTranslations("admin.organizations.detail");
+  const tPanel = useTranslations("adminPanel.orgs");
   const tCommon = useTranslations("common");
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>("details");
@@ -196,6 +197,27 @@ export function OrgDetailDialog({
                       <Field label={t("fieldRegisteredAt")} value={formatDate(data.org.createdAt)} />
                       <Field label={t("fieldTotalSpent")} value={`₪${data.org.totalSpent}`} />
                     </dl>
+                    {/* Admin requirements 2026-09 — the contact people by name */}
+                    <div>
+                      <p className="mb-1.5 text-[13px] text-muted-foreground">{tPanel("contactsTitle")}</p>
+                      {data.org.contacts.length === 0 ? (
+                        <p className="text-[15px] text-foreground">—</p>
+                      ) : (
+                        <ul className="flex flex-col gap-1 text-[15px]">
+                          {data.org.contacts.map((c) => (
+                            <li key={c.email}>
+                              {c.name || c.email}
+                              {c.isOwner && (
+                                <span className="ms-1.5 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary">
+                                  {tPanel("ownerTag")}
+                                </span>
+                              )}
+                              <span className="ms-2 text-[13px] text-muted-foreground" dir="ltr">{c.email}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
                     <div>
                       <Button variant="secondary" className="bg-[#f4f7f7]" onClick={startEditing}>
                         {t("editDetails")}

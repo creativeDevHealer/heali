@@ -296,7 +296,7 @@ export const dispatchScheduledPackageGifts = inngest.createFunction(
       const admin = createAdminClient();
       const { data } = await admin
         .from("package_gifts")
-        .select("id, buyer_id, package_name, sessions, recipient_name, delivery_method, recipient_contact, personal_message, claim_token, send_on")
+        .select("id, buyer_id, buyer_name, package_name, sessions, recipient_name, delivery_method, recipient_contact, personal_message, claim_token, send_on")
         .is("sent_at", null)
         // Catches anything missed while the job was down, not just today.
         .lte("send_on", today);
@@ -330,11 +330,10 @@ export const dispatchScheduledPackageGifts = inngest.createFunction(
           .select("id");
         if (!claimed || claimed.length === 0) return { skipped: "already sent" };
 
-        const { data: buyer } = await admin
-          .from("users")
-          .select("full_name")
-          .eq("id", gift.buyer_id)
-          .maybeSingle();
+        // A guest gift has no buyer account; its name is on the gift row.
+        const { data: buyer } = gift.buyer_id
+          ? await admin.from("users").select("full_name").eq("id", gift.buyer_id).maybeSingle()
+          : { data: { full_name: gift.buyer_name as string | null } };
 
         const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 

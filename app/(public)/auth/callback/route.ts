@@ -26,6 +26,10 @@ export async function GET(request: Request) {
           // New OAuth user — create patient by default. Insert via the
           // service-role client: the public users INSERT policy is intentionally
           // omitted so a user can't self-assign role at signup.
+          //
+          // Marked onboarded straight away. /welcome is shown once, right
+          // here; leaving the flag false sent every later login back to it,
+          // since nothing on that screen ever set it (the "re-fill loop").
           const admin = createAdminClient();
           await admin.from("users").insert({
             id: user.id,
@@ -33,7 +37,7 @@ export async function GET(request: Request) {
             full_name:
               user.user_metadata?.full_name ?? user.email?.split("@")[0] ?? "",
             role: "patient",
-            onboarding_completed: false,
+            onboarding_completed: true,
           });
           return NextResponse.redirect(`${origin}/welcome`);
         }

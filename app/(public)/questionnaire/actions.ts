@@ -26,8 +26,10 @@ export async function saveQuestionnaireResponses(
     data: { user },
   } = await supabase.auth.getUser();
 
+  // The assistant is open to guests. There is no profile to save a guest's
+  // answers to, and nothing is lost: the match itself runs off the URL.
   if (!user) {
-    return { success: false, error: t("notSignedIn") };
+    return { success: true };
   }
 
   const { error } = await supabase

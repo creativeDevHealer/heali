@@ -15,6 +15,7 @@ import {
   fetchClientInvoices,
   fetchClientReferences,
   fetchSpecialties,
+  fetchMyTreatmentTypes,
   type ClientInvoiceRow,
   type ClientReferenceRow,
 } from "./actions";
@@ -65,13 +66,15 @@ export default function PractitionerOnboardingPage() {
   // Load domains + resume from saved step
   useEffect(() => {
     async function init() {
-      const [domains, profile, savedCerts, savedInvoices, savedReferences] = await Promise.all([
-        fetchDomains(),
-        fetchPractitionerProfile(),
-        fetchCertificates(),
-        fetchClientInvoices(),
-        fetchClientReferences(),
-      ]);
+      const [domains, profile, savedCerts, savedInvoices, savedReferences, treatmentTypes] =
+        await Promise.all([
+          fetchDomains(),
+          fetchPractitionerProfile(),
+          fetchCertificates(),
+          fetchClientInvoices(),
+          fetchClientReferences(),
+          fetchMyTreatmentTypes(),
+        ]);
       setAllDomains(domains);
       if (savedCerts.length) setCertificates(savedCerts);
       if (savedInvoices.length) setClientInvoices(savedInvoices);
@@ -95,12 +98,23 @@ export default function PractitionerOnboardingPage() {
           });
         }
 
-        // Resume from step 1 so user can review their pre-filled answers
-        // and naturally progress to the first unfilled step.
-        // `onboarding_step` from DB = next step to fill, so prior steps are filled.
-        const savedStep = profile.onboarding_step ?? 1;
-        setLastFilledStep(Math.min(savedStep - 1, TOTAL_STEPS));
-        setCurrentStep(1);
+        // Resume at the first step with nothing saved, so logging in again
+        // continues where the therapist stopped. This used to always restart
+        // at step 1 and read progress off onboarding_step, which the steps
+        // wrote with numbers from the retired 10-step wizard. Earlier steps
+        // stay reachable from the dots above.
+        const filled = [
+          Boolean((profile.bio as string | null)?.trim()),
+          treatmentTypes.length > 0,
+          ((profile.languages as string[] | null)?.length ?? 0) > 0,
+          // saveAgreement always writes step 10; agreement_signed_at only
+          // once the legal text is final.
+          Boolean(profile.agreement_signed_at) || (profile.onboarding_step ?? 0) >= 10,
+        ];
+        const firstGap = filled.findIndex((done) => !done);
+        const stepsDone = firstGap === -1 ? filled.length : firstGap;
+        setLastFilledStep(stepsDone);
+        setCurrentStep(Math.min(stepsDone + 1, TOTAL_STEPS));
       }
 
       setIsInitializing(false);

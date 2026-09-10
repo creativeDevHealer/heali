@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, useMemo } from "react";
 import { useForm } from "react-hook-form";
@@ -11,13 +12,14 @@ import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { FormField } from "@/components/ui/form-field";
 import { Spinner } from "@/components/ui/spinner";
-import { searchCities } from "@/lib/constants/israel-cities";
+import { resolveCity, searchCities } from "@/lib/constants/israel-cities";
 import { cn } from "@/lib/utils";
 import {
   makePatientRegisterSchema,
   type PatientRegisterValues,
 } from "@/lib/validations/auth";
 import { signUpPatient, signInWithGoogle } from "../../auth/actions";
+import { trackEvent } from "@/lib/analytics/events";
 
 // `value` is persisted on the user row, so it stays in English; only the
 // label is translated at render time.
@@ -52,6 +54,8 @@ function PatientRegisterInner() {
     handleSubmit,
     setValue,
     watch,
+    getValues,
+    setError,
     formState: { errors },
   } = useForm<PatientRegisterValues>({
     resolver: zodResolver(schema),
@@ -89,6 +93,7 @@ function PatientRegisterInner() {
     );
 
     if (result.success) {
+      trackEvent("sign_up", { method: "email", role: "patient" });
       if (result.needsVerification) {
         const verify = `/verify-email?email=${encodeURIComponent(values.email)}`;
         router.push(nextPath ? `${verify}&next=${encodeURIComponent(nextPath)}` : verify);
@@ -187,6 +192,18 @@ function PatientRegisterInner() {
                 setValue("city", e.target.value, { shouldValidate: true });
               }}
               onFocus={() => setCityOpen(true)}
+              onBlur={() => {
+                // Only a listed city is accepted. A near-spelling ("קרית",
+                // an apostrophe for a geresh) snaps to the list's own form;
+                // anything else is left for validation to flag.
+                const match = resolveCity(cityQuery);
+                if (match) {
+                  setCityQuery(match);
+                  setValue("city", match, { shouldValidate: true });
+                } else if (cityQuery) {
+                  setValue("city", cityQuery, { shouldValidate: true });
+                }
+              }}
               aria-invalid={!!errors.city}
             />
             {cityOpen && cityResults.length > 0 && (
@@ -196,6 +213,9 @@ function PatientRegisterInner() {
                     <button
                       type="button"
                       className="w-full px-4 py-2 text-right text-[15px] text-foreground transition-colors hover:bg-muted"
+                      // Keeps focus in the input, so its blur check doesn't
+                      // run on the half-typed text before this pick lands.
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
                         setCityQuery(city);
                         setValue("city", city, { shouldValidate: true });
@@ -238,6 +258,35 @@ function PatientRegisterInner() {
           )}
         </div>
 
+        {/* Consent to the Terms of Use and Privacy Policy — required */}
+        <div>
+          <label className="flex items-start gap-3 text-[15px] text-foreground">
+            <input
+              type="checkbox"
+              className="mt-1 size-4 shrink-0 accent-primary"
+              {...register("acceptTerms")}
+              aria-invalid={!!errors.acceptTerms}
+            />
+            <span>
+              {t.rich("termsConsentLinks", {
+                terms: (chunks) => (
+                  <Link href="/terms" target="_blank" className="font-medium text-primary underline">
+                    {chunks}
+                  </Link>
+                ),
+                privacy: (chunks) => (
+                  <Link href="/privacy" target="_blank" className="font-medium text-primary underline">
+                    {chunks}
+                  </Link>
+                ),
+              })}
+            </span>
+          </label>
+          {errors.acceptTerms && (
+            <p className="mt-1 text-[14px] text-destructive">{errors.acceptTerms.message}</p>
+          )}
+        </div>
+
         {serverError && <p className="text-[14px] text-destructive">{serverError}</p>}
 
         <Button type="submit" className="w-full" disabled={isLoading}>
@@ -261,6 +310,11 @@ function PatientRegisterInner() {
         variant="outline"
         className="w-full border-border-input bg-[#F7F7F7] text-[14px] font-normal"
         onClick={async () => {
+          // The consent covers every way in, Google included.
+          if (getValues("acceptTerms") !== true) {
+            setError("acceptTerms", { message: tValidation("acceptTermsRequired") });
+            return;
+          }
           try {
             await signInWithGoogle();
           } catch {

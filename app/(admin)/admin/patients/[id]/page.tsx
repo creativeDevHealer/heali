@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowRight, Plus, Ban, ShieldCheck } from "lucide-react";
+import { ArrowRight, Plus, Ban, ShieldCheck, KeyRound, Mail, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -16,7 +16,13 @@ import { useLocale, useTranslations } from "next-intl";
 import { createClient } from "@/lib/supabase/client";
 import { TAXONOMY_NAME_COLUMNS, localisedNameMap } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
-import { addCreditToPatient, setPatientBlocked } from "./actions";
+import {
+  addCreditToPatient,
+  sendPatientPasswordReset,
+  setPatientBlocked,
+  setPatientPassword,
+  updatePatientIdentity,
+} from "./actions";
 
 interface PatientDetail {
   id: string;
@@ -50,6 +56,29 @@ export default function AdminPatientDetailPage() {
   const [isAddingCredit, setIsAddingCredit] = useState(false);
   const [showBlockConfirm, setShowBlockConfirm] = useState(false);
   const [isTogglingBlock, setIsTogglingBlock] = useState(false);
+  // Admin requirements 2026-09 — account management.
+  const tPanel = useTranslations("adminPanel.patients");
+  const [accountDialog, setAccountDialog] = useState<"password" | "identity" | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [identity, setIdentity] = useState({ fullName: "", email: "" });
+  const [isAccountBusy, setIsAccountBusy] = useState(false);
+
+  const runAccountAction = async (
+    action: () => Promise<{ success: boolean; error?: string }>,
+    successMessage: string
+  ) => {
+    setIsAccountBusy(true);
+    const result = await action();
+    setIsAccountBusy(false);
+    if (result.success) {
+      toast.success(successMessage);
+      setAccountDialog(null);
+      setNewPassword("");
+      void refetch();
+    } else {
+      toast.error(result.error ?? tc("error"));
+    }
+  };
 
   const { data, isLoading, isError, refetch } = useQuery({
     // Treatment-type names in the history table are resolved per locale, so the
@@ -236,6 +265,44 @@ export default function AdminPatientDetailPage() {
             </div>
           </div>
 
+          {/* Admin requirements 2026-09 — account management */}
+          <div className="rounded-[12px] border border-border bg-white p-6 mt-4">
+            <h2 className="text-[18px] font-semibold text-black mb-3">{tPanel("accountTitle")}</h2>
+            <div className="flex flex-col gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full justify-start gap-2 bg-[#f4f7f7]"
+                disabled={isAccountBusy}
+                onClick={() => runAccountAction(() => sendPatientPasswordReset(patient.id), tPanel("resetSent"))}
+              >
+                <Mail className="size-4" />
+                {tPanel("sendReset")}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full justify-start gap-2 bg-[#f4f7f7]"
+                onClick={() => setAccountDialog("password")}
+              >
+                <KeyRound className="size-4" />
+                {tPanel("setPassword")}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full justify-start gap-2 bg-[#f4f7f7]"
+                onClick={() => {
+                  setIdentity({ fullName: patient.name, email: patient.email });
+                  setAccountDialog("identity");
+                }}
+              >
+                <Pencil className="size-4" />
+                {tPanel("editIdentity")}
+              </Button>
+            </div>
+          </div>
+
           {/* Block / unblock action */}
           <div className="rounded-[12px] border border-border bg-white p-6 mt-4">
             <h2 className="text-[18px] font-semibold text-black mb-2">{t("accountStatusTitle")}</h2>
@@ -290,6 +357,65 @@ export default function AdminPatientDetailPage() {
               className="bg-accent text-black"
             >
               {isAddingCredit ? <Spinner size="sm" /> : t("addCreditConfirm")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={accountDialog !== null} onOpenChange={(open) => !open && setAccountDialog(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {accountDialog === "password" ? tPanel("setPassword") : tPanel("editIdentity")}
+            </DialogTitle>
+          </DialogHeader>
+          {accountDialog === "password" ? (
+            <FormField label={tPanel("newPassword")} htmlFor="adminNewPassword">
+              <Input
+                id="adminNewPassword"
+                type="text"
+                dir="ltr"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                autoFocus
+              />
+            </FormField>
+          ) : (
+            <div className="flex flex-col gap-4">
+              <FormField label={tPanel("fullName")} htmlFor="adminIdentityName">
+                <Input
+                  id="adminIdentityName"
+                  value={identity.fullName}
+                  onChange={(e) => setIdentity({ ...identity, fullName: e.target.value })}
+                />
+              </FormField>
+              <FormField label={tPanel("email")} htmlFor="adminIdentityEmail">
+                <Input
+                  id="adminIdentityEmail"
+                  type="email"
+                  dir="ltr"
+                  value={identity.email}
+                  onChange={(e) => setIdentity({ ...identity, email: e.target.value })}
+                />
+              </FormField>
+              <p className="text-[13px] text-muted-foreground">{tPanel("emailChangeNote")}</p>
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={() => setAccountDialog(null)}>
+              {tc("cancel")}
+            </Button>
+            <Button
+              type="button"
+              className="bg-accent text-black"
+              disabled={isAccountBusy || (accountDialog === "password" ? newPassword.length < 8 : !identity.fullName.trim() || !identity.email.trim())}
+              onClick={() =>
+                accountDialog === "password"
+                  ? runAccountAction(() => setPatientPassword(patient.id, newPassword), tPanel("passwordSet"))
+                  : runAccountAction(() => updatePatientIdentity(patient.id, identity), tPanel("identityUpdated"))
+              }
+            >
+              {isAccountBusy ? <Spinner size="sm" /> : tc("save")}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -13,11 +13,21 @@ import {
 } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
 import { MIN_PACKAGE_SESSIONS } from "./constants";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { getLocale, getTranslations } from "next-intl/server";
 
 interface ActionResult {
   success: boolean;
   error?: string;
+}
+
+/**
+ * The package's specialty limit, copied onto a purchase or gift — admin
+ * requirements 2026-09. Only included when the catalogue row carries the
+ * column, so a write can't fail on a database the migration hasn't reached.
+ */
+function specialtySnapshot(pkg: Record<string, unknown>): { specialty_ids?: string[] } {
+  return Array.isArray(pkg.specialty_ids) ? { specialty_ids: pkg.specialty_ids as string[] } : {};
 }
 
 export interface PackageCard {
@@ -158,9 +168,11 @@ export async function purchasePackage(
   }
 
   const admin = createAdminClient();
+  // `*` so specialty_ids is read once its migration has run, without naming a
+  // column that might not exist yet.
   const { data: pkg } = await admin
     .from("treatment_packages")
-    .select("id, name, price_per_treatment, domain_ids")
+    .select("*")
     .eq("id", packageId)
     .maybeSingle();
   if (!pkg) return { success: false, error: t("packageNotFound") };
@@ -172,6 +184,7 @@ export async function purchasePackage(
       package_id: pkg.id,
       package_name: pkg.name,
       domain_ids: (pkg.domain_ids as string[]) ?? [],
+      ...specialtySnapshot(pkg),
       total_sessions: sessions,
       remaining_sessions: sessions,
       price_per_session: Number(pkg.price_per_treatment),
@@ -196,7 +209,12 @@ export interface GiftPackageInput {
   recipientContact: string;
   sendOn: string | null;
   personalMessage: string;
+  /** Guest gifts only — who the gift is from, since there is no account. */
+  buyerName?: string;
+  buyerEmail?: string;
 }
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 /**
  * P63 — buy a package as a gift.
@@ -204,6 +222,10 @@ export interface GiftPackageInput {
  * Nothing lands in anyone's wallet at this point: the gift is a claim token,
  * and the package only materialises when the recipient claims it. That keeps a
  * gift to someone with no Heali account from creating a dangling record.
+ *
+ * No account is required (client request, 2026-09): a signed-out buyer gives
+ * their name and email instead. Only the recipient ever needs an account, and
+ * only when they come to use the sessions.
  */
 export async function giftPackage(input: GiftPackageInput): Promise<ActionResult> {
   const t = await getTranslations("actionErrors");
@@ -212,13 +234,24 @@ export async function giftPackage(input: GiftPackageInput): Promise<ActionResult
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return { success: false, error: t("signInToSendGift") };
+
+  const buyerName = input.buyerName?.trim() ?? "";
+  const buyerEmail = input.buyerEmail?.trim() ?? "";
+  if (!user) {
+    // A signed-out request can mail any address, so it is throttled per IP.
+    const rl = await checkRateLimit({ bucket: "guest-gift", max: 3, windowSeconds: 600 });
+    if (!rl.success) {
+      return { success: false, error: t("tooManyAttempts", { seconds: rl.retryAfterSeconds }) };
+    }
+    if (!buyerName) return { success: false, error: t("buyerNameRequired") };
+    if (!EMAIL_PATTERN.test(buyerEmail)) return { success: false, error: t("invalidEmailAddress") };
+  }
 
   const recipientName = input.recipientName.trim();
   const contact = input.recipientContact.trim();
   if (!recipientName) return { success: false, error: t("recipientNameRequired") };
   if (!contact) return { success: false, error: t("deliveryDetailsRequired") };
-  if (input.deliveryMethod === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(contact)) {
+  if (input.deliveryMethod === "email" && !EMAIL_PATTERN.test(contact)) {
     return { success: false, error: t("invalidEmailAddress") };
   }
   if (input.deliveryMethod === "sms" && !/^0\d{8,9}$/.test(contact.replace(/[-\s]/g, ""))) {
@@ -240,7 +273,7 @@ export async function giftPackage(input: GiftPackageInput): Promise<ActionResult
   const admin = createAdminClient();
   const { data: pkg } = await admin
     .from("treatment_packages")
-    .select("id, name, name_en, price_per_treatment, domain_ids")
+    .select("*")
     .eq("id", input.packageId)
     .maybeSingle();
   if (!pkg) return { success: false, error: t("packageNotFound") };
@@ -248,10 +281,13 @@ export async function giftPackage(input: GiftPackageInput): Promise<ActionResult
   const { data: gift, error } = await admin
     .from("package_gifts")
     .insert({
-      buyer_id: user.id,
+      buyer_id: user?.id ?? null,
+      buyer_name: user ? null : buyerName,
+      buyer_email: user ? null : buyerEmail,
       package_id: pkg.id,
       package_name: pkg.name,
       domain_ids: (pkg.domain_ids as string[]) ?? [],
+      ...specialtySnapshot(pkg),
       sessions: input.sessions,
       price_per_session: Number(pkg.price_per_treatment),
       recipient_name: recipientName,
@@ -271,11 +307,9 @@ export async function giftPackage(input: GiftPackageInput): Promise<ActionResult
 
   // A scheduled gift stays silent until its date; the daily job mails it.
   if (!input.sendOn) {
-    const { data: buyer } = await admin
-      .from("users")
-      .select("full_name")
-      .eq("id", user.id)
-      .maybeSingle();
+    const { data: buyer } = user
+      ? await admin.from("users").select("full_name").eq("id", user.id).maybeSingle()
+      : { data: { full_name: buyerName } };
 
     const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
     // The recipient may have no Heali account at all, which correctly falls

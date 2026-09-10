@@ -239,9 +239,12 @@ export async function saveLanguages(languages: string[]): Promise<ActionResult> 
   if (!userId) return { success: false, error: t("notSignedIn") };
 
   const admin = createAdminClient();
+  // No onboarding_step write: the wizard now resumes from what is actually
+  // saved, and the old step numbers (8 here) pointed at a 10-step wizard that
+  // no longer exists.
   const { error } = await admin
     .from("practitioner_profiles")
-    .update({ languages, onboarding_step: 8 })
+    .update({ languages })
     .eq("user_id", userId);
 
   if (error) return { success: false, error: t("saveLanguagesFailed") };
@@ -257,7 +260,8 @@ export async function saveBio(
   if (!userId) return { success: false, error: t("notSignedIn") };
 
   const admin = createAdminClient();
-  const payload: Record<string, unknown> = { bio, onboarding_step: 9 };
+  // No onboarding_step write — see saveLanguages.
+  const payload: Record<string, unknown> = { bio };
   if (certificationDescription !== undefined) {
     payload.certification_description = certificationDescription;
   }
@@ -353,21 +357,39 @@ export async function submitForApproval(): Promise<ActionResult> {
   // Verify completeness + a valid status transition before submitting.
   const { data: prof } = await admin
     .from("practitioner_profiles")
-    .select("domain_ids, price, bio, verification_status")
+    .select("id, bio, verification_status")
     .eq("user_id", user.id)
     .single();
   if (!prof) return { success: false, error: t("profileNotFound") };
   if (!["draft", "rejected"].includes(prof.verification_status)) {
     return { success: false, error: t("profileAlreadySubmitted") };
   }
-  if (!(prof.domain_ids as string[] | null)?.length || !Number(prof.price) || !(prof.bio as string | null)?.trim()) {
+
+  // Completeness is judged on what the current wizard collects: a bio and at
+  // least one treatment-type block. This used to demand the profile-level
+  // domain_ids and price, which only the retired domains/pricing steps ever
+  // wrote — so every new therapist failed here, was never marked onboarded,
+  // and was sent back to step 1 on each login.
+  const { data: blocks } = await admin
+    .from("practitioner_treatment_types")
+    .select("price")
+    .eq("practitioner_id", prof.id);
+  if (!blocks?.length || !(prof.bio as string | null)?.trim()) {
     return { success: false, error: t("completeProfileBeforeSubmit") };
   }
 
-  // Update verification status
+  // The price shown on cards and used by the price filter is the cheapest
+  // block. Treatment types reach the profile's domain_ids as admin approves
+  // each block (approveTreatmentType), so an unapproved type is never
+  // searchable.
+  const prices = blocks.map((b: { price: unknown }) => Number(b.price)).filter((n) => n > 0);
+
   const { error: profileError } = await admin
     .from("practitioner_profiles")
-    .update({ verification_status: "submitted" })
+    .update({
+      verification_status: "submitted",
+      ...(prices.length > 0 ? { price: Math.min(...prices) } : {}),
+    })
     .eq("user_id", user.id);
 
   if (profileError) return { success: false, error: t("profileSubmitFailed") };

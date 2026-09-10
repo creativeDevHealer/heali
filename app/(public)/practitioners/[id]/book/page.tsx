@@ -2,7 +2,7 @@
 
 import { Suspense, useState, useEffect, useCallback } from "react";
 import { useRouter, useParams, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Sun, Cloud, Moon, Check , Calendar} from "lucide-react";
+import { ChevronLeft, ChevronRight, Sun, Cloud, Moon, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "sonner";
@@ -15,11 +15,11 @@ import {
   type UsablePackage,
 } from "./actions";
 import { fetchPractitionerById } from "../actions";
-import { generateGoogleCalendarLink } from "@/lib/utils/calendar-link";
 import { rescheduleBooking } from "@/app/(patient)/my-treatments/actions";
 import { fetchPractitionerOfferings, type PractitionerOffering } from "../actions";
 import { createClient } from "@/lib/supabase/client";
 import { PurchaseAuthGate } from "@/components/shared/purchase-auth-gate";
+import { GA_CURRENCY, trackEvent } from "@/lib/analytics/events";
 import { useLocale, useTranslations } from "next-intl";
 
 /**
@@ -162,23 +162,11 @@ function BookingPageContent() {
       practitioner?.domainIds[0] ??
       "";
     if (!domainId) return;
-    const packages = await fetchUsablePackages(domainId);
+    const packages = await fetchUsablePackages(domainId, practitionerId, selectedOfferingId || null);
     setUsablePackages(packages);
     // A single valid package applies automatically with no selector (P64.1).
     setSelectedPackageId(packages[0]?.id ?? null);
   };
-
-  // #47 — Google Calendar deep-link for the booked slot. Null until both the
-  // date and time are known, which is always by the time we reach the
-  // confirmation screen.
-  const calendarUrl =
-    selectedDate && selectedTime && practitioner
-      ? generateGoogleCalendarLink({
-          title: `${t("treatment")} ${selectedDomain} ${t("with")} ${practitioner.name}`,
-          date: `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, "0")}-${String(selectedDate.getDate()).padStart(2, "0")}`,
-          time: selectedTime,
-        })
-      : null;
 
   const selectedOffering = offerings.find((o) => o.id === selectedOfferingId) ?? null;
 
@@ -219,6 +207,11 @@ function BookingPageContent() {
     );
 
     if (result.success) {
+      trackEvent("booking_request", {
+        currency: GA_CURRENCY,
+        value: selectedOffering?.price ?? practitioner.price,
+        paid_with: selectedPackageId ? "package" : applyCredits ? "credits" : "card",
+      });
       // If CardCom is on, the server hands us a hosted payment URL.
       // Send the patient there so they can enter their card; CardCom
       // bounces them back to /api/cardcom/success once tokenized.
@@ -280,24 +273,15 @@ function BookingPageContent() {
           <p className="text-[16px] font-light text-[#9f9f9f] mb-10">
             {t("confirmationEmail")}
           </p>
-          {/* #47 — "add to my calendar" only makes sense when a specific
-              appointment was booked, which is always true on this screen. */}
+          {/* The booking is a request until the therapist approves it (client
+              request, 2026-09), so this screen says so — it used to announce a
+              confirmed appointment and offer "add to my calendar". The
+              calendar link now arrives with the confirmation email. */}
           <div className="flex flex-col items-center gap-3 w-full max-w-[320px]">
-            {calendarUrl && (
-              <a
-                href={calendarUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex h-[48px] w-full items-center justify-center gap-2 rounded-[10px] bg-accent text-[16px] text-black"
-              >
-                <Calendar className="size-4" />
-                {t("addToCalendar")}
-              </a>
-            )}
             <button
               type="button"
               onClick={() => router.push("/my-treatments")}
-              className="text-[16px] text-primary underline-offset-4 hover:underline"
+              className="flex h-[48px] w-full items-center justify-center rounded-[10px] bg-accent text-[16px] text-black"
             >
               {t("myTreatments")}
             </button>

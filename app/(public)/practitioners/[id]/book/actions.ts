@@ -229,7 +229,43 @@ export interface UsablePackage {
  * recently purchased wins. The caller applies the first automatically and
  * offers "change package" only when there is more than one.
  */
-export async function fetchUsablePackages(domainId: string): Promise<UsablePackage[]> {
+/**
+ * The specialties a booking is for — the chosen treatment-type block's, or the
+ * therapist's own list when no block was chosen. Used to check a package that
+ * is limited to specific specialties (admin requirements 2026-09).
+ */
+async function bookingSpecialtyIds(
+  practitionerId: string,
+  treatmentTypeId?: string | null
+): Promise<string[]> {
+  const admin = createAdminClient();
+  if (treatmentTypeId) {
+    const { data } = await admin
+      .from("practitioner_treatment_types")
+      .select("specialty_ids")
+      .eq("id", treatmentTypeId)
+      .maybeSingle();
+    if (data) return (data.specialty_ids as string[]) ?? [];
+  }
+  const { data } = await admin
+    .from("practitioner_profiles")
+    .select("specialty_ids")
+    .eq("id", practitionerId)
+    .maybeSingle();
+  return (data?.specialty_ids as string[]) ?? [];
+}
+
+/** Whether a package's specialty limit (empty = none) allows these specialties. */
+function specialtiesAllowed(limit: unknown, specialties: string[]): boolean {
+  const allowed = Array.isArray(limit) ? (limit as string[]) : [];
+  return allowed.length === 0 || specialties.some((id) => allowed.includes(id));
+}
+
+export async function fetchUsablePackages(
+  domainId: string,
+  practitionerId?: string,
+  treatmentTypeId?: string | null
+): Promise<UsablePackage[]> {
   const supabase = await createClient();
   const locale = (await getLocale()) as Locale;
   const {
@@ -239,9 +275,11 @@ export async function fetchUsablePackages(domainId: string): Promise<UsablePacka
 
   const admin = createAdminClient();
   const [{ data }, { data: catalogue }] = await Promise.all([
+    // `*` so the specialty limit is read once its migration has run, without
+    // naming a column that might not exist yet.
     admin
       .from("patient_packages")
-      .select("id, package_name, package_id, domain_ids, remaining_sessions, created_at")
+      .select("*")
       .eq("patient_id", user.id)
       .gt("remaining_sessions", 0),
     // English names for packages not renamed since purchase — the stored name
@@ -250,7 +288,20 @@ export async function fetchUsablePackages(domainId: string): Promise<UsablePacka
   ]);
   const catalogueById = new Map((catalogue ?? []).map((c) => [c.id as string, c]));
 
+  // Only looked up when some package actually carries a specialty limit.
+  const needsSpecialties = (data ?? []).some(
+    (p: Record<string, unknown>) => Array.isArray(p.specialty_ids) && p.specialty_ids.length > 0
+  );
+  const specialties =
+    needsSpecialties && practitionerId
+      ? await bookingSpecialtyIds(practitionerId, treatmentTypeId)
+      : [];
+
   return (data ?? [])
+    .filter(
+      (p: Record<string, unknown>) =>
+        !needsSpecialties || !practitionerId || specialtiesAllowed(p.specialty_ids, specialties)
+    )
     .map((p: Record<string, unknown>) => {
       const covered = (p.domain_ids as string[]) ?? [];
       return {
@@ -420,7 +471,7 @@ export async function createBooking(
   if (patientPackageId) {
     const { data: owned } = await admin
       .from("patient_packages")
-      .select("id, patient_id, package_name, package_id, domain_ids, remaining_sessions")
+      .select("*")
       .eq("id", patientPackageId)
       .maybeSingle();
 
@@ -432,7 +483,17 @@ export async function createBooking(
     }
 
     const covered = (owned.domain_ids as string[]) ?? [];
-    if (covered.length > 0 && !covered.includes(resolvedDomainId)) {
+    // A package can also be limited to specific specialties; the session has
+    // to be for one of them.
+    const specialtyLimited =
+      Array.isArray(owned.specialty_ids) && (owned.specialty_ids as string[]).length > 0;
+    const outsideSpecialties =
+      specialtyLimited &&
+      !specialtiesAllowed(
+        owned.specialty_ids,
+        await bookingSpecialtyIds(practitionerId, treatmentTypeId)
+      );
+    if ((covered.length > 0 && !covered.includes(resolvedDomainId)) || outsideSpecialties) {
       const { data: catalogueRow } = owned.package_id
         ? await admin
             .from("treatment_packages")

@@ -1,9 +1,18 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { cache } from "react";
+import { SESSION_ONLY_COOKIE, withoutExpiry } from "./session-cookie";
 
-export async function createClient() {
+/**
+ * @param options.sessionOnly — write auth cookies without an expiry ("remember
+ *   me" unticked). Defaults to whatever the marker cookie says, so every later
+ *   token refresh keeps the choice; sign-in passes it explicitly because the
+ *   marker it has just set isn't readable until the next request.
+ */
+export async function createClient(options?: { sessionOnly?: boolean }) {
   const cookieStore = await cookies();
+  const sessionOnly =
+    options?.sessionOnly ?? cookieStore.get(SESSION_ONLY_COOKIE)?.value === "1";
 
   return createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -16,7 +25,7 @@ export async function createClient() {
         setAll(cookiesToSet) {
           try {
             cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
+              cookieStore.set(name, value, sessionOnly ? withoutExpiry(options) : options)
             );
           } catch {
             // Server Component — cookie setting is a no-op

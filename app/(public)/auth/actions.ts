@@ -5,8 +5,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { SESSION_ONLY_COOKIE } from "@/lib/supabase/session-cookie";
+import { isKnownCity } from "@/lib/constants/israel-cities";
+import { sendPasswordResetEmail, sendVerificationCode } from "@/lib/auth/auth-email";
 import { LOCALE_COOKIE, LOCALES, type Locale } from "@/i18n/request";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 interface ActionResult {
   success: boolean;
@@ -70,7 +73,8 @@ async function recoverOrphanUnconfirmedAuthUser(
 
 export async function signIn(
   email: string,
-  password: string
+  password: string,
+  options: { remember?: boolean; acceptedTerms?: boolean } = {}
 ): Promise<ActionResult & { redirectTo?: string }> {
   const t = await getTranslations("actionErrors");
   const tAuth = await getTranslations("auth");
@@ -80,7 +84,22 @@ export async function signIn(
     return { success: false, error: t("tooManyAttempts", { seconds: rl.retryAfterSeconds }) };
   }
 
-  const supabase = await createClient();
+  // "Remember me" (lib/supabase/session-cookie.ts). The marker is set before
+  // signing in, and the client below is told directly, so the session cookies
+  // written by this very sign-in already follow the choice.
+  const remember = options.remember ?? true;
+  const cookieStore = await cookies();
+  if (remember) {
+    cookieStore.delete(SESSION_ONLY_COOKIE);
+  } else {
+    cookieStore.set(SESSION_ONLY_COOKIE, "1", {
+      path: "/",
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+    });
+  }
+
+  const supabase = await createClient({ sessionOnly: !remember });
 
   const { error } = await supabase.auth.signInWithPassword({ email, password });
 
@@ -89,7 +108,10 @@ export async function signIn(
       return { success: false, error: tAuth("errorInvalidCredentials") };
     }
     if (error.message.includes("Email not confirmed")) {
-      return { success: false, error: tAuth("errorEmailNotVerified") };
+      // The login page sends a fresh code and moves them to the code screen —
+      // an account stuck unverified because the first email never arrived
+      // can still be finished.
+      return { success: false, error: tAuth("errorEmailNotVerified"), needsVerification: true };
     }
     return { success: false, error: error.message };
   }
@@ -110,6 +132,16 @@ export async function signIn(
     if (profile?.is_blocked) {
       await supabase.auth.signOut();
       return { success: false, error: t("accountBlocked") };
+    }
+
+    // Consent ticked on the login form. Recorded the first time only, so the
+    // timestamp keeps meaning "first agreed".
+    if (options.acceptedTerms) {
+      await createAdminClient()
+        .from("users")
+        .update({ terms_accepted_at: new Date().toISOString() })
+        .eq("id", user.id)
+        .is("terms_accepted_at", null);
     }
 
     if (profile?.role === "admin") {
@@ -186,6 +218,12 @@ export async function signUpPatient(
     return { success: false, error: t("tooManyAttempts", { seconds: rl.retryAfterSeconds }) };
   }
 
+  // The form only offers listed cities; checked again here because the city is
+  // what matches a patient to nearby therapists.
+  if (!isKnownCity(details.city)) {
+    return { success: false, error: (await getTranslations("validation"))("selectCityFromList") };
+  }
+
   const admin = createAdminClient();
   // Captured before the account exists so the very first mail we send — the
   // verification one — can already be in the language they signed up in.
@@ -244,6 +282,8 @@ export async function signUpPatient(
             role: "patient",
             onboarding_completed: false,
             locale: chosenLocale,
+            // The registration form can't be submitted without the consent box.
+            terms_accepted_at: new Date().toISOString(),
           });
           if (insertError) {
             console.error("[signUpPatient] insert after recovery failed:", insertError);
@@ -258,8 +298,7 @@ export async function signUpPatient(
             console.error("[signUpPatient] details after recovery failed:", detailsError);
             return { success: false, error: `DB error: ${detailsError}` };
           }
-          const supabase = await createClient();
-          await supabase.auth.resend({ type: "signup", email });
+          await sendVerificationCode(email, chosenLocale ?? ((await getLocale()) as Locale));
         }
         return { success: true, needsVerification: true };
       }
@@ -279,6 +318,8 @@ export async function signUpPatient(
       role: "patient",
       onboarding_completed: false,
       locale: chosenLocale,
+      // The registration form can't be submitted without the consent box.
+      terms_accepted_at: new Date().toISOString(),
     });
 
     if (insertError) {
@@ -296,9 +337,9 @@ export async function signUpPatient(
       return { success: false, error: `DB error: ${detailsError}` };
     }
 
-    // Send verification email
-    const supabase = await createClient();
-    await supabase.auth.resend({ type: "signup", email });
+    // Best-effort: a failed send doesn't fail the signup — the account exists
+    // and the code screen can send a fresh one.
+    await sendVerificationCode(email, chosenLocale ?? ((await getLocale()) as Locale));
   }
 
   return { success: true, needsVerification: true };
@@ -321,6 +362,12 @@ export async function signUpPractitioner(
   }
 
   const cities = Array.from(new Set(clinicAddresses.map((a) => a.city).filter(Boolean)));
+  // Clinic cities come from the fixed list only (client request, 2026-09) —
+  // re-checked here so a typo can't reach the profile and miss every patient
+  // searching that city.
+  if (cities.some((city) => !isKnownCity(city))) {
+    return { success: false, error: (await getTranslations("validation"))("selectCityFromList") };
+  }
   // #7 — street is optional, so a city-only clinic still gets stored. Only the
   // city decides whether the row is real.
   const formattedAddresses = clinicAddresses
@@ -411,6 +458,8 @@ export async function signUpPractitioner(
       role: "practitioner",
       onboarding_completed: false,
       locale: chosenLocale,
+      // The registration form can't be submitted without the consent box.
+      terms_accepted_at: new Date().toISOString(),
     });
 
     if (userError) {
@@ -437,20 +486,20 @@ export async function signUpPractitioner(
     }
 
     // Best-effort verification email (same pattern as patient). A send failure
-    // (e.g. email rate limit) must NOT fail the signup — the account exists and
-    // the user can request a fresh code on the verify screen.
-    const supabase = await createClient();
-    const { error: mailError } = await supabase.auth.resend({ type: "signup", email });
-    if (mailError) console.error("[signUpPractitioner] verification email send failed:", mailError);
+    // must NOT fail the signup — the account exists and the user can request a
+    // fresh code on the verify screen.
+    const sent = await sendVerificationCode(email, chosenLocale ?? ((await getLocale()) as Locale));
+    if (!sent.success) console.error("[signUpPractitioner] verification email send failed");
   }
 
   return { success: true, needsVerification: true };
 }
 
 /**
- * Verify the 6-digit OTP from the signup confirmation email. Requires
- * the Supabase email template "Confirm signup" to use {{ .Token }}
- * (the OTP code) instead of {{ .ConfirmationURL }}.
+ * Verify the 6-digit code from the verification email. Accepts both the code
+ * Heali sends through Resend (lib/auth/auth-email.ts) and, while that is
+ * switched off, the one Supabase's mailer sends — whose "Confirm signup"
+ * template must then use {{ .Token }} rather than {{ .ConfirmationURL }}.
  */
 export async function verifyEmailOtp(email: string, token: string): Promise<ActionResult> {
   const t = await getTranslations("actionErrors");
@@ -491,9 +540,10 @@ export async function resendEmailOtp(email: string): Promise<ActionResult> {
   if (!rl.success) {
     return { success: false, error: t("tryAgainInSeconds", { seconds: rl.retryAfterSeconds }) };
   }
-  const supabase = await createClient();
-  const { error } = await supabase.auth.resend({ type: "signup", email });
-  if (error) return { success: false, error: error.message };
+  // Written in the language of the page they asked from.
+  const sent = await sendVerificationCode(email, (await getLocale()) as Locale);
+  if (sent.alreadyVerified) return { success: false, error: t("emailAlreadyVerified") };
+  if (!sent.success) return { success: false, error: t("codeSendFailed") };
   return { success: true };
 }
 
@@ -506,16 +556,9 @@ export async function resetPassword(email: string): Promise<ActionResult> {
     return { success: false, error: t("tooManyAttempts", { seconds: rl.retryAfterSeconds }) };
   }
 
-  const supabase = await createClient();
-
-  const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/reset-password`,
-  });
-
-  if (error) {
-    return { success: false, error: error.message };
-  }
-
+  // Same answer whether or not the address has an account, so this form can't
+  // be used to find out who is registered.
+  await sendPasswordResetEmail(email.trim(), (await getLocale()) as Locale);
   return { success: true };
 }
 
@@ -532,7 +575,9 @@ export async function updatePassword(password: string): Promise<ActionResult> {
 }
 
 export async function signInWithGoogle(): Promise<void> {
-  const supabase = await createClient();
+  // No "remember me" on the Google path — the session is a normal persistent one.
+  (await cookies()).delete(SESSION_ONLY_COOKIE);
+  const supabase = await createClient({ sessionOnly: false });
 
   const { data } = await supabase.auth.signInWithOAuth({
     provider: "google",

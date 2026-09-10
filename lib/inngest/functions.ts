@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/email/client";
 import { surveyEmail } from "@/lib/email/templates";
 import { emailDirection, localeForUser } from "@/lib/email/locale";
+import { addBookingToTherapistCalendar } from "@/lib/google/events";
 
 /**
  * Fires ~2 hours after a patient scans the practitioner's QR. Sends them
@@ -154,6 +155,10 @@ export const autoApproveBookingAfter24h = inngest.createFunction(
         console.error("[autoApproveBookingAfter24h] update failed:", error);
         throw error; // let Inngest retry
       }
+
+      // Confirmed without the therapist acting — it still goes on their
+      // Google Calendar, exactly as a manual approval would.
+      await addBookingToTherapistCalendar(bookingId);
 
       const profile = booking.practitioner_profiles as unknown as {
         users: { full_name: string };

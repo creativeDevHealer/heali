@@ -6,6 +6,7 @@ import { sendEmail } from "@/lib/email/client";
 import { bookingCanceledEmail, practitionerBookingCanceledEmail } from "@/lib/email/templates";
 import { localeForUser } from "@/lib/email/locale";
 import { settleCanceledBooking } from "@/lib/payments/settle-cancellation";
+import { removeBookingFromTherapistCalendar } from "@/lib/google/events";
 import { getLocale, getTranslations } from "next-intl/server";
 import {
   TAXONOMY_NAME_COLUMNS,
@@ -326,6 +327,9 @@ export async function adminCancelBooking(
     wasCharged,
     currentPaymentStatus: booking.payment_status as string,
   });
+
+  // Off the therapist's Google Calendar, if it was on it.
+  await removeBookingFromTherapistCalendar(bookingId);
 
   await supabase.from("admin_booking_actions").insert({
     booking_id: bookingId,

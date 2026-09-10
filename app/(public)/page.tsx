@@ -1,3 +1,6 @@
+import { getLocale } from "next-intl/server";
+import type { Locale } from "@/i18n/request";
+import { fetchSiteCopy } from "@/lib/settings/site-copy";
 import { Hero } from "./_sections/hero";
 import { DomainsCarousel } from "./_sections/domains-carousel";
 import { HowItWorks } from "./_sections/how-it-works";
@@ -8,23 +11,27 @@ import { ArticlesTeaser } from "./_sections/articles-teaser";
 import { Faq } from "./_sections/faq";
 import { Newsletter } from "./_sections/newsletter";
 
-export default function HomePage() {
+export default async function HomePage() {
+  // Admin requirements 2026-09 — texts edited in /admin/site-content; any not
+  // overridden come from the message files as before.
+  const copy = await fetchSiteCopy((await getLocale()) as Locale);
+
   return (
     <>
       {/* Section 6.2 — Hero */}
-      <Hero />
+      <Hero copy={copy} />
 
       {/* Section 6.3 — Treatment Domains Carousel */}
-      <DomainsCarousel />
+      <DomainsCarousel copy={copy} />
 
       {/* Section 6.4 — How It Works */}
       <HowItWorks />
 
       {/* Section 6.5 — Featured Practitioners */}
-      <PractitionersGrid />
+      <PractitionersGrid copy={copy} />
 
       {/* Section 6.6 — Treatment Packages Teaser */}
-      <PackagesTeaser />
+      <PackagesTeaser copy={copy} />
 
       {/* Section 6.7 — Help Banner */}
 

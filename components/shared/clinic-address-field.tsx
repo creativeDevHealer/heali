@@ -6,6 +6,7 @@ import { MapPin, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { searchAddresses, resolveAddressSelection } from "@/lib/maps/actions";
+import { normalizeCityName } from "@/lib/constants/israel-cities";
 
 /**
  * One clinic address — therapist note #7.
@@ -74,6 +75,9 @@ export function ClinicAddressField({
   const [isOpen, setIsOpen] = useState(false);
   const [sessionToken, setSessionToken] = useState(newSessionToken);
   const [isResolving, setIsResolving] = useState(false);
+  // Set when the therapist left the city field holding something that isn't
+  // on the list; the field is cleared and this explains why.
+  const [invalidCity, setInvalidCity] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Debounced so a fast typist costs one lookup, not one per character.
@@ -132,10 +136,10 @@ export function ClinicAddressField({
   // ── Fallback: static city list + free-text street ────────────────────────
   const cityMatches = useMemo(() => {
     if (isGoogleMode) return [];
-    const input = value.city.trim();
+    const input = normalizeCityName(value.city);
     if (!input) return [];
     return fallbackCities
-      .filter((c) => c.includes(input) && !excludeCities.includes(c))
+      .filter((c) => normalizeCityName(c).includes(input) && !excludeCities.includes(c))
       .slice(0, 8);
   }, [isGoogleMode, value.city, fallbackCities, excludeCities]);
 
@@ -149,20 +153,47 @@ export function ClinicAddressField({
             value={value.city}
             onChange={(e) => {
               onChange({ city: e.target.value });
+              setInvalidCity(false);
               setIsOpen(true);
             }}
             onFocus={() => setIsOpen(true)}
+            onBlur={() => {
+              // A city must come from the list (client request, 2026-09) — it
+              // is what matches patients to this clinic. A near-spelling snaps
+              // to the list's form; anything else is cleared, not kept.
+              const typed = value.city.trim();
+              if (!typed) return;
+              const match = fallbackCities.find(
+                (c) => normalizeCityName(c) === normalizeCityName(typed)
+              );
+              if (match && !excludeCities.includes(match)) {
+                if (match !== value.city) onChange({ city: match });
+                setInvalidCity(false);
+              } else {
+                onChange({ city: "" });
+                setInvalidCity(true);
+              }
+              setIsOpen(false);
+            }}
             placeholder={cityPlaceholder}
             autoComplete="off"
+            aria-invalid={invalidCity}
           />
+          {invalidCity && (
+            <p className="mt-1 text-[12px] text-destructive">{t("pickCityFromList")}</p>
+          )}
           {showCityDropdown && (
             <div className="absolute z-20 top-full mt-1 w-full max-h-[200px] overflow-y-auto rounded-[10px] border border-border bg-white shadow-lg">
               {cityMatches.map((city) => (
                 <button
                   key={city}
                   type="button"
+                  // Keeps focus in the input so its blur check doesn't clear
+                  // the half-typed text before this pick lands.
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
                     onChange({ city });
+                    setInvalidCity(false);
                     setIsOpen(false);
                   }}
                   className="w-full px-4 py-2.5 text-start text-[14px] transition-colors hover:bg-muted/10"

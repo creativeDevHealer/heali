@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useEffect, useMemo } from "react";
+import { ISRAEL_CITIES } from "@/lib/constants/israel-cities";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslations } from "next-intl";
@@ -17,23 +19,9 @@ import {
   type PractitionerRegisterValues,
 } from "@/lib/validations/auth";
 import { signUpPractitioner } from "../../auth/actions";
+import { trackEvent } from "@/lib/analytics/events";
 
 type ClinicAddress = { city: string; street: string };
-
-// Israeli cities list for autocomplete
-const ISRAEL_CITIES = [
-  "תל אביב", "ירושלים", "חיפה", "ראשון לציון", "פתח תקווה", "אשדוד", "נתניה",
-  "באר שבע", "בני ברק", "חולון", "רמת גן", "אשקלון", "רחובות", "בת ים", "הרצליה",
-  "כפר סבא", "מודיעין", "רעננה", "הוד השרון", "רמלה", "לוד", "נצרת", "עפולה",
-  "נהריה", "עכו", "קריית אתא", "קריית גת", "קריית מוצקין", "קריית ים", "קריית ביאליק",
-  "אילת", "טבריה", "צפת", "כרמיאל", "עראבה", "אום אל-פחם", "סח׳נין", "טירה",
-  "טייבה", "קלנסוה", "באקה אל-גרביה", "רהט", "דימונה", "ערד", "יקנעם", "מגדל העמק",
-  "אור יהודה", "גבעתיים", "נשר", "טירת כרמל", "יבנה", "אור עקיבא", "קיסריה",
-  "גבעת שמואל", "פרדס חנה-כרכור", "זכרון יעקב", "בנימינה", "חדרה", "שדרות",
-  "קריית שמונה", "מעלות-תרשיחא", "מעלה אדומים", "ביתר עילית", "אלעד", "גבעת זאב",
-  "בית שמש", "ראש העין", "שוהם", "גני תקווה", "קדימה-צורן", "כפר יונה",
-  "נס ציונה", "גדרה", "קריית מלאכי", "עתלית", "זכרון", "פוריידיס",
-];
 
 // Therapist notes #6 — "Other" is removed for therapists; patients keep it
 // (the patient form has its own list).
@@ -44,6 +32,7 @@ const GENDER_OPTIONS = [
 
 export default function PractitionerRegisterPage() {
   const t = useTranslations("registerPractitioner");
+  const tPages = useTranslations("authPages");
   const router = useRouter();
   const [serverError, setServerError] = useState("");
   const [canResume, setCanResume] = useState(false);
@@ -115,6 +104,7 @@ export default function PractitionerRegisterPage() {
     );
 
     if (result.success) {
+      trackEvent("sign_up", { method: "email", role: "practitioner" });
       router.push(`/verify-email?email=${encodeURIComponent(values.email)}`);
     } else {
       setServerError(result.error ?? t("unexpectedError"));
@@ -235,6 +225,35 @@ export default function PractitionerRegisterPage() {
             </label>
           </div>
         </FormField>
+
+        {/* Consent to the Terms of Use and Privacy Policy — required */}
+        <div>
+          <label className="flex items-start gap-3 text-[15px] text-foreground">
+            <input
+              type="checkbox"
+              className="mt-1 size-4 shrink-0 accent-primary"
+              {...register("acceptTerms")}
+              aria-invalid={!!errors.acceptTerms}
+            />
+            <span>
+              {tPages.rich("termsConsentLinks", {
+                terms: (chunks) => (
+                  <Link href="/terms" target="_blank" className="font-medium text-primary underline">
+                    {chunks}
+                  </Link>
+                ),
+                privacy: (chunks) => (
+                  <Link href="/privacy" target="_blank" className="font-medium text-primary underline">
+                    {chunks}
+                  </Link>
+                ),
+              })}
+            </span>
+          </label>
+          {errors.acceptTerms && (
+            <p className="mt-1 text-[14px] text-destructive">{errors.acceptTerms.message}</p>
+          )}
+        </div>
 
         {serverError && (
           <div className="flex flex-col gap-2">

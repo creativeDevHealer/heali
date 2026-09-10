@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Star, Globe, MessageSquare, Wallet, ArrowRight, Heart, Edit, Trophy, Navigation } from "lucide-react";
+import { Star, Globe, MessageSquare, Wallet, ArrowRight, Heart, Edit, Trophy, Navigation, ShieldCheck } from "lucide-react";
 import { PractitionerCard, type PractitionerCardData } from "@/components/shared/practitioner-card";
 import { StartConversationButton } from "@/components/messaging/start-conversation-button";
 import { firstNameOf } from "@/components/shared/practitioner-card";
@@ -141,6 +141,12 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
                     <div className="flex items-center gap-1.5">
                       <MessageSquare className="size-4 text-primary" />
                       <span>{t("languages")}: {practitioner.languages.join(", ")}</span>
+                    </div>
+                  )}
+                  {practitioner.hasProtectedSpace && (
+                    <div className="flex items-center gap-1.5">
+                      <ShieldCheck className="size-4 text-primary" />
+                      <span>{t("protectedSpace")}</span>
                     </div>
                   )}
                   {/* #29 — every approved treatment type and its price, not

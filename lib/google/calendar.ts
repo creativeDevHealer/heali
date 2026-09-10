@@ -20,9 +20,17 @@ const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const FREEBUSY_URL = "https://www.googleapis.com/calendar/v3/freeBusy";
 const USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo";
 
-/** Read-only busy times, plus the address of the account being linked. */
+/**
+ * Busy times in, Heali bookings out, plus the address of the account linked.
+ *
+ * `calendar.events` was added for the second direction (client request,
+ * 2026-09): confirmed bookings are written to the therapist's calendar
+ * (lib/google/events.ts). Reading stays on free/busy only, so Heali still
+ * never sees the titles or attendees of the therapist's own events.
+ */
 const SCOPES = [
   "https://www.googleapis.com/auth/calendar.freebusy",
+  "https://www.googleapis.com/auth/calendar.events",
   "https://www.googleapis.com/auth/userinfo.email",
 ];
 

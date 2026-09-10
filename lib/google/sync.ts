@@ -29,7 +29,7 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-interface ConnectionRow {
+export interface ConnectionRow {
   id: string;
   practitioner_id: string;
   access_token: string;
@@ -46,7 +46,7 @@ interface ConnectionRow {
  * Google account, or the refresh token was never issued. The caller records
  * that as an error so the UI can ask them to reconnect.
  */
-async function usableAccessToken(connection: ConnectionRow): Promise<string | null> {
+export async function usableAccessToken(connection: ConnectionRow): Promise<string | null> {
   const expiresAt = connection.access_token_expires_at
     ? new Date(connection.access_token_expires_at)
     : null;

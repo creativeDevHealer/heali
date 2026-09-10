@@ -1,19 +1,33 @@
 import Link from "next/link";
 import Image from "next/image";
 import { getLocale, getTranslations } from "next-intl/server";
-import { Coins, ChevronLeft } from "lucide-react";
-import { HeroSearch } from "@/components/shared/hero-search";
+import { Package, ChevronLeft } from "lucide-react";
+import { Hero } from "@/app/(public)/_sections/hero";
+import { DomainsCarousel } from "@/app/(public)/_sections/domains-carousel";
 import { PractitionerCard, type PractitionerCardData } from "@/components/shared/practitioner-card";
 import { searchPractitioners } from "@/app/(public)/discovery/actions";
-import { fetchActiveCreditBalance } from "@/app/(public)/practitioners/[id]/book/actions";
+import { fetchWalletData } from "@/app/(patient)/wallet/actions";
 import { fetchConversations, type ConversationListItem } from "@/lib/messaging/actions";
+import { fetchSiteCopy } from "@/lib/settings/site-copy";
+import type { Locale } from "@/i18n/request";
 
 /** BCP-47 tag for the active UI language, used for every date and number here. */
 function intlLocale(locale: string) {
   return locale === "he" ? "he-IL" : "en-GB";
 }
 
-async function WalletCard({ balance }: { balance: number }) {
+/**
+ * The wallet at a glance — the treatments balance, plus a green credit box
+ * only when there is credit (client request, 2026-09: the balance, not a
+ * text breakdown).
+ */
+async function WalletCard({
+  treatmentsBalance,
+  creditBalance,
+}: {
+  treatmentsBalance: number;
+  creditBalance: number;
+}) {
   const t = await getTranslations("patient.home");
   // The card heading is the same label as the page it links to.
   const tWallet = await getTranslations("patient.wallet");
@@ -22,18 +36,20 @@ async function WalletCard({ balance }: { balance: number }) {
   return (
     <Link
       href="/wallet"
-      className="flex flex-col items-end gap-2 rounded-[10px] bg-white px-[13px] py-[18px] shadow-[0px_2px_8px_rgba(0,0,0,0.12)]"
+      className="flex flex-col items-end gap-3 rounded-[10px] bg-white px-[13px] py-[18px] shadow-[0px_2px_8px_rgba(0,0,0,0.12)]"
     >
       <p className="text-[18px] font-medium text-black">{tWallet("title")}</p>
       <div className="flex items-center gap-[6px]">
         <span className="text-[16px] text-black">
-          {t("walletAvailable", { amount: balance.toLocaleString(intlLocale(locale)) })}
+          {t("treatmentsAvailable", { count: treatmentsBalance })}
         </span>
-        <Coins className="size-[20px] text-accent" />
+        <Package className="size-[20px] text-primary" />
       </div>
-      <p className="text-[14px] font-light text-muted-foreground">
-        {balance > 0 ? t("walletHint") : t("walletEmptyHint")}
-      </p>
+      {creditBalance > 0 && (
+        <span className="rounded-[8px] bg-[#e0ffed] px-3 py-1.5 text-[14px] font-medium text-[#0d8a27]">
+          {t("creditAvailable", { amount: creditBalance.toLocaleString(intlLocale(locale)) })}
+        </span>
+      )}
     </Link>
   );
 }
@@ -103,12 +119,13 @@ async function RecentMessages({ conversations }: { conversations: ConversationLi
 
 export default async function PatientHomePage() {
   const t = await getTranslations("patient.home");
-  // Real data — top-rated approved practitioners, the patient's wallet balance,
-  // and their recent conversations. Empty states render when there's nothing yet.
-  const [{ practitioners }, balance, conversations] = await Promise.all([
+  // Real data — top-rated approved practitioners, the patient's wallet, and
+  // their recent conversations. Empty states render when there's nothing yet.
+  const [{ practitioners }, wallet, conversations, copy] = await Promise.all([
     searchPractitioners({ limit: 9, sortBy: "rating" }),
-    fetchActiveCreditBalance(),
+    fetchWalletData(),
     fetchConversations(),
+    fetchSiteCopy((await getLocale()) as Locale),
   ]);
 
   const cards: PractitionerCardData[] = practitioners.map((p) => ({
@@ -137,27 +154,11 @@ export default async function PatientHomePage() {
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Hero */}
-      <section
-        className="relative bg-primary"
-        style={{ backgroundImage: "url('/images/patient-hero-bg.svg')", backgroundSize: "100% 100%" }}
-      >
-        <div className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-16 md:py-[110px]">
-          <div className="mx-auto flex max-w-[900px] flex-col items-center gap-[45px]">
-            <div className="flex flex-col items-center gap-4 text-center">
-              <h1 className="text-[32px] font-bold leading-none text-white md:text-[48px] lg:text-[64px]">
-                {t.rich("heroTitle", {
-                  accent: (chunks) => <span className="text-accent">{chunks}</span>,
-                })}
-              </h1>
-              <p className="max-w-[709px] text-[16px] font-light leading-[1.3] text-white md:text-[20px]">
-                {t("heroSubtitle")}
-              </p>
-            </div>
-            <HeroSearch />
-          </div>
-        </div>
-      </section>
+      {/* The same banner as the public homepage — rotating video, the same
+          size, the same search bar, and the treatment cards right below it
+          (client request, 2026-09). It used to be a separate static banner. */}
+      <Hero copy={copy} />
+      <DomainsCarousel copy={copy} />
 
       {/* Body — main column + sidebar */}
       <div className="mx-auto max-w-[1340px] px-4 md:px-[50px] py-8 md:py-12">
@@ -182,13 +183,14 @@ export default async function PatientHomePage() {
 
           {/* Sidebar (left in RTL) */}
           <aside className="flex w-full shrink-0 flex-col gap-6 lg:w-[346px]">
-            <WalletCard balance={balance} />
+            <WalletCard
+              treatmentsBalance={wallet.treatmentsBalance}
+              creditBalance={wallet.activeBalance}
+            />
             <RecentMessages conversations={conversations} />
           </aside>
         </div>
       </div>
-
-      {/* Help CTA */}
     </div>
   );
 }

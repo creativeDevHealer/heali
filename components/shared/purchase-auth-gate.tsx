@@ -11,13 +11,14 @@ import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { FormField } from "@/components/ui/form-field";
 import { Spinner } from "@/components/ui/spinner";
-import { searchCities } from "@/lib/constants/israel-cities";
+import { resolveCity, searchCities } from "@/lib/constants/israel-cities";
 import { cn } from "@/lib/utils";
 import {
   makePatientRegisterSchema,
   type PatientRegisterValues,
 } from "@/lib/validations/auth";
 import { signUpPatient, signInWithGoogle } from "@/app/(public)/auth/actions";
+import { trackEvent } from "@/lib/analytics/events";
 
 const GENDER_OPTIONS = [
   { value: "female", labelKey: "genderFemale" },
@@ -55,6 +56,7 @@ export function PurchaseAuthGate({
   onAuthenticated: () => void;
 }) {
   const t = useTranslations("authGate");
+  const tPages = useTranslations("authPages");
   const router = useRouter();
   const [serverError, setServerError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -70,6 +72,8 @@ export function PurchaseAuthGate({
     handleSubmit,
     setValue,
     watch,
+    getValues,
+    setError,
     formState: { errors },
   } = useForm<PatientRegisterValues>({
     resolver: zodResolver(schema),
@@ -105,6 +109,7 @@ export function PurchaseAuthGate({
       setIsLoading(false);
       return;
     }
+    trackEvent("sign_up", { method: "email", role: "patient", context: "checkout" });
 
     // P44 — verification is the same flow as any other registration; the
     // purchase context rides along in `next` so they land back here.
@@ -242,6 +247,16 @@ export function PurchaseAuthGate({
                 setValue("city", e.target.value, { shouldValidate: true });
               }}
               onFocus={() => setCityOpen(true)}
+              onBlur={() => {
+                // Only a listed city is accepted — see the registration form.
+                const match = resolveCity(cityQuery);
+                if (match) {
+                  setCityQuery(match);
+                  setValue("city", match, { shouldValidate: true });
+                } else if (cityQuery) {
+                  setValue("city", cityQuery, { shouldValidate: true });
+                }
+              }}
               aria-invalid={!!errors.city}
             />
             {cityOpen && cityResults.length > 0 && (
@@ -251,6 +266,7 @@ export function PurchaseAuthGate({
                     <button
                       type="button"
                       className="w-full px-4 py-2 text-right text-[15px] text-foreground transition-colors hover:bg-muted"
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
                         setCityQuery(city);
                         setValue("city", city, { shouldValidate: true });
@@ -297,6 +313,35 @@ export function PurchaseAuthGate({
           )}
         </div>
 
+        {/* Consent to the Terms of Use and Privacy Policy — required */}
+        <div>
+          <label className="flex items-start gap-3 text-[15px] text-foreground">
+            <input
+              type="checkbox"
+              className="mt-1 size-4 shrink-0 accent-primary"
+              {...register("acceptTerms")}
+              aria-invalid={!!errors.acceptTerms}
+            />
+            <span>
+              {tPages.rich("termsConsentLinks", {
+                terms: (chunks) => (
+                  <Link href="/terms" target="_blank" className="font-medium text-primary underline">
+                    {chunks}
+                  </Link>
+                ),
+                privacy: (chunks) => (
+                  <Link href="/privacy" target="_blank" className="font-medium text-primary underline">
+                    {chunks}
+                  </Link>
+                ),
+              })}
+            </span>
+          </label>
+          {errors.acceptTerms && (
+            <p className="mt-1 text-[14px] text-destructive">{errors.acceptTerms.message}</p>
+          )}
+        </div>
+
         {serverError && <p className="text-[14px] text-destructive">{serverError}</p>}
 
         <Button type="submit" className="w-full" disabled={isLoading}>
@@ -319,6 +364,11 @@ export function PurchaseAuthGate({
         variant="outline"
         className="w-full border-border-input bg-[#F7F7F7] text-[14px] font-normal"
         onClick={async () => {
+          // The consent covers every way in, Google included.
+          if (getValues("acceptTerms") !== true) {
+            setError("acceptTerms", { message: tValidation("acceptTermsRequired") });
+            return;
+          }
           try {
             await signInWithGoogle();
           } catch {

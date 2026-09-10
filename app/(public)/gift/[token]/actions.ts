@@ -32,7 +32,7 @@ export async function fetchGiftPreview(token: string): Promise<PackageGiftPrevie
   const admin = createAdminClient();
   const { data } = await admin
     .from("package_gifts")
-    .select("recipient_name, package_name, package_id, sessions, personal_message, domain_ids, sent_at, claimed_at, buyer_id")
+    .select("recipient_name, package_name, package_id, sessions, personal_message, domain_ids, sent_at, claimed_at, buyer_id, buyer_name")
     .eq("claim_token", token)
     .maybeSingle();
 
@@ -45,7 +45,10 @@ export async function fetchGiftPreview(token: string): Promise<PackageGiftPrevie
   const locale = (await getLocale()) as Locale;
   const domainIds = (data.domain_ids as string[]) ?? [];
   const [{ data: buyer }, { data: domains }, { data: catalogue }] = await Promise.all([
-    admin.from("users").select("full_name").eq("id", data.buyer_id).maybeSingle(),
+    // A guest gift has no buyer account; its name is on the gift row.
+    data.buyer_id
+      ? admin.from("users").select("full_name").eq("id", data.buyer_id).maybeSingle()
+      : Promise.resolve({ data: { full_name: data.buyer_name as string | null } }),
     domainIds.length > 0
       ? admin.from("treatment_domains").select("name, name_en").in("id", domainIds)
       : Promise.resolve({ data: [] as { name: string; name_en: string | null }[] }),
@@ -86,7 +89,7 @@ export async function claimPackageGift(token: string): Promise<ClaimResult> {
   const admin = createAdminClient();
   const { data: gift } = await admin
     .from("package_gifts")
-    .select("id, package_id, package_name, domain_ids, sessions, price_per_session, sent_at, claimed_at")
+    .select("*")
     .eq("claim_token", token)
     .maybeSingle();
 
@@ -113,6 +116,8 @@ export async function claimPackageGift(token: string): Promise<ClaimResult> {
       package_id: gift.package_id,
       package_name: gift.package_name,
       domain_ids: (gift.domain_ids as string[]) ?? [],
+      // The package's specialty limit travels with the gift, when it has one.
+      ...(Array.isArray(gift.specialty_ids) ? { specialty_ids: gift.specialty_ids as string[] } : {}),
       total_sessions: sessions,
       remaining_sessions: sessions,
       price_per_session: Number(gift.price_per_session),

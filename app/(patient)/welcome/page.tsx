@@ -1,9 +1,11 @@
 "use client";
 
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Heart, Package, Sparkles } from "lucide-react";
 import { AuthLayout } from "@/components/shared/auth-layout";
+import { completeOnboarding } from "@/app/(public)/questionnaire/actions";
 
 /**
  * Post-verification landing — patient notes #14.
@@ -20,6 +22,13 @@ import { AuthLayout } from "@/components/shared/auth-layout";
 export default function WelcomePage() {
   const router = useRouter();
   const t = useTranslations("patient.welcome");
+
+  // Reaching this screen IS the end of registration. Accounts created before
+  // the OAuth fix still carry onboarding_completed = false, and middleware
+  // sent them back here on every visit; seeing it once now clears the flag.
+  useEffect(() => {
+    void completeOnboarding().catch(() => {});
+  }, []);
 
   const CHOICES = [
     {

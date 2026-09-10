@@ -356,9 +356,13 @@ function BookingCard({
               <RotateCw className="size-3.5" />
               {t("bookAgain")}
             </Link>
-            <div className="flex items-center justify-center flex-1 sm:w-full h-[40px] text-[14px] text-black">
-              {t("creditBalance", { amount: booking.price })}
-            </div>
+            {/* Only when a credit was actually issued — the green box the
+                wallet uses for credit, too. */}
+            {booking.creditAmount > 0 && (
+              <div className="flex items-center justify-center flex-1 sm:w-full h-[40px] rounded-[8px] bg-[#e0ffed] text-[14px] font-medium text-[#0d8a27]">
+                {t("creditBalance", { amount: booking.creditAmount })}
+              </div>
+            )}
           </>
         )}
       </div>

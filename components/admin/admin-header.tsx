@@ -34,21 +34,24 @@ const NAV_ITEMS = [
   { labelKey: "nav.categories", href: "/admin/categories" },
   { labelKey: "nav.packages", href: "/admin/packages" },
   { labelKey: "nav.articles", href: "/admin/articles" },
+  // Admin requirements 2026-09 — organizations were only in the avatar menu,
+  // which read as "there is no organizations section". Finance is new.
+  { labelKey: "nav.organizations", href: "/admin/organizations" },
+  { labelKey: "nav.finance", href: "/admin/finance" },
 ] as const;
 
-// Secondary admin sections — kept reachable via the avatar dropdown so the top
-// bar matches the Figma's 7-item nav.
+// Secondary admin sections — kept reachable via the avatar dropdown.
 const MORE_ITEMS = [
   // T81 — platform analytics: GMV, funnels, retention, per-therapist drill-down.
   { labelKey: "nav.analytics", href: "/admin/analytics" },
+  { labelKey: "nav.payouts", href: "/admin/payouts" },
+  // Admin requirements 2026-09 — the homepage's main texts, editable.
+  { labelKey: "nav.siteContent", href: "/admin/site-content" },
   { labelKey: "nav.reviews", href: "/admin/reviews" },
   { labelKey: "nav.refundRequests", href: "/admin/refund-requests" },
   { labelKey: "nav.specialties", href: "/admin/specialties" },
-  { labelKey: "nav.payouts", href: "/admin/payouts" },
   // T72 — who submitted a receipt this billing month and who hasn't.
   { labelKey: "nav.invoices", href: "/admin/invoices" },
-  // B2B #97/#98 — org accounts and their transactions.
-  { labelKey: "nav.organizations", href: "/admin/organizations" },
   { labelKey: "nav.b2bAnalytics", href: "/admin/b2b-analytics" },
   { labelKey: "nav.b2bSettings", href: "/admin/b2b-settings" },
 ] as const;
@@ -132,15 +135,15 @@ export function AdminHeader({
         </div>
 
         {/* Center: nav + Right: logo */}
-        <div className="flex items-center gap-[83px]">
+        <div className="flex items-center gap-12">
           {/* Nav items (RTL order) */}
-          <nav className="flex items-center gap-10">
+          <nav className="flex items-center gap-7">
             {NAV_ITEMS.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "relative text-[18px] text-foreground transition-colors hover:text-primary whitespace-nowrap",
+                  "relative text-[17px] text-foreground transition-colors hover:text-primary whitespace-nowrap",
                   isActive(item.href)
                     ? "font-semibold" // Demi-bold
                     : "font-light"
