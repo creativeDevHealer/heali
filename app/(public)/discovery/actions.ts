@@ -240,7 +240,9 @@ export async function searchPractitioners(
   if (params.packageId) {
     const { data: pkg } = await supabase
       .from("treatment_packages")
-      .select("domain_ids")
+      // `*` so the specialty limit is read without naming a column a database
+      // before the admin-panel migration doesn't have.
+      .select("*")
       .eq("id", params.packageId)
       .maybeSingle();
 
@@ -255,6 +257,13 @@ export async function searchPractitioners(
     const packageDomainIds = (pkg.domain_ids as string[] | null) ?? [];
     if (packageDomainIds.length > 0) {
       query = query.overlaps("domain_ids", packageDomainIds);
+    }
+    // A specialist package (client, 2026-09-11) — only therapists who offer at
+    // least one of its specialties. Heali All carries none, so it keeps
+    // everyone.
+    const packageSpecialtyIds = Array.isArray(pkg.specialty_ids) ? (pkg.specialty_ids as string[]) : [];
+    if (packageSpecialtyIds.length > 0) {
+      query = query.overlaps("specialty_ids", packageSpecialtyIds);
     }
   }
 

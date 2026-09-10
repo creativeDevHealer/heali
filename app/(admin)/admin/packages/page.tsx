@@ -71,13 +71,17 @@ export default function AdminPackagesPage() {
   const [domainIds, setDomainIds] = useState<string[]>([]);
   // Admin requirements 2026-09 — optionally narrowed to specific specialties.
   const [specialtyIds, setSpecialtyIds] = useState<string[]>([]);
+  // Client, 2026-09-11 — a package is either Heali All (any therapist) or a
+  // specialist package, usable only with therapists in its field.
+  const [scope, setScope] = useState<"all" | "specialist">("all");
   const [isSaving, setIsSaving] = useState(false);
 
   const resetForm = () => {
-    setName(""); setDesc(""); setNum("5"); setPrice("100"); setTheme("teal");
+    setName(""); setDesc(""); setNum("5"); setPrice("250"); setTheme("teal");
     setNameEn(""); setDescEn("");
     setDomainIds([]);
     setSpecialtyIds([]);
+    setScope("all");
     setEditingId(null);
   };
 
@@ -96,6 +100,7 @@ export default function AdminPackagesPage() {
     setTheme(pkg.gradientTheme);
     setDomainIds(pkg.domainIds);
     setSpecialtyIds(pkg.specialtyIds);
+    setScope(pkg.domainIds.length + pkg.specialtyIds.length > 0 ? "specialist" : "all");
     setShowModal(true);
   };
 
@@ -165,6 +170,14 @@ export default function AdminPackagesPage() {
     const s = salesById.get(id);
     return s ? s.purchases + s.gifts : 0;
   };
+  // Specialties are the narrower limit, so they name a specialist package when set.
+  const scopeNames = (pkg: Pkg) =>
+    (pkg.specialtyIds.length > 0
+      ? pkg.specialtyIds.map((id) => specialties.find((s) => s.id === id)?.name)
+      : pkg.domainIds.map((id) => domains.find((d) => d.id === id)?.name)
+    )
+      .filter(Boolean)
+      .join(", ") || "—";
 
   // Specialties are offered for the chosen treatment types, or all of them
   // when the package isn't limited by type.
@@ -177,10 +190,17 @@ export default function AdminPackagesPage() {
 
   const handleSave = async () => {
     if (!name.trim()) { toast.error(t("packages.errorNameRequired")); return; }
+    // A specialty that no longer belongs to a chosen type would be unreachable.
+    const keptSpecialties = scope === "all" ? [] : specialtyIds.filter((id) => specialtyOptions.some((s) => s.id === id));
+    const keptDomains = scope === "all" ? [] : domainIds;
+    // With nothing chosen a "specialist" package would be open to everyone —
+    // that is Heali All, and has to be chosen as such.
+    if (scope === "specialist" && keptDomains.length === 0 && keptSpecialties.length === 0) {
+      toast.error(tPanel("errorSpecialistTarget"));
+      return;
+    }
     setIsSaving(true);
     const supabase = createClient();
-    // A specialty that no longer belongs to a chosen type would be unreachable.
-    const keptSpecialties = specialtyIds.filter((id) => specialtyOptions.some((s) => s.id === id));
     const payload = {
       name,
       description: desc || null,
@@ -191,7 +211,7 @@ export default function AdminPackagesPage() {
       num_treatments: Number(num) || 5,
       price_per_treatment: price,
       gradient_theme: theme,
-      domain_ids: domainIds,
+      domain_ids: keptDomains,
       // Only sent once the column exists, so saving keeps working on a
       // database the migration hasn't reached yet.
       ...(supportsSpecialties ? { specialty_ids: keptSpecialties } : {}),
@@ -298,6 +318,11 @@ export default function AdminPackagesPage() {
                 <p className="text-[13px] text-white/80 mb-3 line-clamp-2">{pkg.displayDescription}</p>
                 <p className="text-[22px] font-bold">₪{pkg.pricePerTreatment} <span className="text-[13px] font-normal text-white/70">{t("packages.perSession")}</span></p>
                 <p className="text-[13px] text-white/70">{t("packages.sessionsCount", { count: pkg.numTreatments })}</p>
+                <p className="mt-2 inline-block rounded-full bg-white/20 px-2.5 py-0.5 text-[12px]">
+                  {pkg.domainIds.length + pkg.specialtyIds.length === 0
+                    ? tPanel("scopeAllBadge")
+                    : tPanel("scopeSpecialistBadge", { names: scopeNames(pkg) })}
+                </p>
                 <p className="mt-2 text-[13px] text-white/90">
                   {tPanel("soldTimes", { count: s ? s.purchases + s.gifts : 0 })}
                   {s && s.gifts > 0 ? ` · ${tPanel("gifts", { count: s.gifts })}` : ""}
@@ -347,26 +372,56 @@ export default function AdminPackagesPage() {
                 })}
               </p>
 
-              <CheckList
-                label={t("packages.domainsLabel")}
-                help={t("packages.domainsHelp")}
-                options={domains}
-                selected={domainIds}
-                onChange={setDomainIds}
-                selectAllLabel={tPanel("selectAll")}
-                clearLabel={tPanel("clearAll")}
-              />
+              {/* Client, 2026-09-11 — Heali All, or a specialist package that
+                  only therapists in its field can redeem. */}
+              <div className="flex flex-col gap-2">
+                <span className="text-[14px] text-black">{tPanel("scopeLabel")}</span>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {(["all", "specialist"] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      aria-pressed={scope === option}
+                      onClick={() => setScope(option)}
+                      className={`rounded-[10px] border px-3 py-2.5 text-start transition-colors ${
+                        scope === option ? "border-primary bg-primary/5" : "border-border-input hover:bg-[#f4f7f7]"
+                      }`}
+                    >
+                      <span className="block text-[14px] font-medium text-black">
+                        {option === "all" ? tPanel("scopeAll") : tPanel("scopeSpecialist")}
+                      </span>
+                      <span className="block text-[12px] text-muted-foreground">
+                        {option === "all" ? tPanel("scopeAllHelp") : tPanel("scopeSpecialistHelp")}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-              {supportsSpecialties && (
-                <CheckList
-                  label={tPanel("specialtiesLabel")}
-                  help={tPanel("specialtiesHelp")}
-                  options={specialtyOptions}
-                  selected={specialtyIds}
-                  onChange={setSpecialtyIds}
-                  selectAllLabel={tPanel("selectAll")}
-                  clearLabel={tPanel("clearAll")}
-                />
+              {scope === "specialist" && (
+                <>
+                  <CheckList
+                    label={t("packages.domainsLabel")}
+                    help={tPanel("domainsHelpSpecialist")}
+                    options={domains}
+                    selected={domainIds}
+                    onChange={setDomainIds}
+                    selectAllLabel={tPanel("selectAll")}
+                    clearLabel={tPanel("clearAll")}
+                  />
+
+                  {supportsSpecialties && (
+                    <CheckList
+                      label={tPanel("specialtiesLabel")}
+                      help={tPanel("specialtiesHelp")}
+                      options={specialtyOptions}
+                      selected={specialtyIds}
+                      onChange={setSpecialtyIds}
+                      selectAllLabel={tPanel("selectAll")}
+                      clearLabel={tPanel("clearAll")}
+                    />
+                  )}
+                </>
               )}
 
               <div className="flex flex-col gap-1">

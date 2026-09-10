@@ -4,7 +4,6 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
-import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -50,7 +49,8 @@ export default function AdminFinancePage() {
   const { mutate: saveSettings, isPending: isSaving } = useMutation({
     mutationFn: () =>
       saveFinanceSettings({
-        therapistSharePercent: Number(draft!.share),
+        commissionPercent: Number(draft!.commission),
+        vatPercent: Number(draft!.vat),
         packageSessionPayout: Number(draft!.packagePayout),
         payoutTermsDays: Number(draft!.terms),
       }),
@@ -74,16 +74,10 @@ export default function AdminFinancePage() {
           <Link href="/admin/payouts" className="text-primary hover:underline">
             {t("toPayouts")}
           </Link>
-          {/* Traffic and behaviour live in Google Analytics itself. */}
-          <a
-            href="https://analytics.google.com/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-primary hover:underline"
-          >
+          {/* Traffic and behaviour — the Google Analytics dashboard in the panel. */}
+          <Link href="/admin/web-analytics" className="text-primary hover:underline">
             {t("openGoogleAnalytics")}
-            <ExternalLink className="size-3.5" />
-          </a>
+          </Link>
         </div>
       </div>
 
@@ -219,8 +213,11 @@ export default function AdminFinancePage() {
           <Card title={t("settingsTitle")}>
             {draft ? (
               <div className="flex flex-wrap items-end gap-3">
-                <FormField label={t("settingShare")} htmlFor="finShare">
-                  <Input id="finShare" type="number" min={0} max={100} className="w-[140px]" value={draft.share} onChange={(e) => setDraft({ ...draft, share: e.target.value })} />
+                <FormField label={t("settingCommission")} htmlFor="finCommission">
+                  <Input id="finCommission" type="number" min={0} max={100} className="w-[140px]" value={draft.commission} onChange={(e) => setDraft({ ...draft, commission: e.target.value })} />
+                </FormField>
+                <FormField label={t("settingVat")} htmlFor="finVat">
+                  <Input id="finVat" type="number" min={0} max={100} className="w-[140px]" value={draft.vat} onChange={(e) => setDraft({ ...draft, vat: e.target.value })} />
                 </FormField>
                 <FormField label={t("settingPackagePayout")} htmlFor="finPkg">
                   <Input id="finPkg" type="number" min={0} className="w-[140px]" value={draft.packagePayout} onChange={(e) => setDraft({ ...draft, packagePayout: e.target.value })} />
@@ -235,15 +232,20 @@ export default function AdminFinancePage() {
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-x-8 gap-y-2 text-[14px]">
-                <span>{t("settingShare")}: <strong>{data.settings.therapistSharePercent}%</strong></span>
-                <span>{t("settingPackagePayout")}: <strong>{money(data.settings.packageSessionPayout)}</strong></span>
+                <span>{t("settingCommission")}: <strong>{t("commissionValue", { percent: data.settings.commissionPercent })}</strong></span>
+                <span>{t("settingVat")}: <strong>{data.settings.vatPercent}%</strong></span>
+                <span>
+                  {t("settingPackagePayout")}:{" "}
+                  <strong>{t("packagePayoutValue", { amount: money(data.settings.packageSessionPayout) })}</strong>
+                </span>
                 <span>{t("settingTerms")}: <strong>{data.settings.payoutTermsDays}</strong></span>
                 <Button
                   variant="secondary"
                   className="bg-[#f4f7f7]"
                   onClick={() =>
                     setDraft({
-                      share: String(data.settings.therapistSharePercent),
+                      commission: String(data.settings.commissionPercent),
+                      vat: String(data.settings.vatPercent),
                       packagePayout: String(data.settings.packageSessionPayout),
                       terms: String(data.settings.payoutTermsDays),
                     })

@@ -149,6 +149,29 @@ export function NotificationsPanel({ open, onClose, userId, role }: Notification
           }),
           href: "/my-treatments",
         };
+      // Bookings are never approved automatically (client, 2026-09-11), so the
+      // therapist is reminded while one waits — and the team is told.
+      case "booking_approval_reminder":
+        return {
+          title: t("approvalReminderTitle"),
+          description: t("approvalReminderDescription", {
+            name: String(payload.patientName || t("defaultPatientName")),
+            date: String(payload.scheduledDate ?? ""),
+            time: String(payload.scheduledTime ?? ""),
+          }),
+          href: "/dashboard",
+        };
+      case "booking_approval_overdue":
+        return {
+          title: t("approvalOverdueTitle"),
+          description: t("approvalOverdueDescription", {
+            practitioner: String(payload.practitionerName || t("defaultPractitionerName")),
+            patient: String(payload.patientName || t("defaultPatientName")),
+            date: String(payload.scheduledDate ?? ""),
+            time: String(payload.scheduledTime ?? ""),
+          }),
+          href: "/admin/treatments",
+        };
       case "practitioner_approval_stale":
         return {
           title: t("approvalStaleTitle"),

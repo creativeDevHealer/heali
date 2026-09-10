@@ -180,7 +180,10 @@ export function AssistantFlow({ initialMode }: { initialMode?: "ai" | "questions
         {/* P8 — the other door, always available */}
         <button
           type="button"
-          onClick={() => setStage("questions")}
+          onClick={() => {
+            trackEvent("assistant_start", { mode: "questions" });
+            setStage("questions");
+          }}
           className="text-center text-[15px] text-primary underline-offset-4 hover:underline"
         >
           {t("preferQuestions")}

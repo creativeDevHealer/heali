@@ -143,6 +143,7 @@ export function PackageActions({
     // decided anything.
     setStep("quantity");
     setOpen(true);
+    trackEvent("begin_checkout", { checkout_type: `package_${next}` });
   };
 
   const openChooser = () => {

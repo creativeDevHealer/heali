@@ -14,6 +14,12 @@ import {
   resolveCurrentPeriod,
   type BillingPeriod,
 } from "@/lib/income/period";
+import {
+  fetchPayoutSettings,
+  payoutBreakdown,
+  payoutForBooking,
+  vatStatusOf,
+} from "@/lib/payouts/amounts";
 
 interface ActionResult {
   success: boolean;
@@ -27,6 +33,10 @@ export interface IncomeSession {
   date: string;
   patientName: string;
   treatmentType: string;
+  /** What the patient paid for the session. */
+  price: number;
+  fromPackage: boolean;
+  /** What Heali pays the therapist for it. */
   amount: number;
 }
 
@@ -47,6 +57,9 @@ export interface IncomeSummary {
   bankComplete: boolean;
   sessions: IncomeSession[];
   totalAmount: number;
+  /** The payout rule in force, so the page can explain the amounts. */
+  commissionPercent: number;
+  packageSessionPayout: number;
   invoiceStatus: InvoiceStatus;
   /** T60 — true while the therapist is still approving last month's invoice. */
   isApprovalWindow: boolean;
@@ -85,7 +98,7 @@ export async function fetchIncome(): Promise<IncomeSummary | null> {
   const { period, isApprovalWindow } = resolveCurrentPeriod();
   const admin = createAdminClient();
 
-  const [{ data: business }, { data: bookings }, { data: invoices }] = await Promise.all([
+  const [{ data: business }, { data: bookings }, { data: invoices }, settings] = await Promise.all([
     admin
       .from("practitioner_bank_details")
       .select("business_number, vat_status, bank_name, bank_account_number, bank_branch_number, bank_number")
@@ -93,7 +106,7 @@ export async function fetchIncome(): Promise<IncomeSummary | null> {
       .maybeSingle(),
     admin
       .from("bookings")
-      .select("id, scheduled_date, price_at_booking, qr_scanned_at, users!bookings_patient_id_fkey ( full_name ), treatment_domains ( name, name_en )")
+      .select("id, scheduled_date, price_at_booking, patient_package_id, qr_scanned_at, users!bookings_patient_id_fkey ( full_name ), treatment_domains ( name, name_en )")
       .eq("practitioner_id", practitioner.profileId)
       .not("qr_scanned_at", "is", null)
       .gte("scheduled_date", period.start)
@@ -104,18 +117,25 @@ export async function fetchIncome(): Promise<IncomeSummary | null> {
       .select("id, period_start, period_end, sessions, amount, status, paid_at")
       .eq("practitioner_id", practitioner.profileId)
       .order("period_start", { ascending: false }),
+    fetchPayoutSettings(),
   ]);
 
+  // The same rule admin pays by: the price less Heali's commission and its VAT,
+  // or the fixed package-session amount.
+  const vatStatus = vatStatusOf(business?.vat_status);
   const sessions: IncomeSession[] = (bookings ?? []).map((b: Record<string, unknown>) => {
     const patient = b.users as unknown as { full_name: string | null } | null;
     const domain = b.treatment_domains as unknown as LocalisableName | null;
+    const amounts = payoutBreakdown(b, settings, vatStatus);
     return {
       id: b.id as string,
       date: b.scheduled_date as string,
       patientName: patient?.full_name ?? "—",
       // The therapist reads their own income table, so their language wins.
       treatmentType: localisedName(domain, locale) || "—",
-      amount: Number(b.price_at_booking) || 0,
+      price: amounts.price,
+      fromPackage: amounts.fromPackage,
+      amount: amounts.payout,
     };
   });
 
@@ -136,6 +156,8 @@ export async function fetchIncome(): Promise<IncomeSummary | null> {
     bankComplete,
     sessions,
     totalAmount,
+    commissionPercent: settings.commissionPercent,
+    packageSessionPayout: settings.packageSessionPayout,
     invoiceStatus: ((current?.status as InvoiceStatus) ?? "draft"),
     isApprovalWindow,
     approvalDeadline: approvalDeadline(period),
@@ -217,20 +239,29 @@ export async function approveInvoice(): Promise<ActionResult> {
     return { success: false, error: t("completeBankDetailsFirst") };
   }
 
-  const { data: bookings } = await admin
-    .from("bookings")
-    .select("price_at_booking")
-    .eq("practitioner_id", practitioner.profileId)
-    .not("qr_scanned_at", "is", null)
-    .gte("scheduled_date", period.start)
-    .lte("scheduled_date", period.end);
+  const [{ data: bookings }, { data: vatRow }, settings] = await Promise.all([
+    admin
+      .from("bookings")
+      .select("price_at_booking, patient_package_id")
+      .eq("practitioner_id", practitioner.profileId)
+      .not("qr_scanned_at", "is", null)
+      .gte("scheduled_date", period.start)
+      .lte("scheduled_date", period.end),
+    admin
+      .from("practitioner_bank_details")
+      .select("vat_status")
+      .eq("practitioner_id", practitioner.profileId)
+      .maybeSingle(),
+    fetchPayoutSettings(),
+  ]);
 
   const sessions = bookings?.length ?? 0;
   if (sessions === 0) {
     return { success: false, error: t("noVerifiedSessionsInPeriod") };
   }
+  const vatStatus = vatStatusOf(vatRow?.vat_status);
   const amount = Number(
-    (bookings ?? []).reduce((sum, b) => sum + (Number(b.price_at_booking) || 0), 0).toFixed(2)
+    (bookings ?? []).reduce((sum, b) => sum + payoutForBooking(b, settings, vatStatus), 0).toFixed(2)
   );
 
   const { error } = await admin.from("practitioner_invoices").upsert(

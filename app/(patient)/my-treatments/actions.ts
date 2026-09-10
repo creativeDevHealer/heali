@@ -7,6 +7,7 @@ import { sendEmail } from "@/lib/email/client";
 import { localeForUser } from "@/lib/email/locale";
 import { bookingCanceledEmail } from "@/lib/email/templates";
 import { removeBookingFromTherapistCalendar } from "@/lib/google/events";
+import { inngest } from "@/lib/inngest/client";
 import { getLocale, getTranslations } from "next-intl/server";
 import { TAXONOMY_NAME_COLUMNS, localisedNameMap } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
@@ -384,6 +385,17 @@ export async function rescheduleBooking(
   // Back to pending, so the old slot comes off the therapist's Google
   // Calendar; the new one is added when they approve it.
   await removeBookingFromTherapistCalendar(bookingId);
+
+  // It waits for the therapist again, so the approval reminders start over
+  // for the new time. No-op without INNGEST_EVENT_KEY.
+  try {
+    await inngest.send({
+      name: "booking/awaiting-approval",
+      data: { bookingId, scheduledDate: newDate, scheduledTime: newTime },
+    });
+  } catch (err) {
+    console.error("[rescheduleBooking] inngest send failed:", err);
+  }
 
   return { success: true };
 }

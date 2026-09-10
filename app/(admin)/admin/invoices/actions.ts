@@ -11,6 +11,7 @@ import {
   type BillingPeriod,
 } from "@/lib/income/period";
 import { emailDirection, localeForUser } from "@/lib/email/locale";
+import { fetchPayoutSettings, fetchVatStatuses, payoutForBooking } from "@/lib/payouts/amounts";
 import type { Locale } from "@/i18n/request";
 import { getTranslations } from "next-intl/server";
 
@@ -63,10 +64,10 @@ export async function fetchInvoiceTracking(periodStart?: string): Promise<Invoic
   const period = periodStart ? periodFromIso(periodStart) : resolveCurrentPeriod().period;
   const admin = createAdminClient();
 
-  const [{ data: bookings }, { data: invoices }] = await Promise.all([
+  const [{ data: bookings }, { data: invoices }, settings, vatStatuses] = await Promise.all([
     admin
       .from("bookings")
-      .select("practitioner_id, price_at_booking")
+      .select("practitioner_id, price_at_booking, patient_package_id")
       .not("qr_scanned_at", "is", null)
       .gte("scheduled_date", period.start)
       .lte("scheduled_date", period.end),
@@ -74,14 +75,18 @@ export async function fetchInvoiceTracking(periodStart?: string): Promise<Invoic
       .from("practitioner_invoices")
       .select("id, practitioner_id, sessions, amount, status, submitted_at, paid_at")
       .eq("period_start", period.start),
+    fetchPayoutSettings(),
+    fetchVatStatuses(),
   ]);
 
+  // What the therapist is owed, not what the patient paid — the same rule the
+  // therapist's own income page and invoice use.
   const earned = new Map<string, { sessions: number; amount: number }>();
   for (const b of bookings ?? []) {
     const key = b.practitioner_id as string;
     const entry = earned.get(key) ?? { sessions: 0, amount: 0 };
     entry.sessions++;
-    entry.amount += Number(b.price_at_booking) || 0;
+    entry.amount += payoutForBooking(b, settings, vatStatuses.get(key) ?? "unknown");
     earned.set(key, entry);
   }
 

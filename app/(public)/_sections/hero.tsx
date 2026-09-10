@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchSearchSuggestions, type SearchSuggestion } from "@/lib/search/actions";
 import type { SiteCopy, SiteCopyKey } from "@/lib/settings/site-copy-slots";
 import { useLocale, useTranslations } from "next-intl";
+import { trackEvent } from "@/lib/analytics/events";
 
 const HERO_VIDEOS = ["/videos/hero-1.mp4", "/videos/hero-2.mp4", "/videos/hero-3.mp4"];
 
@@ -50,6 +51,7 @@ export function Hero({ copy }: { copy?: SiteCopy } = {}) {
   const submitSearch = (value: string) => {
     const q = value.trim();
     setSuggestOpen(false);
+    if (q) trackEvent("search", { search_term: q });
     router.push(q ? `/discovery?search=${encodeURIComponent(q)}` : "/discovery");
   };
 
@@ -57,6 +59,7 @@ export function Hero({ copy }: { copy?: SiteCopy } = {}) {
   // opens their profile.
   const openSuggestion = (suggestion: SearchSuggestion) => {
     setSuggestOpen(false);
+    trackEvent("select_content", { content_type: suggestion.kind, item_id: suggestion.id });
     const id = encodeURIComponent(suggestion.id);
     if (suggestion.kind === "domain") router.push(`/discovery?domainId=${id}`);
     else if (suggestion.kind === "specialty") router.push(`/discovery?specialtyId=${id}`);

@@ -44,6 +44,8 @@ const NAV_ITEMS = [
 const MORE_ITEMS = [
   // T81 — platform analytics: GMV, funnels, retention, per-therapist drill-down.
   { labelKey: "nav.analytics", href: "/admin/analytics" },
+  // Client 2026-09-11 — the Google Analytics dashboard, inside the panel.
+  { labelKey: "nav.webAnalytics", href: "/admin/web-analytics" },
   { labelKey: "nav.payouts", href: "/admin/payouts" },
   // Admin requirements 2026-09 — the homepage's main texts, editable.
   { labelKey: "nav.siteContent", href: "/admin/site-content" },

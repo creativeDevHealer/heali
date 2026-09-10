@@ -718,13 +718,13 @@ export async function createBooking(
     console.error("[createBooking] practitioner email failed:", err);
   }
 
-  // #31 / #52 — start the 24h clock. If the practitioner doesn't respond the
-  // Inngest handler confirms the booking automatically, which is what the
-  // patient is promised on the summary screen. No-op without INNGEST_EVENT_KEY.
+  // The client (2026-09-11): a booking is never confirmed on the therapist's
+  // behalf. It waits for them, and they — then the Heali team — are reminded
+  // while it does. No-op without INNGEST_EVENT_KEY.
   try {
     await inngest.send({
-      name: "booking/created",
-      data: { bookingId: data.id },
+      name: "booking/awaiting-approval",
+      data: { bookingId: data.id, scheduledDate, scheduledTime },
     });
   } catch (err) {
     console.error("[createBooking] inngest send failed:", err);

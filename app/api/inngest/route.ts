@@ -3,7 +3,7 @@ import { inngest } from "@/lib/inngest/client";
 import {
   sendSurveyAfterScan,
   practitionerApprovalReminder,
-  autoApproveBookingAfter24h,
+  bookingApprovalReminders,
 } from "@/lib/inngest/functions";
 import {
   chargeMonthlyRetainers,
@@ -35,7 +35,7 @@ export const { GET, POST, PUT } = serve({
   functions: [
     sendSurveyAfterScan,
     practitionerApprovalReminder,
-    autoApproveBookingAfter24h,
+    bookingApprovalReminders,
     chargeMonthlyRetainers,
     dispatchScheduledGifts,
     orgOnboardingNudge,

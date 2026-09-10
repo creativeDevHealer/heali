@@ -9,6 +9,7 @@ import {
   PAYABLE_BOOKING_STATUS,
   PAYABLE_PAYMENT_STATUSES,
   fetchPayoutSettings,
+  fetchVatStatuses,
   payoutDueDate,
   payoutForBooking,
   writePayoutSettings,
@@ -90,7 +91,11 @@ export async function fetchFinanceOverview(params: {
   await requireAdmin();
   const locale = (await getLocale()) as Locale;
   const admin = createAdminClient();
-  const settings = await fetchPayoutSettings();
+  const [settings, vatStatuses] = await Promise.all([fetchPayoutSettings(), fetchVatStatuses()]);
+  // A package session pays a VAT-registered therapist more, so every amount
+  // below is worked out with that therapist's own VAT status.
+  const owe = (b: Record<string, unknown>) =>
+    payoutForBooking(b, settings, vatStatuses.get(b.practitioner_id as string) ?? "unknown");
   const projectionTermsDays =
     params.termsDaysOverride != null && Number.isFinite(params.termsDaysOverride)
       ? Math.max(0, Math.round(params.termsDaysOverride))
@@ -160,7 +165,7 @@ export async function fetchFinanceOverview(params: {
       .reduce((s, c) => s + (Number(c.amount) || 0), 0);
   const therapistCost = rangeBookings
     .filter(payable)
-    .reduce((s, b) => s + payoutForBooking(b, settings), 0);
+    .reduce((s, b) => s + owe(b), 0);
   const totalRevenue = bookingRevenue + packageRevenue + businessRevenue;
 
   // ── This month ───────────────────────────────────────────────────────
@@ -178,9 +183,9 @@ export async function fetchFinanceOverview(params: {
   for (const b of unpaid) {
     const due = payoutDueDate(b.scheduled_date as string, settings.payoutTermsDays);
     if (due <= monthEnd) {
-      payoutsDue += payoutForBooking(b, settings);
+      payoutsDue += owe(b);
       payoutsDueSessions += 1;
-      if (due < today) overdue += payoutForBooking(b, settings);
+      if (due < today) overdue += owe(b);
     }
   }
 
@@ -195,14 +200,14 @@ export async function fetchFinanceOverview(params: {
   };
   for (const b of unpaid) {
     const entry = bucket(payoutDueDate(b.scheduled_date as string, projectionTermsDays).slice(0, 7));
-    entry.owed += payoutForBooking(b, settings);
+    entry.owed += owe(b);
     entry.owedSessions += 1;
   }
   // Confirmed sessions still to come will be owed once they happen.
   for (const b of allBookings) {
     if (b.status !== "confirmed" || (b.scheduled_date as string) < today) continue;
     const entry = bucket(payoutDueDate(b.scheduled_date as string, projectionTermsDays).slice(0, 7));
-    entry.expected += payoutForBooking(b, settings);
+    entry.expected += owe(b);
     entry.expectedSessions += 1;
   }
 
@@ -278,11 +283,15 @@ export async function saveFinanceSettings(
 ): Promise<{ success: boolean; error?: string }> {
   await requireAdmin();
   const t = await getTranslations("adminPanel.finance");
-  const share = Number(settings.therapistSharePercent);
+  const commission = Number(settings.commissionPercent);
+  const vat = Number(settings.vatPercent);
   const packagePayout = Number(settings.packageSessionPayout);
   const terms = Number(settings.payoutTermsDays);
-  if (!Number.isFinite(share) || share < 0 || share > 100) {
-    return { success: false, error: t("errorShare") };
+  if (!Number.isFinite(commission) || commission < 0 || commission > 100) {
+    return { success: false, error: t("errorCommission") };
+  }
+  if (!Number.isFinite(vat) || vat < 0 || vat > 100) {
+    return { success: false, error: t("errorVat") };
   }
   if (!Number.isFinite(packagePayout) || packagePayout < 0) {
     return { success: false, error: t("errorPackagePayout") };
@@ -291,7 +300,8 @@ export async function saveFinanceSettings(
     return { success: false, error: t("errorTerms") };
   }
   const ok = await writePayoutSettings({
-    therapistSharePercent: share,
+    commissionPercent: commission,
+    vatPercent: vat,
     packageSessionPayout: packagePayout,
     payoutTermsDays: terms,
   });

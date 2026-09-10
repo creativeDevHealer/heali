@@ -10,8 +10,10 @@ import {
   PAYABLE_BOOKING_STATUS,
   PAYABLE_PAYMENT_STATUSES,
   fetchPayoutSettings,
+  payoutBreakdown,
   payoutDueDate,
-  payoutForBooking,
+  vatStatusOf,
+  type VatStatus,
 } from "@/lib/payouts/amounts";
 
 /**
@@ -19,8 +21,9 @@ import {
  * organised by the month the treatments happened ("treatments performed in
  * August"), marked paid session by session, and exportable to Excel.
  *
- * Amounts follow the payout rule in lib/payouts/amounts.ts (therapist share or
- * the fixed package-session amount), not the full session price.
+ * Amounts follow the payout rule in lib/payouts/amounts.ts — the price less
+ * Heali's commission and its VAT, or the fixed package-session amount (plus VAT
+ * for a VAT-registered therapist) — never the full session price.
  */
 
 export interface PayoutSession {
@@ -29,6 +32,10 @@ export interface PayoutSession {
   scheduledDate: string;
   domainName: string;
   price: number;
+  /** Heali's commission including its VAT; zero for a package session. */
+  commission: number;
+  /** VAT added to the therapist's amount (package session, VAT-registered). */
+  vat: number;
   payout: number;
   paidWithPackage: boolean;
   dueDate: string;
@@ -38,6 +45,7 @@ export interface PayoutSession {
 export interface PayoutTherapistGroup {
   practitionerId: string;
   practitionerName: string;
+  vatStatus: VatStatus;
   bankName: string;
   bankNumber: string;
   bankBranchNumber: string;
@@ -60,6 +68,8 @@ export interface PayoutsView {
   /** Every treatment month that has payable sessions, newest first. */
   availableMonths: string[];
   termsDays: number;
+  commissionPercent: number;
+  vatPercent: number;
 }
 
 interface ActionResult {
@@ -72,6 +82,8 @@ function monthBounds(month: string): { from: string; to: string } {
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
   return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, "0")}` };
 }
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 async function loadPayouts(month: string, includePaid: boolean): Promise<PayoutsView> {
   const admin = createAdminClient();
@@ -103,13 +115,26 @@ async function loadPayouts(month: string, includePaid: boolean): Promise<Payouts
       .in("payment_status", [...PAYABLE_PAYMENT_STATUSES]),
     admin.from("treatment_domains").select("id, name, name_en"),
   ]);
+  const rows = (bookings ?? []) as Record<string, unknown>[];
+
+  // Bank details and VAT status live in an admin-only table. The VAT status
+  // decides the amount, so it is read before anything is summed.
+  const ids = [...new Set(rows.map((r) => r.practitioner_id as string))];
+  const { data: banks } =
+    ids.length > 0
+      ? await admin
+          .from("practitioner_bank_details")
+          .select("practitioner_id, vat_status, bank_name, bank_account_number, bank_branch_number, bank_number")
+          .in("practitioner_id", ids)
+      : { data: [] };
+  const bankById = new Map((banks ?? []).map((b) => [b.practitioner_id as string, b]));
 
   const domainName = new Map(
     (domains ?? []).map((d) => [d.id as string, localisedName(d as { name: string; name_en?: string | null }, locale)])
   );
 
   const months = new Map<string, PayoutMonthGroup>();
-  for (const row of (bookings ?? []) as Record<string, unknown>[]) {
+  for (const row of rows) {
     const monthKey = (row.scheduled_date as string).slice(0, 7);
     const group =
       months.get(monthKey) ??
@@ -126,13 +151,15 @@ async function loadPayouts(month: string, includePaid: boolean): Promise<Payouts
     const practitionerId = row.practitioner_id as string;
     let therapist = group.therapists.find((t) => t.practitionerId === practitionerId);
     if (!therapist) {
+      const bank = bankById.get(practitionerId);
       therapist = {
         practitionerId,
         practitionerName: profile.users?.full_name || profile.display_name || "—",
-        bankName: "",
-        bankNumber: "",
-        bankBranchNumber: "",
-        bankAccountNumber: "",
+        vatStatus: vatStatusOf(bank?.vat_status),
+        bankName: (bank?.bank_name as string) ?? "",
+        bankNumber: (bank?.bank_number as string) ?? "",
+        bankBranchNumber: (bank?.bank_branch_number as string) ?? "",
+        bankAccountNumber: (bank?.bank_account_number as string) ?? "",
         sessions: [],
         owed: 0,
         paid: 0,
@@ -140,48 +167,30 @@ async function loadPayouts(month: string, includePaid: boolean): Promise<Payouts
       group.therapists.push(therapist);
     }
 
-    const payout = payoutForBooking(row, settings);
+    const amounts = payoutBreakdown(row, settings, therapist.vatStatus);
     const paidOutAt = (row.paid_out_at as string) ?? null;
     therapist.sessions.push({
       bookingId: row.id as string,
       patientName: (row.patient as { full_name: string } | null)?.full_name ?? "—",
       scheduledDate: row.scheduled_date as string,
       domainName: domainName.get(row.domain_id as string) ?? "—",
-      price: Number(row.price_at_booking) || 0,
-      payout,
-      paidWithPackage: Boolean(row.patient_package_id),
+      price: amounts.price,
+      commission: round2(amounts.commission + amounts.commissionVat),
+      vat: amounts.vat,
+      payout: amounts.payout,
+      paidWithPackage: amounts.fromPackage,
       dueDate: payoutDueDate(row.scheduled_date as string, settings.payoutTermsDays),
       paidOutAt,
     });
     if (paidOutAt) {
-      therapist.paid += payout;
-      group.paid += payout;
+      therapist.paid += amounts.payout;
+      group.paid += amounts.payout;
     } else {
-      therapist.owed += payout;
-      group.owed += payout;
+      therapist.owed += amounts.payout;
+      group.owed += amounts.payout;
     }
   }
 
-  // Bank details live in an admin-only table — merged in for every therapist shown.
-  const ids = [...new Set([...months.values()].flatMap((m) => m.therapists.map((t) => t.practitionerId)))];
-  if (ids.length > 0) {
-    const { data: banks } = await admin
-      .from("practitioner_bank_details")
-      .select("practitioner_id, bank_name, bank_account_number, bank_branch_number, bank_number")
-      .in("practitioner_id", ids);
-    const byId = new Map((banks ?? []).map((b) => [b.practitioner_id as string, b]));
-    for (const group of months.values()) {
-      for (const t of group.therapists) {
-        const bank = byId.get(t.practitionerId);
-        t.bankName = (bank?.bank_name as string) ?? "";
-        t.bankNumber = (bank?.bank_number as string) ?? "";
-        t.bankBranchNumber = (bank?.bank_branch_number as string) ?? "";
-        t.bankAccountNumber = (bank?.bank_account_number as string) ?? "";
-      }
-    }
-  }
-
-  const round2 = (n: number) => Math.round(n * 100) / 100;
   const sortedMonths = [...months.values()]
     .map((m) => ({
       ...m,
@@ -201,7 +210,13 @@ async function loadPayouts(month: string, includePaid: boolean): Promise<Payouts
     ),
   ].sort((a, b) => b.localeCompare(a));
 
-  return { months: sortedMonths, availableMonths, termsDays: settings.payoutTermsDays };
+  return {
+    months: sortedMonths,
+    availableMonths,
+    termsDays: settings.payoutTermsDays,
+    commissionPercent: settings.commissionPercent,
+    vatPercent: settings.vatPercent,
+  };
 }
 
 /** `month` is YYYY-MM, or "" for every month. */
@@ -242,6 +257,12 @@ export async function exportPayoutsXlsx(params: {
   const locale = (await getLocale()) as Locale;
   const view = await loadPayouts(params.month, params.includePaid);
 
+  const vatLabel: Record<VatStatus, string> = {
+    exempt: tx("vatExempt"),
+    registered: tx("vatRegistered"),
+    unknown: tx("vatUnknown"),
+  };
+
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Heali";
   const sheet = workbook.addWorksheet(tx("sheetName"), {
@@ -250,11 +271,14 @@ export async function exportPayoutsXlsx(params: {
   sheet.columns = [
     { header: tx("xTreatmentMonth"), key: "month", width: 14 },
     { header: tx("xTherapist"), key: "therapist", width: 22 },
+    { header: tx("xVatStatus"), key: "vatStatus", width: 14 },
     { header: tx("xPatient"), key: "patient", width: 22 },
     { header: tx("xDate"), key: "date", width: 13 },
     { header: tx("xTreatment"), key: "treatment", width: 20 },
     { header: tx("xPaidWith"), key: "paidWith", width: 12 },
     { header: tx("xPrice"), key: "price", width: 11 },
+    { header: tx("xCommission"), key: "commission", width: 16 },
+    { header: tx("xVat"), key: "vat", width: 11 },
     { header: tx("xPayout"), key: "payout", width: 13 },
     { header: tx("xDue"), key: "due", width: 13 },
     { header: tx("xPaidOut"), key: "paidOut", width: 13 },
@@ -270,11 +294,14 @@ export async function exportPayoutsXlsx(params: {
         sheet.addRow({
           month: month.month,
           therapist: therapist.practitionerName,
+          vatStatus: vatLabel[therapist.vatStatus],
           patient: s.patientName,
           date: s.scheduledDate,
           treatment: s.domainName,
           paidWith: s.paidWithPackage ? tx("xPackage") : tx("xCard"),
           price: s.price,
+          commission: s.commission,
+          vat: s.vat,
           payout: s.payout,
           due: s.dueDate,
           paidOut: s.paidOutAt ? s.paidOutAt.slice(0, 10) : "",
@@ -285,8 +312,9 @@ export async function exportPayoutsXlsx(params: {
       }
     }
   }
-  sheet.getColumn("price").numFmt = "#,##0.00";
-  sheet.getColumn("payout").numFmt = "#,##0.00";
+  for (const key of ["price", "commission", "vat", "payout"]) {
+    sheet.getColumn(key).numFmt = "#,##0.00";
+  }
 
   const buffer = await workbook.xlsx.writeBuffer();
   return {

@@ -154,6 +154,7 @@ function BookingPageContent() {
   const handleBook = async () => {
     if (!selectedDate || !selectedTime) return;
     setStep("summary");
+    trackEvent("begin_checkout", { checkout_type: "booking", practitioner_id: practitionerId });
 
     // P64.1 — load the applicable packages when the summary opens, since the
     // treatment type isn't settled until then.

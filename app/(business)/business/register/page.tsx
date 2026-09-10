@@ -87,6 +87,8 @@ function RegisterInner() {
         return;
       }
       trackEvent("sign_up", { method: "email", role: "organization" });
+      // An organisation registering is a B2B lead as well as a sign-up.
+      trackEvent("generate_lead", { lead_source: "business_register" });
       // A new account confirms its address first; the code screen then
       // continues straight to the organisation.
       if (result.needsVerification) {

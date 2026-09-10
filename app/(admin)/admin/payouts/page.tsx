@@ -17,6 +17,12 @@ import {
   type PayoutTherapistGroup,
 } from "./actions";
 
+const VAT_LABEL_KEYS: Record<PayoutTherapistGroup["vatStatus"], string> = {
+  exempt: "vatExempt",
+  registered: "vatRegistered",
+  unknown: "vatUnknown",
+};
+
 /**
  * Payouts — admin requirements, 2026-09 (section 4). Everyone to pay, by the
  * month the treatments were performed; paid session by session; Excel export.
@@ -159,7 +165,20 @@ export default function AdminPayoutsPage() {
                     <div key={therapist.practitionerId} className="rounded-[12px] border border-border bg-white p-5">
                       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                         <div>
-                          <h3 className="text-[17px] font-semibold text-black">{therapist.practitionerName}</h3>
+                          <h3 className="flex flex-wrap items-center gap-2 text-[17px] font-semibold text-black">
+                            {therapist.practitionerName}
+                            <span
+                              className={cn(
+                                "rounded-full px-2.5 py-0.5 text-[12px] font-normal",
+                                therapist.vatStatus === "unknown" ? "bg-[#FFF4D6] text-[#9A6700]" : "bg-[#f4f7f7] text-foreground"
+                              )}
+                            >
+                              {t(VAT_LABEL_KEYS[therapist.vatStatus])}
+                            </span>
+                          </h3>
+                          {therapist.vatStatus === "unknown" && (
+                            <p className="text-[13px] text-[#9A6700]">{t("vatUnknownHint")}</p>
+                          )}
                           {hasBank ? (
                             <p className="text-[13px] text-muted-foreground" dir="ltr">
                               {[therapist.bankName || therapist.bankNumber, therapist.bankBranchNumber, therapist.bankAccountNumber].filter(Boolean).join(" · ")}
@@ -190,6 +209,7 @@ export default function AdminPayoutsPage() {
                               <th className="py-2 text-start font-medium">{t("colPatient")}</th>
                               <th className="py-2 text-start font-medium">{t("colTreatment")}</th>
                               <th className="py-2 text-start font-medium">{t("colPrice")}</th>
+                              <th className="py-2 text-start font-medium">{t("colCommission")}</th>
                               <th className="py-2 text-start font-medium">{t("colPayout")}</th>
                               <th className="py-2 text-start font-medium">{t("colDue")}</th>
                               <th className="py-2 text-start font-medium">{t("colStatus")}</th>
@@ -216,7 +236,17 @@ export default function AdminPayoutsPage() {
                                   {s.paidWithPackage && <span className="ms-1 text-[12px]">({t("fromPackage")})</span>}
                                 </td>
                                 <td className="py-2 tabular-nums text-muted-foreground">{money(s.price)}</td>
-                                <td className="py-2 tabular-nums font-medium text-black">{money(s.payout)}</td>
+                                <td className="py-2 tabular-nums text-muted-foreground">
+                                  {s.paidWithPackage ? "—" : money(s.commission)}
+                                </td>
+                                <td className="py-2 tabular-nums font-medium text-black">
+                                  {money(s.payout)}
+                                  {s.vat > 0 && (
+                                    <span className="block text-[12px] font-normal text-muted-foreground">
+                                      {t("includesVat", { amount: money(s.vat) })}
+                                    </span>
+                                  )}
+                                </td>
                                 <td className="py-2 tabular-nums text-muted-foreground">{s.dueDate}</td>
                                 <td className="py-2">
                                   {s.paidOutAt ? (

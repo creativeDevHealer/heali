@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatIsoDate, formatPeriodLabel, resolveCurrentPeriod } from "@/lib/income/period";
+import { fetchPayoutSettings, payoutForBooking, vatStatusOf } from "@/lib/payouts/amounts";
 import { PrintButton } from "./print-button";
 
 /**
@@ -53,7 +54,7 @@ export default async function InvoiceDocumentPage() {
       .maybeSingle(),
     admin
       .from("bookings")
-      .select("id, price_at_booking")
+      .select("id, price_at_booking, patient_package_id")
       .eq("practitioner_id", profile.id)
       .not("qr_scanned_at", "is", null)
       .gte("scheduled_date", period.start)
@@ -67,16 +68,20 @@ export default async function InvoiceDocumentPage() {
   ]);
 
   // A submitted invoice shows the frozen numbers; a draft reflects the sessions
-  // as they stand right now.
+  // as they stand right now — at what Heali pays, not what the patient paid.
   const sessions = invoice?.sessions ?? bookings?.length ?? 0;
-  const amount =
-    invoice?.amount !== undefined && invoice?.amount !== null
-      ? Number(invoice.amount)
-      : Number(
-          (bookings ?? [])
-            .reduce((sum, b) => sum + (Number(b.price_at_booking) || 0), 0)
-            .toFixed(2)
-        );
+  let amount: number;
+  if (invoice?.amount !== undefined && invoice?.amount !== null) {
+    amount = Number(invoice.amount);
+  } else {
+    const settings = await fetchPayoutSettings();
+    const vatStatus = vatStatusOf(business?.vat_status);
+    amount = Number(
+      (bookings ?? [])
+        .reduce((sum, b) => sum + payoutForBooking(b, settings, vatStatus), 0)
+        .toFixed(2)
+    );
+  }
   const pricePerSession = sessions > 0 ? Number((amount / sessions).toFixed(2)) : 0;
 
   const owner = profile.users as unknown as { full_name: string | null };

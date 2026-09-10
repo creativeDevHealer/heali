@@ -8,6 +8,7 @@ import { StartConversationButton } from "@/components/messaging/start-conversati
 import { firstNameOf } from "@/components/shared/practitioner-card";
 import { generateWazeLink } from "@/lib/utils/calendar-link";
 import { getLocale, getTranslations } from "next-intl/server";
+import { TrackOnMount } from "@/components/analytics/track-on-mount";
 import { fetchPractitionerById, fetchPractitionerReviews, fetchSimilarPractitioners, fetchPractitionerCertificates, fetchPractitionerArticles, fetchPractitionerOfferings, fetchPackageSessionPrice } from "./actions";
 
 interface PageProps {
@@ -62,6 +63,11 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
 
   return (
     <div className="min-h-screen bg-[#fafafa]">
+      {/* GA — a profile view is the "view_item" of this marketplace. */}
+      <TrackOnMount
+        event="view_item"
+        params={{ item_id: id, item_name: practitioner.name, item_category: "therapist" }}
+      />
       <div className="mx-auto max-w-[1440px] px-4 md:px-[30px] py-6 md:py-10">
         {/* Back button */}
         <Link

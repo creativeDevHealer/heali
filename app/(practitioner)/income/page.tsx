@@ -170,6 +170,9 @@ export default function IncomePage() {
           <p className="mt-1 text-[14px] text-muted-foreground">{t("totalDue")}</p>
         </div>
       </div>
+      <p className="-mt-2 text-[13px] text-muted-foreground">
+        {t("payoutRuleNote", { percent: data.commissionPercent, amount: data.packageSessionPayout })}
+      </p>
 
       {/* T62 */}
       <section className="rounded-[14px] border border-border bg-white">
@@ -188,6 +191,7 @@ export default function IncomePage() {
                   <th className="px-5 py-3 text-start font-normal">{t("colDate")}</th>
                   <th className="px-5 py-3 text-start font-normal">{t("colPatient")}</th>
                   <th className="px-5 py-3 text-start font-normal">{t("colTreatmentType")}</th>
+                  <th className="px-5 py-3 text-start font-normal">{t("colSessionPrice")}</th>
                   <th className="px-5 py-3 text-start font-normal">{t("colAmount")}</th>
                   <th className="px-5 py-3 text-start font-normal">{t("colStatus")}</th>
                 </tr>
@@ -199,7 +203,13 @@ export default function IncomePage() {
                       {formatIsoDate(session.date)}
                     </td>
                     <td className="px-5 py-3 text-foreground">{session.patientName}</td>
-                    <td className="px-5 py-3 text-muted-foreground">{session.treatmentType}</td>
+                    <td className="px-5 py-3 text-muted-foreground">
+                      {session.treatmentType}
+                      {session.fromPackage && (
+                        <span className="ms-1 text-[12px]">({t("sessionFromPackage")})</span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3 tabular-nums text-muted-foreground">₪{session.price}</td>
                     <td className="px-5 py-3 tabular-nums text-foreground">₪{session.amount}</td>
                     <td className="px-5 py-3">
                       <span className="rounded-full bg-[#e0ffed] px-2.5 py-0.5 text-[12px] font-medium text-[#0d8a27]">

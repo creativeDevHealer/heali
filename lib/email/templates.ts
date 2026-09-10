@@ -194,6 +194,84 @@ export function practitionerNewBookingEmail(params: {
   };
 }
 
+function hoursLabel(hours: number, he: boolean): string {
+  if (he) return hours === 1 ? "שעה" : hours === 2 ? "שעתיים" : `${hours} שעות`;
+  return hours === 1 ? "an hour" : `${hours} hours`;
+}
+
+/**
+ * The reminder a therapist gets while a booking waits for them — bookings are
+ * never approved automatically (client, 2026-09-11).
+ */
+export function practitionerApprovalReminderEmail(params: {
+  practitionerName: string;
+  patientName: string;
+  domain: string;
+  date: string;
+  time: string;
+  hoursWaiting: number;
+  dashboardUrl: string;
+  locale?: Locale;
+}) {
+  const he = params.locale !== "en";
+  const waited = hoursLabel(params.hoursWaiting, he);
+  return {
+    subject: he
+      ? `תזכורת: טיפול ממתין לאישורך — ${params.date} ${params.time}`
+      : `Reminder: a booking is waiting for your approval — ${params.date} ${params.time}`,
+    html: `
+      <div dir="${emailDirection(params.locale ?? "he")}" style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+        <h1 style="color: #21544E;">${he ? "טיפול ממתין לאישורך" : "A booking is waiting for you"}</h1>
+        <p>${he ? `שלום ${params.practitionerName},` : `Hi ${params.practitionerName},`}</p>
+        <p>${he
+          ? `<strong>${params.patientName}</strong> ממתין/ה ${waited} לאישור הטיפול${params.domain ? ` (${params.domain})` : ""}.`
+          : `<strong>${params.patientName}</strong> has been waiting ${waited} for you to approve their${params.domain ? ` ${params.domain}` : ""} session.`}</p>
+        <p><strong>${he ? "תאריך:" : "Date:"}</strong> ${params.date}</p>
+        <p><strong>${he ? "שעה:" : "Time:"}</strong> ${params.time}</p>
+        <p>${he
+          ? "הטיפול לא מאושר עד שתאשר/י אותו, והמטופל/ת ממתין/ה לתשובה. נא לאשר או לדחות בהקדם."
+          : "The session isn't confirmed until you approve it, and your patient is waiting to hear back. Please approve or decline it soon."}</p>
+        <a href="${params.dashboardUrl}" style="display:inline-block;padding:12px 24px;background:#7DE4A8;color:#08190C;border-radius:8px;text-decoration:none;margin-top:16px;">${he ? "לאישור הטיפול" : "Review the booking"}</a>
+        <p style="color:#9f9f9f;margin-top:24px;">${he ? "צוות Heali" : "The Heali team"}</p>
+      </div>
+    `,
+  };
+}
+
+/** Tells the Heali team a therapist still hasn't answered a booking. */
+export function adminBookingAwaitingApprovalEmail(params: {
+  practitionerName: string;
+  patientName: string;
+  domain: string;
+  date: string;
+  time: string;
+  hoursWaiting: number;
+  adminUrl: string;
+  locale?: Locale;
+}) {
+  const he = params.locale !== "en";
+  const waited = hoursLabel(params.hoursWaiting, he);
+  return {
+    subject: he
+      ? `טיפול לא אושר על ידי המטפל — ${params.practitionerName}, ${params.date} ${params.time}`
+      : `Booking not approved by the therapist — ${params.practitionerName}, ${params.date} ${params.time}`,
+    html: `
+      <div dir="${emailDirection(params.locale ?? "he")}" style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+        <h1 style="color: #21544E;">${he ? "טיפול ממתין לאישור המטפל" : "A booking is still awaiting the therapist"}</h1>
+        <p>${he
+          ? `<strong>${params.practitionerName}</strong> עדיין לא אישר/ה את הטיפול של <strong>${params.patientName}</strong>${params.domain ? ` (${params.domain})` : ""} — ממתין ${waited}.`
+          : `<strong>${params.practitionerName}</strong> still hasn't approved <strong>${params.patientName}</strong>'s${params.domain ? ` ${params.domain}` : ""} session — waiting ${waited}.`}</p>
+        <p><strong>${he ? "מועד הטיפול:" : "Session:"}</strong> ${params.date} ${params.time}</p>
+        <p>${he
+          ? "המטפל/ת קיבל/ה תזכורת. כדאי ליצור קשר עם המטפל/ת או עם המטופל/ת."
+          : "The therapist has been reminded. You may want to contact them, or the patient."}</p>
+        <a href="${params.adminUrl}" style="display:inline-block;padding:12px 24px;background:#7DE4A8;color:#08190C;border-radius:8px;text-decoration:none;margin-top:16px;">${he ? "למסך הטיפולים" : "Open treatments"}</a>
+        <p style="color:#9f9f9f;margin-top:24px;">Heali</p>
+      </div>
+    `,
+  };
+}
+
 export function practitionerApprovedEmail(params: {
   practitionerName: string;
   qrPngDataUrl: string;
