@@ -323,7 +323,7 @@ export async function approvePractitioner(
   }
 
   // Generate QR PNG (data URL) for the email
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://heali.app";
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://heali.co.il").replace(/\/$/, "");
   const scanUrl = `${siteUrl}/scan/${qrToken}`;
   const qrPngDataUrl = await QRCode.toDataURL(scanUrl, {
     width: 480,

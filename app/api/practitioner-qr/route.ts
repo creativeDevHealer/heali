@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { localeForUser } from "@/lib/email/locale";
 import { directionFor } from "@/i18n/request";
 import { getTranslations } from "next-intl/server";
@@ -30,6 +31,23 @@ export async function GET() {
       return NextResponse.json({ error: t("practitionerProfileNotFound") }, { status: 404 });
     }
 
+    // The card must carry the therapist's secret QR token — the value the scan
+    // page looks up — never the profile id. The id is public (it is in every
+    // profile URL), so a card built from it would both fail to scan and, if the
+    // scan accepted it, let anyone confirm attendance without being there.
+    // Approval sets the token; one is created here only if it is somehow
+    // missing, and approval keeps an existing token, so the card stays valid.
+    let qrToken = (profile.qr_code_url as string | null) ?? null;
+    if (!qrToken) {
+      qrToken = crypto.randomUUID();
+      const { error } = await createAdminClient()
+        .from("practitioner_profiles")
+        .update({ qr_code_url: qrToken })
+        .eq("id", profile.id)
+        .is("qr_code_url", null);
+      if (error) throw error;
+    }
+
     // The card is printed once and hung in the therapist's own treatment room,
     // where it outlives the session that generated it. So it follows the
     // therapist's stored account language rather than the cookie of whichever
@@ -39,8 +57,8 @@ export async function GET() {
     const tCard = await getTranslations({ locale, namespace: "qrCard" });
 
     // Build the scan URL — this is what patients scan
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://heali.vercel.app";
-    const scanUrl = `${siteUrl}/scan/${profile.id}`;
+    const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://heali.co.il").replace(/\/$/, "");
+    const scanUrl = `${siteUrl}/scan/${qrToken}`;
 
     // Generate QR code as SVG string
     const qrSvg = await QRCode.toString(scanUrl, {
