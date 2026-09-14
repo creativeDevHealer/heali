@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { localeForUser } from "@/lib/email/locale";
+import { publicSiteUrl } from "@/lib/site-url";
 import { directionFor } from "@/i18n/request";
 import { getTranslations } from "next-intl/server";
 import { NextResponse } from "next/server";
@@ -57,8 +58,7 @@ export async function GET() {
     const tCard = await getTranslations({ locale, namespace: "qrCard" });
 
     // Build the scan URL — this is what patients scan
-    const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://heali.co.il").replace(/\/$/, "");
-    const scanUrl = `${siteUrl}/scan/${qrToken}`;
+    const scanUrl = `${publicSiteUrl()}/scan/${qrToken}`;
 
     // Generate QR code as SVG string
     const qrSvg = await QRCode.toString(scanUrl, {

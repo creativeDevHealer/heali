@@ -7,6 +7,7 @@ import { requireAdmin } from "@/lib/auth/require-admin";
 import { sendEmail } from "@/lib/email/client";
 import { practitionerApprovedEmail, practitionerRejectedEmail } from "@/lib/email/templates";
 import { localeForUser } from "@/lib/email/locale";
+import { publicSiteUrl } from "@/lib/site-url";
 import {
   TAXONOMY_NAME_COLUMNS,
   localisedName,
@@ -323,7 +324,7 @@ export async function approvePractitioner(
   }
 
   // Generate QR PNG (data URL) for the email
-  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://heali.co.il").replace(/\/$/, "");
+  const siteUrl = publicSiteUrl();
   const scanUrl = `${siteUrl}/scan/${qrToken}`;
   const qrPngDataUrl = await QRCode.toDataURL(scanUrl, {
     width: 480,

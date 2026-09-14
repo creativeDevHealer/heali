@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { publicSiteUrl } from "@/lib/site-url";
 
 export default function robots(): MetadataRoute.Robots {
   return {
@@ -9,6 +10,6 @@ export default function robots(): MetadataRoute.Robots {
         disallow: ["/admin", "/login", "/register", "/onboarding", "/practitioner-onboarding", "/verify-email", "/forgot-password", "/auth"],
       },
     ],
-    sitemap: "https://heali.vercel.app/sitemap.xml",
+    sitemap: `${publicSiteUrl()}/sitemap.xml`,
   };
 }

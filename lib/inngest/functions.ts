@@ -9,6 +9,7 @@ import {
 import { localeForUser, localesForEmails } from "@/lib/email/locale";
 import { localisedName, type LocalisableName } from "@/lib/taxonomy/localised";
 import { APP_TIME_ZONE } from "@/lib/google/calendar";
+import { publicSiteUrl } from "@/lib/site-url";
 
 /**
  * Fires ~2 hours after a patient scans the practitioner's QR. Sends them
@@ -48,7 +49,7 @@ export const sendSurveyAfterScan = inngest.createFunction(
       if (!patient?.email) return { skipped: "no patient email" };
 
       const profile = booking.practitioner_profiles as unknown as { users: { full_name: string } };
-      const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://heali.co.il";
+      const siteUrl = publicSiteUrl();
 
       // A job at 03:00 has no request to read a language cookie from, so the
       // patient's stored preference is the only thing that can pick the wording.
@@ -194,7 +195,7 @@ async function remindPendingBooking(params: {
     ? await admin.from("treatment_domains").select("name, name_en").eq("id", booking.domain_id).maybeSingle()
     : { data: null };
 
-  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://heali.co.il").replace(/\/$/, "");
+  const siteUrl = publicSiteUrl();
   const patientName = (patient?.full_name as string) ?? "";
   const therapistName = profile.users?.full_name || profile.display_name || "";
   const details = {

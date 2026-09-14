@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/email/client";
 import { practitionerNewBookingEmail } from "@/lib/email/templates";
 import { localeForUser } from "@/lib/email/locale";
+import { publicSiteUrl } from "@/lib/site-url";
 import { localisedName, localisedSnapshotName } from "@/lib/taxonomy/localised";
 import { isCardcomEnabled, createLowProfile } from "@/lib/payments/cardcom";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -638,7 +639,7 @@ export async function createBooking(
   // zero).
   let redirectUrl: string | undefined;
   if (isCardcomEnabled() && !packageToCharge && priceAfterCredit > 0) {
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://heali.co.il";
+    const siteUrl = publicSiteUrl();
     const { data: patientUserRow } = await supabase
       .from("users")
       .select("full_name, email")
