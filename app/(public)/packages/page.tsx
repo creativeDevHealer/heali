@@ -2,7 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { PackageActions } from "./package-actions";
-import { fetchMyPackages } from "./actions";
+import { fetchMyPackages, fetchPackageScopeOptions } from "./actions";
 import {
   TAXONOMY_NAME_COLUMNS,
   localisedNameMap,
@@ -44,11 +44,33 @@ export default async function PackagesPage({
   const isLoggedIn = !!user;
 
   const packages = activeTab === "all" ? await fetchPackages() : [];
+  // Only a "customer chooses" package (the Starter package) needs the list of
+  // fields to pick from.
+  const scopeOptions = packages.some((p) => p.buyer_chooses_scope)
+    ? await fetchPackageScopeOptions()
+    : [];
 
-  // P64 — the treatment types a package unlocks, resolved to names for display.
+  // P64 — what a package unlocks, resolved to names for display.
   const admin = createAdminClient();
-  const { data: domains } = await admin.from("treatment_domains").select(TAXONOMY_NAME_COLUMNS);
+  const [{ data: domains }, { data: specialties }] = await Promise.all([
+    admin.from("treatment_domains").select(TAXONOMY_NAME_COLUMNS),
+    admin.from("specialties").select("id, name, name_en"),
+  ]);
   const domainNames = localisedNameMap(domains, locale);
+  const specialtyNames = localisedNameMap(specialties, locale);
+
+  const redeemableText = (pkg: Record<string, unknown>) => {
+    if (pkg.buyer_chooses_scope) return t("redeemableChoice");
+    const domainIds = (pkg.domain_ids as string[]) ?? [];
+    const specialtyIds = (pkg.specialty_ids as string[] | undefined) ?? [];
+    if (domainIds.length === 0 && specialtyIds.length === 0) return t("redeemableAll");
+    // Specialties are the narrower limit, so they name the package when set.
+    const names =
+      specialtyIds.length > 0
+        ? specialtyIds.map((id) => specialtyNames.get(id))
+        : domainIds.map((id) => domainNames.get(id));
+    return `${t("redeemableIn")}: ${names.filter(Boolean).join(", ")}`;
+  };
 
   // P60 — "my packages" is now backed by real purchases.
   const myPackages = activeTab === "mine" && isLoggedIn ? await fetchMyPackages() : [];
@@ -99,7 +121,9 @@ export default async function PackagesPage({
                       name: display.name,
                       pricePerTreatment: Number(pkg.price_per_treatment),
                       numTreatments: pkg.num_treatments,
+                      buyerChoosesScope: Boolean(pkg.buyer_chooses_scope),
                     }}
+                    scopeOptions={pkg.buyer_chooses_scope ? scopeOptions : undefined}
                     isLoggedIn={isLoggedIn}
                     autoOpen={buy === pkg.id}
                     className={`rounded-[20px] bg-gradient-to-br ${gradient} p-6 text-white shadow-lg hover:scale-[1.02] transition-transform`}
@@ -120,14 +144,7 @@ export default async function PackagesPage({
                     </p>
                     {/* P64 — say what the package unlocks, since it decides what
                         the holder can book */}
-                    <p className="mt-2 text-[13px] text-white/70">
-                      {((pkg.domain_ids as string[]) ?? []).length === 0
-                        ? t("redeemableAll")
-                        : `${t("redeemableIn")}: ${((pkg.domain_ids as string[]) ?? [])
-                            .map((id) => domainNames.get(id))
-                            .filter(Boolean)
-                            .join(", ")}`}
-                    </p>
+                    <p className="mt-2 text-[13px] text-white/70">{redeemableText(pkg)}</p>
                   </PackageActions>
                 );
               })}
@@ -175,7 +192,7 @@ export default async function PackagesPage({
                 <p className="mb-4 text-[14px] text-muted-foreground">
                   {owned.isOpen
                     ? t("allTreatments")
-                    : owned.domainNames.join(", ") || "—"}
+                    : (owned.specialtyNames.length > 0 ? owned.specialtyNames : owned.domainNames).join(", ") || "—"}
                 </p>
                 <p className="text-[28px] font-bold tabular-nums text-black">
                   {owned.remainingSessions}

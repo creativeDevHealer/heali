@@ -7,12 +7,13 @@ import { packageGiftEmail } from "@/lib/email/package-templates";
 import { localeForEmail } from "@/lib/email/locale";
 import {
   TAXONOMY_NAME_COLUMNS,
+  localisedName,
   localisedNameMap,
   localisedPackage,
   localisedSnapshotName,
 } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
-import { MIN_PACKAGE_SESSIONS } from "./constants";
+import { parseScope, type ScopeOptionGroup } from "./constants";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getLocale, getTranslations } from "next-intl/server";
 
@@ -30,6 +31,57 @@ function specialtySnapshot(pkg: Record<string, unknown>): { specialty_ids?: stri
   return Array.isArray(pkg.specialty_ids) ? { specialty_ids: pkg.specialty_ids as string[] } : {};
 }
 
+type ScopeSnapshot = { domain_ids: string[]; specialty_ids?: string[] };
+
+/**
+ * What a purchase or gift can be redeemed for. A regular package copies its
+ * own limits. A "customer chooses" package (client, 2026-09-14 — the Starter
+ * package) takes the field picked at checkout, checked here against the live
+ * taxonomy so a forged value can't name something that doesn't exist.
+ */
+async function scopeSnapshot(
+  pkg: Record<string, unknown>,
+  choice: string | undefined
+): Promise<ScopeSnapshot | "required" | "invalid"> {
+  if (!pkg.buyer_chooses_scope) {
+    return { domain_ids: (pkg.domain_ids as string[]) ?? [], ...specialtySnapshot(pkg) };
+  }
+  if (!choice) return "required";
+  const parsed = parseScope(choice);
+  if (!parsed) return "invalid";
+  // Heali All — open to every therapist, like the catalogue's own Heali All.
+  if (parsed.kind === "all") return { domain_ids: [], specialty_ids: [] };
+
+  const admin = createAdminClient();
+  if (parsed.kind === "domain") {
+    const { data } = await admin
+      .from("treatment_domains")
+      .select("id")
+      .eq("id", parsed.id)
+      .eq("is_active", true)
+      .maybeSingle();
+    return data ? { domain_ids: [parsed.id], specialty_ids: [] } : "invalid";
+  }
+  const { data } = await admin
+    .from("specialties")
+    .select("id, domain_id")
+    .eq("id", parsed.id)
+    .eq("is_active", true)
+    .maybeSingle();
+  return data
+    ? { domain_ids: data.domain_id ? [data.domain_id as string] : [], specialty_ids: [parsed.id] }
+    : "invalid";
+}
+
+/**
+ * A package is sold with exactly the sessions the admin set on it — there is
+ * no minimum and the buyer doesn't pick a number (client, 2026-09-14).
+ */
+function sessionsOf(pkg: Record<string, unknown>): number | null {
+  const sessions = Number(pkg.num_treatments);
+  return Number.isInteger(sessions) && sessions > 0 ? sessions : null;
+}
+
 export interface PackageCard {
   id: string;
   name: string;
@@ -41,6 +93,8 @@ export interface PackageCard {
   domainNames: string[];
   /** P64 — the open package has no treatment-type restriction. */
   isOpen: boolean;
+  /** The buyer picks the field at checkout (the Starter package). */
+  buyerChoosesScope: boolean;
 }
 
 export interface OwnedPackage {
@@ -51,6 +105,7 @@ export interface OwnedPackage {
   pricePerSession: number;
   domainIds: string[];
   domainNames: string[];
+  specialtyNames: string[];
   isOpen: boolean;
   source: string;
   createdAt: string;
@@ -69,6 +124,8 @@ export async function fetchPackageCatalogue(): Promise<PackageCard[]> {
 
   return (packages ?? []).map((p: Record<string, unknown>) => {
     const domainIds = (p.domain_ids as string[]) ?? [];
+    const specialtyIds = (p.specialty_ids as string[] | undefined) ?? [];
+    const buyerChoosesScope = Boolean(p.buyer_chooses_scope);
     const display = localisedPackage(
       {
         name: p.name as string,
@@ -87,9 +144,35 @@ export async function fetchPackageCatalogue(): Promise<PackageCard[]> {
       gradientTheme: (p.gradient_theme as string) ?? "teal",
       domainIds,
       domainNames: domainIds.map((id) => names.get(id) ?? "").filter(Boolean),
-      isOpen: domainIds.length === 0,
+      isOpen: !buyerChoosesScope && domainIds.length === 0 && specialtyIds.length === 0,
+      buyerChoosesScope,
     };
   });
+}
+
+/**
+ * The fields a "customer chooses" package can be bought for: every active
+ * treatment type with its specialties. Heali All is added by the dialog.
+ */
+export async function fetchPackageScopeOptions(): Promise<ScopeOptionGroup[]> {
+  const locale = (await getLocale()) as Locale;
+  const admin = createAdminClient();
+  const [{ data: domains }, { data: specialties }] = await Promise.all([
+    admin.from("treatment_domains").select(TAXONOMY_NAME_COLUMNS).eq("is_active", true).order("name"),
+    admin
+      .from("specialties")
+      .select("id, name, name_en, domain_id")
+      .eq("is_active", true)
+      .order("name"),
+  ]);
+
+  return (domains ?? []).map((d) => ({
+    domainId: d.id as string,
+    domainName: localisedName(d, locale),
+    specialties: (specialties ?? [])
+      .filter((s) => s.domain_id === d.id)
+      .map((s) => ({ id: s.id as string, name: localisedName(s, locale) })),
+  }));
 }
 
 /** P60 — "my packages", with what's left in each. */
@@ -102,23 +185,27 @@ export async function fetchMyPackages(): Promise<OwnedPackage[]> {
   if (!user) return [];
 
   const admin = createAdminClient();
-  const [{ data: owned }, { data: domains }, { data: catalogue }] = await Promise.all([
-    admin
-      .from("patient_packages")
-      .select("*")
-      .eq("patient_id", user.id)
-      .order("created_at", { ascending: false }),
-    admin.from("treatment_domains").select(TAXONOMY_NAME_COLUMNS),
-    // The catalogue supplies the English name for packages that have not been
-    // renamed since purchase; see localisedSnapshotName.
-    admin.from("treatment_packages").select("id, name, name_en"),
-  ]);
+  const [{ data: owned }, { data: domains }, { data: specialties }, { data: catalogue }] =
+    await Promise.all([
+      admin
+        .from("patient_packages")
+        .select("*")
+        .eq("patient_id", user.id)
+        .order("created_at", { ascending: false }),
+      admin.from("treatment_domains").select(TAXONOMY_NAME_COLUMNS),
+      admin.from("specialties").select("id, name, name_en"),
+      // The catalogue supplies the English name for packages that have not been
+      // renamed since purchase; see localisedSnapshotName.
+      admin.from("treatment_packages").select("id, name, name_en"),
+    ]);
 
   const names = localisedNameMap(domains, locale);
+  const specialtyNames = localisedNameMap(specialties, locale);
   const catalogueById = new Map((catalogue ?? []).map((c) => [c.id as string, c]));
 
   return (owned ?? []).map((p: Record<string, unknown>) => {
     const domainIds = (p.domain_ids as string[]) ?? [];
+    const specialtyIds = (p.specialty_ids as string[] | undefined) ?? [];
     return {
       id: p.id as string,
       packageName: localisedSnapshotName(
@@ -131,7 +218,8 @@ export async function fetchMyPackages(): Promise<OwnedPackage[]> {
       pricePerSession: Number(p.price_per_session) || 0,
       domainIds,
       domainNames: domainIds.map((id) => names.get(id) ?? "").filter(Boolean),
-      isOpen: domainIds.length === 0,
+      specialtyNames: specialtyIds.map((id) => specialtyNames.get(id) ?? "").filter(Boolean),
+      isOpen: domainIds.length === 0 && specialtyIds.length === 0,
       source: p.source as string,
       createdAt: p.created_at as string,
     };
@@ -141,16 +229,17 @@ export async function fetchMyPackages(): Promise<OwnedPackage[]> {
 /**
  * P62 — buy a package for yourself.
  *
- * The catalogue row supplies the price and treatment types; the client only
- * chooses how many sessions. Copying them onto the purchase means a later
- * catalogue edit can't change what this patient holds (P60.1).
+ * The catalogue row supplies the price, the number of sessions and what the
+ * package can be redeemed for (or, for a "customer chooses" package, the field
+ * picked at checkout). Copying them onto the purchase means a later catalogue
+ * edit can't change what this patient holds (P60.1).
  *
  * Payment is not charged here — CardCom is not wired for patient purchases yet,
  * so the package is granted and the charge is the outstanding integration.
  */
 export async function purchasePackage(
   packageId: string,
-  sessions: number
+  scope?: string
 ): Promise<ActionResult & { patientPackageId?: string }> {
   const t = await getTranslations("actionErrors");
   const tPackages = await getTranslations("packages");
@@ -160,16 +249,9 @@ export async function purchasePackage(
   } = await supabase.auth.getUser();
   if (!user) return { success: false, error: t("signInToPurchasePackage") };
 
-  if (!Number.isInteger(sessions) || sessions < MIN_PACKAGE_SESSIONS) {
-    return {
-      success: false,
-      error: tPackages("minSessions", { count: MIN_PACKAGE_SESSIONS }),
-    };
-  }
-
   const admin = createAdminClient();
-  // `*` so specialty_ids is read once its migration has run, without naming a
-  // column that might not exist yet.
+  // `*` so optional columns are read once their migrations have run, without
+  // naming a column that might not exist yet.
   const { data: pkg } = await admin
     .from("treatment_packages")
     .select("*")
@@ -177,14 +259,20 @@ export async function purchasePackage(
     .maybeSingle();
   if (!pkg) return { success: false, error: t("packageNotFound") };
 
+  const sessions = sessionsOf(pkg);
+  if (!sessions) return { success: false, error: t("packagePurchaseFailed") };
+
+  const limits = await scopeSnapshot(pkg, scope);
+  if (limits === "required") return { success: false, error: tPackages("scopeRequired") };
+  if (limits === "invalid") return { success: false, error: tPackages("scopeInvalid") };
+
   const { data: created, error } = await admin
     .from("patient_packages")
     .insert({
       patient_id: user.id,
       package_id: pkg.id,
       package_name: pkg.name,
-      domain_ids: (pkg.domain_ids as string[]) ?? [],
-      ...specialtySnapshot(pkg),
+      ...limits,
       total_sessions: sessions,
       remaining_sessions: sessions,
       price_per_session: Number(pkg.price_per_treatment),
@@ -203,7 +291,8 @@ export async function purchasePackage(
 
 export interface GiftPackageInput {
   packageId: string;
-  sessions: number;
+  /** The field picked at checkout — "customer chooses" packages only. */
+  scope?: string;
   recipientName: string;
   deliveryMethod: "email" | "sms";
   recipientContact: string;
@@ -257,12 +346,6 @@ export async function giftPackage(input: GiftPackageInput): Promise<ActionResult
   if (input.deliveryMethod === "sms" && !/^0\d{8,9}$/.test(contact.replace(/[-\s]/g, ""))) {
     return { success: false, error: t("invalidPhoneNumber") };
   }
-  if (!Number.isInteger(input.sessions) || input.sessions < MIN_PACKAGE_SESSIONS) {
-    return {
-      success: false,
-      error: tPackages("minSessions", { count: MIN_PACKAGE_SESSIONS }),
-    };
-  }
   if (input.personalMessage.length > 200) {
     return { success: false, error: t("personalMessageTooLong") };
   }
@@ -278,6 +361,13 @@ export async function giftPackage(input: GiftPackageInput): Promise<ActionResult
     .maybeSingle();
   if (!pkg) return { success: false, error: t("packageNotFound") };
 
+  const sessions = sessionsOf(pkg);
+  if (!sessions) return { success: false, error: t("giftSendFailed") };
+
+  const limits = await scopeSnapshot(pkg, input.scope);
+  if (limits === "required") return { success: false, error: tPackages("scopeRequired") };
+  if (limits === "invalid") return { success: false, error: tPackages("scopeInvalid") };
+
   const { data: gift, error } = await admin
     .from("package_gifts")
     .insert({
@@ -286,9 +376,8 @@ export async function giftPackage(input: GiftPackageInput): Promise<ActionResult
       buyer_email: user ? null : buyerEmail,
       package_id: pkg.id,
       package_name: pkg.name,
-      domain_ids: (pkg.domain_ids as string[]) ?? [],
-      ...specialtySnapshot(pkg),
-      sessions: input.sessions,
+      ...limits,
+      sessions,
       price_per_session: Number(pkg.price_per_treatment),
       recipient_name: recipientName,
       delivery_method: input.deliveryMethod,
@@ -322,7 +411,7 @@ export async function giftPackage(input: GiftPackageInput): Promise<ActionResult
       // The stored `package_name` above is the Hebrew snapshot the gift is
       // recorded under; what the recipient reads follows their own language.
       packageName: localisedPackage(pkg, recipientLocale).name,
-      sessions: input.sessions,
+      sessions,
       personalMessage: input.personalMessage.trim(),
       claimLink: `${base}/gift/${gift.claim_token as string}`,
       locale: recipientLocale,

@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, integer, numeric, timestamp, date } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, integer, numeric, timestamp, date, boolean } from "drizzle-orm/pg-core";
 
 export const treatmentPackages = pgTable("treatment_packages", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -14,6 +14,12 @@ export const treatmentPackages = pgTable("treatment_packages", {
   domainIds: uuid("domain_ids").array().notNull().default([]),
   /** Optional narrower limit to specific specialties; empty means any. */
   specialtyIds: uuid("specialty_ids").array().notNull().default([]),
+  /**
+   * A "customer chooses" package (the Starter package): the buyer picks the
+   * field at checkout — Heali All, a treatment type or a specialty — and the
+   * purchase is limited to it. The limits above are then left empty.
+   */
+  buyerChoosesScope: boolean("buyer_chooses_scope").notNull().default(false),
   backgroundImageUrl: text("background_image_url"),
   gradientTheme: text("gradient_theme").notNull().default("teal"), // teal | green | purple | orange
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

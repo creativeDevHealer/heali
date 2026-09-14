@@ -28,6 +28,14 @@ const GRADIENTS: Record<string, string> = {
 const THEMES = Object.keys(GRADIENTS);
 
 /**
+ * Who a package can be redeemed with (client, 2026-09-11 and 2026-09-14):
+ *  - all        — Heali All, any therapist in the packages model;
+ *  - specialist — only therapists in the chosen treatment types / specialties;
+ *  - choice     — the buyer picks the field at checkout (the Starter package).
+ */
+type Scope = "all" | "specialist" | "choice";
+
+/**
  * A package carries both languages: the Hebrew fields are what the editor
  * writes back, and `displayName` / `displayDescription` are what this admin
  * reads — the English values when they exist, the Hebrew ones otherwise.
@@ -47,6 +55,10 @@ interface Pkg {
   specialtyIds: string[];
   /** False until the specialty migration has run on this database. */
   hasSpecialtyColumn: boolean;
+  /** The buyer picks the field at checkout (client, 2026-09-14). */
+  buyerChoosesScope: boolean;
+  /** False until the package-choice migration has run on this database. */
+  hasChoiceColumn: boolean;
 }
 
 export default function AdminPackagesPage() {
@@ -71,9 +83,7 @@ export default function AdminPackagesPage() {
   const [domainIds, setDomainIds] = useState<string[]>([]);
   // Admin requirements 2026-09 — optionally narrowed to specific specialties.
   const [specialtyIds, setSpecialtyIds] = useState<string[]>([]);
-  // Client, 2026-09-11 — a package is either Heali All (any therapist) or a
-  // specialist package, usable only with therapists in its field.
-  const [scope, setScope] = useState<"all" | "specialist">("all");
+  const [scope, setScope] = useState<Scope>("all");
   const [isSaving, setIsSaving] = useState(false);
 
   const resetForm = () => {
@@ -100,7 +110,13 @@ export default function AdminPackagesPage() {
     setTheme(pkg.gradientTheme);
     setDomainIds(pkg.domainIds);
     setSpecialtyIds(pkg.specialtyIds);
-    setScope(pkg.domainIds.length + pkg.specialtyIds.length > 0 ? "specialist" : "all");
+    setScope(
+      pkg.buyerChoosesScope
+        ? "choice"
+        : pkg.domainIds.length + pkg.specialtyIds.length > 0
+          ? "specialist"
+          : "all"
+    );
     setShowModal(true);
   };
 
@@ -126,6 +142,8 @@ export default function AdminPackagesPage() {
           domainIds: (p.domain_ids as string[]) ?? [],
           specialtyIds: (p.specialty_ids as string[] | undefined) ?? [],
           hasSpecialtyColumn: "specialty_ids" in p,
+          buyerChoosesScope: Boolean(p.buyer_chooses_scope),
+          hasChoiceColumn: "buyer_chooses_scope" in p,
         };
       });
     },
@@ -178,6 +196,12 @@ export default function AdminPackagesPage() {
     )
       .filter(Boolean)
       .join(", ") || "—";
+  const scopeBadge = (pkg: Pkg) =>
+    pkg.buyerChoosesScope
+      ? tPanel("scopeChoiceBadge")
+      : pkg.domainIds.length + pkg.specialtyIds.length === 0
+        ? tPanel("scopeAllBadge")
+        : tPanel("scopeSpecialistBadge", { names: scopeNames(pkg) });
 
   // Specialties are offered for the chosen treatment types, or all of them
   // when the package isn't limited by type.
@@ -187,12 +211,29 @@ export default function AdminPackagesPage() {
   );
 
   const supportsSpecialties = packages.length === 0 || packages.some((p) => p.hasSpecialtyColumn);
+  const supportsChoice = packages.length === 0 || packages.some((p) => p.hasChoiceColumn);
+  const scopeOptions: Scope[] = supportsChoice ? ["all", "specialist", "choice"] : ["all", "specialist"];
+  const scopeText: Record<Scope, { label: string; help: string }> = {
+    all: { label: tPanel("scopeAll"), help: tPanel("scopeAllHelp") },
+    specialist: { label: tPanel("scopeSpecialist"), help: tPanel("scopeSpecialistHelp") },
+    choice: { label: tPanel("scopeChoice"), help: tPanel("scopeChoiceHelp") },
+  };
 
   const handleSave = async () => {
     if (!name.trim()) { toast.error(t("packages.errorNameRequired")); return; }
+    // Client, 2026-09-14 — no minimum: any whole number of sessions from 1 up,
+    // and checkout sells exactly this number.
+    const sessions = Number(num);
+    if (!Number.isInteger(sessions) || sessions < 1) {
+      toast.error(tPanel("errorSessions"));
+      return;
+    }
     // A specialty that no longer belongs to a chosen type would be unreachable.
-    const keptSpecialties = scope === "all" ? [] : specialtyIds.filter((id) => specialtyOptions.some((s) => s.id === id));
-    const keptDomains = scope === "all" ? [] : domainIds;
+    // Only a specialist package carries limits of its own: Heali All has none,
+    // and a "customer chooses" package takes the buyer's pick at checkout.
+    const keptSpecialties =
+      scope === "specialist" ? specialtyIds.filter((id) => specialtyOptions.some((s) => s.id === id)) : [];
+    const keptDomains = scope === "specialist" ? domainIds : [];
     // With nothing chosen a "specialist" package would be open to everyone —
     // that is Heali All, and has to be chosen as such.
     if (scope === "specialist" && keptDomains.length === 0 && keptSpecialties.length === 0) {
@@ -208,13 +249,14 @@ export default function AdminPackagesPage() {
       // "not translated yet" and falls back to Hebrew for.
       name_en: nameEn.trim() || null,
       description_en: descEn.trim() || null,
-      num_treatments: Number(num) || 5,
+      num_treatments: sessions,
       price_per_treatment: price,
       gradient_theme: theme,
       domain_ids: keptDomains,
-      // Only sent once the column exists, so saving keeps working on a
-      // database the migration hasn't reached yet.
+      // Only sent once the columns exist, so saving keeps working on a
+      // database the migrations haven't reached yet.
       ...(supportsSpecialties ? { specialty_ids: keptSpecialties } : {}),
+      ...(supportsChoice ? { buyer_chooses_scope: scope === "choice" } : {}),
     };
     const { error } = editingId
       ? await supabase.from("treatment_packages").update(payload).eq("id", editingId)
@@ -318,11 +360,7 @@ export default function AdminPackagesPage() {
                 <p className="text-[13px] text-white/80 mb-3 line-clamp-2">{pkg.displayDescription}</p>
                 <p className="text-[22px] font-bold">₪{pkg.pricePerTreatment} <span className="text-[13px] font-normal text-white/70">{t("packages.perSession")}</span></p>
                 <p className="text-[13px] text-white/70">{t("packages.sessionsCount", { count: pkg.numTreatments })}</p>
-                <p className="mt-2 inline-block rounded-full bg-white/20 px-2.5 py-0.5 text-[12px]">
-                  {pkg.domainIds.length + pkg.specialtyIds.length === 0
-                    ? tPanel("scopeAllBadge")
-                    : tPanel("scopeSpecialistBadge", { names: scopeNames(pkg) })}
-                </p>
+                <p className="mt-2 inline-block rounded-full bg-white/20 px-2.5 py-0.5 text-[12px]">{scopeBadge(pkg)}</p>
                 <p className="mt-2 text-[13px] text-white/90">
                   {tPanel("soldTimes", { count: s ? s.purchases + s.gifts : 0 })}
                   {s && s.gifts > 0 ? ` · ${tPanel("gifts", { count: s.gifts })}` : ""}
@@ -363,7 +401,7 @@ export default function AdminPackagesPage() {
                 />
                 <p className="text-[13px] text-muted-foreground">{t("packages.englishHint")}</p>
               </div>
-              <Input value={num} onChange={(e) => setNum(e.target.value)} placeholder={t("packages.sessionCountPlaceholder")} type="number" />
+              <Input value={num} onChange={(e) => setNum(e.target.value)} placeholder={t("packages.sessionCountPlaceholder")} type="number" min={1} step={1} />
               <Input value={price} onChange={(e) => setPrice(e.target.value)} placeholder={t("packages.pricePerTreatment")} type="number" />
               {/* T78 — total is derived, never entered, so the two can't disagree */}
               <p className="text-[14px] tabular-nums text-muted-foreground">
@@ -372,12 +410,13 @@ export default function AdminPackagesPage() {
                 })}
               </p>
 
-              {/* Client, 2026-09-11 — Heali All, or a specialist package that
-                  only therapists in its field can redeem. */}
+              {/* Client, 2026-09-11 / 2026-09-14 — Heali All, a specialist
+                  package only therapists in its field can redeem, or a package
+                  whose field the buyer picks at checkout. */}
               <div className="flex flex-col gap-2">
                 <span className="text-[14px] text-black">{tPanel("scopeLabel")}</span>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {(["all", "specialist"] as const).map((option) => (
+                <div className={`grid gap-2 ${scopeOptions.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+                  {scopeOptions.map((option) => (
                     <button
                       key={option}
                       type="button"
@@ -387,12 +426,8 @@ export default function AdminPackagesPage() {
                         scope === option ? "border-primary bg-primary/5" : "border-border-input hover:bg-[#f4f7f7]"
                       }`}
                     >
-                      <span className="block text-[14px] font-medium text-black">
-                        {option === "all" ? tPanel("scopeAll") : tPanel("scopeSpecialist")}
-                      </span>
-                      <span className="block text-[12px] text-muted-foreground">
-                        {option === "all" ? tPanel("scopeAllHelp") : tPanel("scopeSpecialistHelp")}
-                      </span>
+                      <span className="block text-[14px] font-medium text-black">{scopeText[option].label}</span>
+                      <span className="block text-[12px] text-muted-foreground">{scopeText[option].help}</span>
                     </button>
                   ))}
                 </div>
