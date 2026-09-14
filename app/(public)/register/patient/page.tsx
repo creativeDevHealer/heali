@@ -315,11 +315,9 @@ function PatientRegisterInner() {
             setError("acceptTerms", { message: tValidation("acceptTermsRequired") });
             return;
           }
-          try {
-            await signInWithGoogle();
-          } catch {
-            setServerError(t("googleSignUpError"));
-          }
+          const result = await signInWithGoogle().catch(() => null);
+          if (result?.url) window.location.assign(result.url);
+          else setServerError(t("googleSignUpError"));
         }}
       >
         {tAuth("googleSignIn")}

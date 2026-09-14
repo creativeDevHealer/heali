@@ -48,6 +48,16 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next({ request });
   }
 
+  // Supabase sends the user to its Site URL — the home page — with the
+  // one-time login code whenever the requested return address isn't on its
+  // allow list. Hand the code on to the callback so the login still completes
+  // instead of silently leaving the user signed out.
+  if (request.nextUrl.pathname === "/" && request.nextUrl.searchParams.has("code")) {
+    const callback = request.nextUrl.clone();
+    callback.pathname = "/auth/callback";
+    return NextResponse.redirect(callback);
+  }
+
   let supabaseResponse = NextResponse.next({ request });
   // "Remember me" unticked: refreshed auth cookies stay session cookies.
   const sessionOnly = request.cookies.get(SESSION_ONLY_COOKIE)?.value === "1";

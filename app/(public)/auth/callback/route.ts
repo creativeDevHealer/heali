@@ -6,9 +6,21 @@ export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
 
+  // Google (via Supabase) sends an error instead of a code when the user
+  // cancels or the provider refuses; log it so a failed sign-in is traceable.
+  const providerError = searchParams.get("error_description") ?? searchParams.get("error");
+  if (!code && providerError) {
+    console.error("[auth/callback] provider returned an error:", providerError);
+  }
+
   if (code) {
     const supabase = await createClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
+    if (error) {
+      // Most often the one-time code verifier cookie is missing — the sign-in
+      // started on a different address than the one it came back to.
+      console.error("[auth/callback] code exchange failed:", error.message);
+    }
 
     if (!error) {
       const {
@@ -31,7 +43,7 @@ export async function GET(request: Request) {
           // here; leaving the flag false sent every later login back to it,
           // since nothing on that screen ever set it (the "re-fill loop").
           const admin = createAdminClient();
-          await admin.from("users").insert({
+          const { error: insertError } = await admin.from("users").insert({
             id: user.id,
             email: user.email!,
             full_name:
@@ -39,6 +51,9 @@ export async function GET(request: Request) {
             role: "patient",
             onboarding_completed: true,
           });
+          if (insertError) {
+            console.error("[auth/callback] creating the user row failed:", insertError.message);
+          }
           return NextResponse.redirect(`${origin}/welcome`);
         }
 

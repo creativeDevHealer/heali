@@ -27,7 +27,10 @@ function LoginInner() {
   const searchParams = useSearchParams();
   const rawNext = searchParams.get("next");
   const nextPath = rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : null;
-  const [serverError, setServerError] = useState("");
+  // `?error=auth` — the return from Google didn't complete (see auth/callback).
+  const [serverError, setServerError] = useState(() =>
+    searchParams.get("error") === "auth" ? t("googleSignInError") : ""
+  );
   const [isLoading, setIsLoading] = useState(false);
 
   const tValidation = useTranslations("validation");
@@ -78,11 +81,12 @@ function LoginInner() {
       setError("acceptTerms", { message: tValidation("acceptTermsRequired") });
       return;
     }
-    try {
-      await signInWithGoogle();
-    } catch {
-      setServerError(t("googleSignInError"));
-    }
+    // The action hands back Google's address and the browser goes there
+    // itself — a redirect thrown from inside the action surfaced here as a
+    // failure even when nothing was wrong.
+    const result = await signInWithGoogle().catch(() => null);
+    if (result?.url) window.location.assign(result.url);
+    else setServerError(t("googleSignInError"));
   };
 
   return (

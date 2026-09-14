@@ -3,7 +3,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { publicSiteUrl } from "@/lib/site-url";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { SESSION_ONLY_COOKIE } from "@/lib/supabase/session-cookie";
 import { isKnownCity } from "@/lib/constants/israel-cities";
@@ -574,21 +575,36 @@ export async function updatePassword(password: string): Promise<ActionResult> {
   return { success: true };
 }
 
-export async function signInWithGoogle(): Promise<void> {
+/**
+ * Starts "Sign in with Google" and returns Google's address; the button sends
+ * the browser there itself (a redirect thrown from here reached the button as
+ * a failure).
+ *
+ * The return address is built from the site the user is actually on, so the
+ * one-time code comes back to the same place that stored its verifier cookie
+ * — localhost, the Vercel address or a custom domain alike. Each of those has
+ * to be on Supabase's Redirect URLs list, or Supabase falls back to its Site
+ * URL (which middleware then hands on to the callback).
+ */
+export async function signInWithGoogle(): Promise<{ url?: string; error?: string }> {
   // No "remember me" on the Google path — the session is a normal persistent one.
   (await cookies()).delete(SESSION_ONLY_COOKIE);
   const supabase = await createClient({ sessionOnly: false });
 
-  const { data } = await supabase.auth.signInWithOAuth({
+  // A server action's Origin is checked against the host by Next itself, so
+  // it is this site's own address.
+  const origin = ((await headers()).get("origin") ?? publicSiteUrl()).replace(/\/$/, "");
+
+  const { data, error } = await supabase.auth.signInWithOAuth({
     provider: "google",
-    options: {
-      redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/callback`,
-    },
+    options: { redirectTo: `${origin}/auth/callback` },
   });
 
-  if (data.url) {
-    redirect(data.url);
+  if (error || !data.url) {
+    console.error("[signInWithGoogle] failed:", error?.message ?? "no URL returned");
+    return { error: error?.message ?? "no_url" };
   }
+  return { url: data.url };
 }
 
 export async function signOut(): Promise<void> {
