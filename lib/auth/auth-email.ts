@@ -3,7 +3,12 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { sendEmail } from "@/lib/email/client";
-import { passwordResetEmail, verificationCodeEmail } from "@/lib/email/auth-templates";
+import {
+  passwordResetEmail,
+  therapistWelcomeEmail,
+  verificationCodeEmail,
+} from "@/lib/email/auth-templates";
+import { publicSiteUrl } from "@/lib/site-url";
 import type { Locale } from "@/i18n/request";
 
 /**
@@ -70,33 +75,65 @@ export async function sendVerificationCode(email: string, locale: Locale): Promi
   return { success: sent.success };
 }
 
+/** A one-time link that signs the user in and opens the choose-a-password page. */
+async function passwordLink(email: string): Promise<string | null> {
+  const admin = createAdminClient();
+  const { data, error } = await admin.auth.admin.generateLink({ type: "recovery", email });
+  if (error || !data.properties?.hashed_token) {
+    // 404 for an address with no account — deliberately silent.
+    if (error?.status !== 404) console.error("[auth-email] generating a password link failed:", error?.message);
+    return null;
+  }
+  return (
+    `${publicSiteUrl()}/auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}` +
+    `&type=recovery&next=${encodeURIComponent("/auth/reset-password")}`
+  );
+}
+
 /**
  * Email a password-reset link. Always "succeeds" for an unknown address, so
  * the form can't be used to find out who has an account.
  */
 export async function sendPasswordResetEmail(email: string, locale: Locale): Promise<void> {
-  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/$/, "");
-
   if (!authEmailsViaResend()) {
     const supabase = await createClient();
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${siteUrl}/auth/reset-password`,
+      redirectTo: `${publicSiteUrl()}/auth/reset-password`,
     });
     if (error) console.error("[auth-email] supabase reset failed:", error.message);
     return;
   }
 
-  const admin = createAdminClient();
-  const { data, error } = await admin.auth.admin.generateLink({ type: "recovery", email });
-  if (error || !data.properties?.hashed_token) {
-    // 404 for an address with no account — deliberately silent.
-    if (error?.status !== 404) console.error("[auth-email] generating a reset link failed:", error?.message);
-    return;
-  }
-
-  const link =
-    `${siteUrl}/auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}` +
-    `&type=recovery&next=${encodeURIComponent("/auth/reset-password")}`;
+  const link = await passwordLink(email);
+  if (!link) return;
   const template = passwordResetEmail({ link, locale });
   await sendEmail({ to: email, ...template });
+}
+
+/**
+ * The welcome email for a therapist the Heali team added in bulk (Excel
+ * import): a set-password link framed as a first sign-in, plus a link that
+ * never expires — the forgot-password page with their address filled in —
+ * for when the first one has timed out.
+ *
+ * Returns whether it went out, so the import can flag the ones that didn't
+ * (a full daily sending quota, say).
+ */
+export async function sendTherapistWelcomeEmail(
+  email: string,
+  name: string,
+  locale: Locale
+): Promise<boolean> {
+  // Supabase's own mailer only has its reset template — better that than nothing.
+  if (!authEmailsViaResend()) {
+    await sendPasswordResetEmail(email, locale);
+    return true;
+  }
+
+  const link = await passwordLink(email);
+  if (!link) return false;
+  const renewUrl = `${publicSiteUrl()}/forgot-password?email=${encodeURIComponent(email)}`;
+  const template = therapistWelcomeEmail({ name, email, link, renewUrl, locale });
+  const sent = await sendEmail({ to: email, ...template });
+  return sent.success;
 }

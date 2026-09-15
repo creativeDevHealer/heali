@@ -4,8 +4,9 @@ import ExcelJS from "exceljs";
 import { getLocale, getTranslations } from "next-intl/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/require-admin";
-import { sendPasswordResetEmail } from "@/lib/auth/auth-email";
+import { sendTherapistWelcomeEmail } from "@/lib/auth/auth-email";
 import { resolveCity } from "@/lib/constants/israel-cities";
+import { inngest } from "@/lib/inngest/client";
 import type { Locale } from "@/i18n/request";
 
 /**
@@ -13,15 +14,23 @@ import type { Locale } from "@/i18n/request";
  * "developer defines an Excel template with the data needed for therapist
  * onboarding; admin uploads it and therapists are added in bulk").
  *
- * Every row becomes a complete, approved therapist: a login (verified, with an
- * email inviting them to choose a password), a profile, and an approved
- * treatment-type block per treatment type. The profile stays off the public
- * site until it has a photo — the same publication rule as every other
- * therapist (#53). Imported therapists skip the certificate-and-invoices
+ * Every row becomes a complete, approved therapist: a login (verified, with a
+ * welcome email inviting them to choose a password), a profile, and an
+ * approved treatment-type block per treatment type, carrying the specialties
+ * listed for it. Imported therapists skip the certificate-and-invoices
  * requirement of self-registration: the Heali team is the one vouching.
  *
+ * Client, 2026-09-16 — the move of hundreds of existing therapists: the file
+ * can also carry specialties (so specialist packages reach them at once),
+ * whether they take part in the packages model, and a link to their photo.
+ * A photo is downloaded into Heali's own storage and the profile goes live
+ * straight away; without one it stays off the site until a photo is added —
+ * the same publication rule as every other therapist (#53).
+ *
  * Nothing is written on a dry run, so the page can show every problem in the
- * file before anything is created. A row that fails is skipped; the rest go in.
+ * file before anything is created. Creation runs in small batches the page
+ * sends one after another (`onlyRows`), so a list of hundreds never has to
+ * fit into one request. A row that fails is skipped; the rest go in.
  */
 
 const FIELDS = [
@@ -33,14 +42,28 @@ const FIELDS = [
   "address",
   "homeVisits",
   "domains",
+  "specialties",
   "price",
+  "packageModel",
   "bio",
   "languages",
   "protectedSpace",
+  "photoUrl",
 ] as const;
 type Field = (typeof FIELDS)[number];
 const REQUIRED: Field[] = ["fullName", "email", "phone", "cities", "domains", "price"];
-const MAX_ROWS = 500;
+/** Rows per file. The file is checked in one go; creation is batched by the page. */
+const MAX_ROWS = 1000;
+/** Addresses per "already registered?" lookup, so the request stays short. */
+const EMAIL_LOOKUP_CHUNK = 100;
+const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+const PHOTO_TIMEOUT_MS = 20_000;
+const PHOTO_TYPES: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
 
 export interface ImportRowResult {
   row: number;
@@ -48,6 +71,8 @@ export interface ImportRowResult {
   email: string;
   status: "ok" | "error" | "created";
   messages: string[];
+  /** Created, but something optional didn't work — the photo or the welcome email. */
+  warnings?: string[];
 }
 
 export interface ImportResult {
@@ -76,6 +101,76 @@ const splitList = (value: string) =>
     .map((v) => v.trim())
     .filter(Boolean);
 
+/**
+ * The address of the image itself. Share links from Google Drive and Dropbox
+ * open a viewer page, not the file, so they are turned into direct downloads.
+ * Only https links are accepted.
+ */
+function directPhotoUrl(raw: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:") return null;
+  if (url.hostname === "drive.google.com") {
+    const id = url.pathname.match(/\/file\/d\/([^/]+)/)?.[1] ?? url.searchParams.get("id");
+    if (id) return `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`;
+  }
+  if (url.hostname === "dropbox.com" || url.hostname.endsWith(".dropbox.com")) {
+    url.searchParams.delete("dl");
+    url.searchParams.set("raw", "1");
+  }
+  return url.toString();
+}
+
+/**
+ * Downloads a therapist's photo into Heali's own storage, where the upload
+ * button would have put it — so it can't break when the original link does.
+ * Null when it can't be fetched, isn't an image, or is too large.
+ */
+async function importPhoto(userId: string, url: string): Promise<{ publicUrl: string; path: string } | null> {
+  try {
+    const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS) });
+    if (!res.ok) return null;
+    const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    const ext = PHOTO_TYPES[type];
+    if (!ext) return null;
+    const buffer = Buffer.from(await res.arrayBuffer());
+    if (buffer.length === 0 || buffer.length > PHOTO_MAX_BYTES) return null;
+
+    const path = `${userId}/avatar.${ext}`;
+    const admin = createAdminClient();
+    const { error } = await admin.storage
+      .from("avatars")
+      .upload(path, buffer, { contentType: type === "image/jpg" ? "image/jpeg" : type, upsert: true });
+    if (error) {
+      console.error("[importPractitioners] photo upload failed:", error.message);
+      return null;
+    }
+    return { publicUrl: admin.storage.from("avatars").getPublicUrl(path).data.publicUrl, path };
+  } catch (err) {
+    console.error("[importPractitioners] photo download failed:", err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+/** Which of these addresses already have a Heali account — looked up in chunks. */
+async function registeredEmails(emails: string[]): Promise<Set<string>> {
+  const admin = createAdminClient();
+  const taken = new Set<string>();
+  const unique = [...new Set(emails.filter(Boolean))];
+  for (let i = 0; i < unique.length; i += EMAIL_LOOKUP_CHUNK) {
+    const { data } = await admin
+      .from("users")
+      .select("email")
+      .in("email", unique.slice(i, i + EMAIL_LOOKUP_CHUNK));
+    for (const u of data ?? []) taken.add((u.email as string).toLowerCase());
+  }
+  return taken;
+}
+
 /** The template, in the admin's language, with one example row. */
 export async function downloadPractitionerTemplate(): Promise<{ filename: string; base64: string }> {
   await requireAdmin();
@@ -88,7 +183,7 @@ export async function downloadPractitionerTemplate(): Promise<{ filename: string
   sheet.columns = FIELDS.map((f) => ({
     header: `${labels[f][locale === "en" ? "en" : "he"]}${REQUIRED.includes(f) ? "*" : ""}`,
     key: f,
-    width: f === "bio" ? 40 : 20,
+    width: f === "bio" ? 40 : f === "photoUrl" ? 36 : 20,
   }));
   sheet.getRow(1).font = { bold: true };
   sheet.addRow({
@@ -100,10 +195,13 @@ export async function downloadPractitionerTemplate(): Promise<{ filename: string
     address: t("exampleAddress"),
     homeVisits: t("exampleNo"),
     domains: t("exampleDomains"),
+    specialties: t("exampleSpecialties"),
     price: 250,
+    packageModel: t("exampleYes"),
     bio: t("exampleBio"),
     languages: t("exampleLanguages"),
     protectedSpace: t("exampleYes"),
+    photoUrl: "https://example.com/dana-cohen.jpg",
   });
 
   const buffer = await workbook.xlsx.writeBuffer();
@@ -118,7 +216,16 @@ interface ParsedRow {
   values: Record<Field, string>;
 }
 
-export async function importPractitioners(base64: string, commit: boolean): Promise<ImportResult> {
+/**
+ * `commit: false` checks the whole file. `commit: true` creates therapists —
+ * only the sheet rows listed in `onlyRows` when given, which is how the page
+ * sends a large file in batches.
+ */
+export async function importPractitioners(
+  base64: string,
+  commit: boolean,
+  onlyRows?: number[]
+): Promise<ImportResult> {
   await requireAdmin();
   const t = await getTranslations("adminPanel.import");
   const labels = await headerLabels();
@@ -160,7 +267,12 @@ export async function importPractitioners(base64: string, commit: boolean): Prom
     const values = Object.fromEntries(
       FIELDS.map((f) => {
         const col = columnOf.get(f);
-        return [f, col ? String(row.getCell(col).text ?? "").trim() : ""];
+        if (!col) return [f, ""];
+        const cell = row.getCell(col);
+        // A pasted photo address often becomes a hyperlink cell whose visible
+        // text isn't the address itself.
+        const link = f === "photoUrl" && typeof cell.hyperlink === "string" ? cell.hyperlink : "";
+        return [f, String(link || cell.text || "").trim()];
       })
     ) as Record<Field, string>;
     if (FIELDS.some((f) => values[f])) parsed.push({ row: rowNumber, values });
@@ -170,23 +282,30 @@ export async function importPractitioners(base64: string, commit: boolean): Prom
     return { success: false, error: t("errorTooMany", { max: MAX_ROWS }), rows: [], created: 0 };
   }
 
+  // A batch only checks — and creates — its own rows.
+  const wanted = commit && onlyRows ? new Set(onlyRows) : null;
+  const scope = wanted ? parsed.filter((p) => wanted.has(p.row)) : parsed;
+
   // ── Validate every row against the platform ────────────────────────
-  const [{ data: domains }, { data: existingUsers }] = await Promise.all([
+  const [{ data: domains }, { data: specialties }, taken] = await Promise.all([
     admin.from("treatment_domains").select("id, name, name_en").eq("is_active", true),
-    admin
-      .from("users")
-      .select("email")
-      .in("email", parsed.map((p) => p.values.email.toLowerCase()).filter(Boolean)),
+    admin.from("specialties").select("id, name, name_en, domain_id").eq("is_active", true),
+    registeredEmails(scope.map((p) => p.values.email.toLowerCase())),
   ]);
   const domainByName = new Map<string, string>();
   for (const d of domains ?? []) {
     domainByName.set((d.name as string).trim().toLowerCase(), d.id as string);
     if (d.name_en) domainByName.set((d.name_en as string).trim().toLowerCase(), d.id as string);
   }
-  const taken = new Set((existingUsers ?? []).map((u) => (u.email as string).toLowerCase()));
+  const specialtyByName = new Map<string, { id: string; domainId: string }>();
+  for (const s of specialties ?? []) {
+    const entry = { id: s.id as string, domainId: s.domain_id as string };
+    specialtyByName.set((s.name as string).trim().toLowerCase(), entry);
+    if (s.name_en) specialtyByName.set((s.name_en as string).trim().toLowerCase(), entry);
+  }
   const seenInFile = new Set<string>();
 
-  const plans = parsed.map(({ row, values }) => {
+  const plans = scope.map(({ row, values }) => {
     const messages: string[] = [];
     for (const f of REQUIRED) if (!values[f]) messages.push(t("errorRequired", { field: labels[f].he }));
 
@@ -213,8 +332,23 @@ export async function importPractitioners(base64: string, commit: boolean): Prom
       else messages.push(t("errorDomain", { name }));
     }
 
+    const specialtyPicks = new Map<string, { id: string; domainId: string }>();
+    for (const name of splitList(values.specialties)) {
+      const specialty = specialtyByName.get(name.toLowerCase());
+      if (specialty) specialtyPicks.set(specialty.id, specialty);
+      else messages.push(t("errorSpecialty", { name }));
+    }
+    // A specialty belongs to one treatment type; listing the specialty is
+    // enough to offer that type too.
+    for (const s of specialtyPicks.values()) {
+      if (!domainIds.includes(s.domainId)) domainIds.push(s.domainId);
+    }
+
     const price = Number(values.price.replace(/[^\d.]/g, ""));
     if (values.price && (!Number.isFinite(price) || price <= 0)) messages.push(t("errorPrice"));
+
+    const photoUrl = values.photoUrl ? directPhotoUrl(values.photoUrl) : null;
+    if (values.photoUrl && !photoUrl) messages.push(t("errorPhotoUrl"));
 
     const genderRaw = values.gender.toLowerCase();
     const gender = ["זכר", "male", "m"].includes(genderRaw)
@@ -230,7 +364,10 @@ export async function importPractitioners(base64: string, commit: boolean): Prom
       phone,
       cities: [...new Set(cities)],
       domainIds: [...new Set(domainIds)],
+      specialties: [...specialtyPicks.values()],
       price,
+      packageModel: YES.has(values.packageModel.toLowerCase()),
+      photoUrl,
       gender,
       messages,
     };
@@ -273,8 +410,14 @@ export async function importPractitioners(base64: string, commit: boolean): Prom
       continue;
     }
     const userId = authData.user.id;
+    const warnings: string[] = [];
+
+    // The photo first, so the profile can be created live in one step.
+    const photo = plan.photoUrl ? await importPhoto(userId, plan.photoUrl) : null;
+    if (plan.photoUrl && !photo) warnings.push(t("warnPhoto"));
 
     const rollback = async () => {
+      if (photo) await admin.storage.from("avatars").remove([photo.path]);
       await admin.from("users").delete().eq("id", userId);
       await admin.auth.admin.deleteUser(userId);
     };
@@ -285,6 +428,7 @@ export async function importPractitioners(base64: string, commit: boolean): Prom
       full_name: fullName,
       role: "practitioner",
       onboarding_completed: true,
+      ...(photo ? { profile_photo_url: photo.publicUrl } : {}),
     });
     if (userError) {
       await rollback();
@@ -304,12 +448,15 @@ export async function importPractitioners(base64: string, commit: boolean): Prom
         clinic_addresses: address ? [`${plan.cities[0]} - ${address}`, ...plan.cities.slice(1)] : plan.cities,
         home_visits: YES.has(plan.values.homeVisits.toLowerCase()),
         domain_ids: plan.domainIds,
+        specialty_ids: plan.specialties.map((s) => s.id),
         price: plan.price,
+        package_model_enabled: plan.packageModel,
         bio: plan.values.bio || null,
         languages: splitList(plan.values.languages),
         verification_status: "approved",
-        // Published once a photo is added (#53).
-        is_publicly_visible: false,
+        profile_photo_url: photo?.publicUrl ?? null,
+        // Live at once with a photo; otherwise once one is added (#53).
+        is_publicly_visible: Boolean(photo),
         qr_code_url: crypto.randomUUID(),
         onboarding_step: 10,
         // Only sent when set, so an import works before the column's migration.
@@ -329,7 +476,7 @@ export async function importPractitioners(base64: string, commit: boolean): Prom
         practitioner_id: profile.id,
         domain_id: domainId,
         price: plan.price,
-        specialty_ids: [],
+        specialty_ids: plan.specialties.filter((s) => s.domainId === domainId).map((s) => s.id),
         custom_specialty_names: [],
         invoice_urls: [],
         status: "approved",
@@ -337,10 +484,21 @@ export async function importPractitioners(base64: string, commit: boolean): Prom
     );
     if (blocksError) console.error("[importPractitioners] treatment types insert failed:", blocksError);
 
-    // Their way in: a link to choose their own password.
-    await sendPasswordResetEmail(plan.email, "he");
+    // #55 — the same background cutout an uploaded therapist photo gets.
+    if (photo) {
+      try {
+        await inngest.send({ name: "practitioner/photo.uploaded", data: { userId, path: photo.path } });
+      } catch (err) {
+        console.error("[importPractitioners] photo job not queued:", err);
+      }
+    }
+
+    // Their way in: a welcome email with a link to choose their password.
+    const emailed = await sendTherapistWelcomeEmail(plan.email, fullName, "he");
+    if (!emailed) warnings.push(t("warnEmail"));
+
     created += 1;
-    results.push({ ...base, status: "created", messages: [] });
+    results.push({ ...base, status: "created", messages: [], ...(warnings.length ? { warnings } : {}) });
   }
 
   return { success: true, rows: results, created };

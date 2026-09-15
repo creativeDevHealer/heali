@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ArrowRight, Download, Upload } from "lucide-react";
@@ -14,6 +14,13 @@ import {
   importPractitioners,
   type ImportRowResult,
 } from "./actions";
+
+/**
+ * Therapists created per request. Each one means a login, a profile, a photo
+ * download and an email, so a few hundred in one request would outrun the
+ * server's time limit; small batches, one after another, never do.
+ */
+const BATCH_SIZE = 10;
 
 function readAsBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -34,6 +41,15 @@ export default function PractitionerImportPage() {
   const [rows, setRows] = useState<ImportRowResult[] | null>(null);
   const [created, setCreated] = useState<number | null>(null);
   const [busy, setBusy] = useState<"template" | "preview" | "import" | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+
+  // Leaving mid-import stops it between batches, so the browser asks first.
+  useEffect(() => {
+    if (busy !== "import") return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy]);
 
   const handleTemplate = async () => {
     setBusy("template");
@@ -71,20 +87,39 @@ export default function PractitionerImportPage() {
   };
 
   const handleImport = async () => {
-    if (!fileBase64) return;
+    if (!fileBase64 || !rows) return;
+    const toCreate = rows.filter((r) => r.status === "ok").map((r) => r.row);
+    if (toCreate.length === 0) return;
+
     setBusy("import");
+    setProgress({ done: 0, total: toCreate.length });
+    const merged = new Map(rows.map((r) => [r.row, r]));
+    let createdCount = 0;
+    let failed = false;
     try {
-      const result = await importPractitioners(fileBase64, true);
-      if (!result.success) toast.error(result.error ?? tc("error"));
-      else {
-        setRows(result.rows);
-        setCreated(result.created);
-        toast.success(t("done", { count: result.created }));
+      for (let i = 0; i < toCreate.length; i += BATCH_SIZE) {
+        const batch = toCreate.slice(i, i + BATCH_SIZE);
+        const result = await importPractitioners(fileBase64, true, batch);
+        if (!result.success) {
+          toast.error(result.error ?? tc("error"));
+          failed = true;
+          break;
+        }
+        for (const r of result.rows) merged.set(r.row, r);
+        createdCount += result.created;
+        setRows([...merged.values()].sort((a, b) => a.row - b.row));
+        setProgress({ done: i + batch.length, total: toCreate.length });
       }
     } catch {
+      // Batches already done stay done — uploading the file again skips those
+      // therapists as already registered.
       toast.error(tc("error"));
+      failed = true;
     } finally {
+      setCreated(createdCount);
+      if (!failed) toast.success(t("done", { count: createdCount }));
       setBusy(null);
+      setProgress(null);
     }
   };
 
@@ -131,7 +166,11 @@ export default function PractitionerImportPage() {
         <div className="rounded-[12px] border border-border bg-white p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[16px] font-semibold text-black">
-              {created === null ? t("previewTitle", { valid, total: rows.length }) : t("resultTitle", { count: created })}
+              {progress
+                ? t("progress", { done: progress.done, total: progress.total })
+                : created === null
+                  ? t("previewTitle", { valid, total: rows.length })
+                  : t("resultTitle", { count: created })}
             </h2>
             {created === null && (
               <Button disabled={valid === 0 || busy !== null} onClick={handleImport} className="gap-2 bg-accent text-black">
@@ -140,6 +179,14 @@ export default function PractitionerImportPage() {
               </Button>
             )}
           </div>
+          {progress && (
+            <div className="mb-3 h-2 w-full overflow-hidden rounded-full bg-[#f1f5f4]">
+              <div
+                className="h-full rounded-full bg-primary transition-[width]"
+                style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }}
+              />
+            </div>
+          )}
           <p className="mb-3 text-[13px] text-muted-foreground">{t("notes")}</p>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-[14px]">
@@ -169,6 +216,11 @@ export default function PractitionerImportPage() {
                       {r.messages.length > 0 && (
                         <ul className="mt-1 list-disc ps-5 text-[12px] text-destructive">
                           {r.messages.map((m, i) => <li key={i}>{m}</li>)}
+                        </ul>
+                      )}
+                      {r.warnings && r.warnings.length > 0 && (
+                        <ul className="mt-1 list-disc ps-5 text-[12px] text-[#9A6700]">
+                          {r.warnings.map((m, i) => <li key={i}>{m}</li>)}
                         </ul>
                       )}
                     </td>

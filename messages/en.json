@@ -3321,7 +3321,7 @@
       "subtitle": "Download the template, fill in a row per therapist and upload it. Every row is checked before anything is created.",
       "back": "Back to therapists",
       "step1": "1. Download the template",
-      "step1Body": "Columns marked * are required. Separate cities and treatment types with commas, spelled as on the site.",
+      "step1Body": "Columns marked * are required. Separate cities, treatment types and specialties with commas, spelled as on the site. For the photo: a direct link to the image, or a Google Drive or Dropbox share link open to anyone with the link.",
       "downloadTemplate": "Download template",
       "step2": "2. Upload the file",
       "step2Body": "An Excel file (.xlsx). It is checked first — nobody is created until you confirm.",
@@ -3330,7 +3330,7 @@
       "resultTitle": "{count} therapists created",
       "importN": "Import {count} therapists",
       "done": "{count} therapists created",
-      "notes": "Each therapist is created approved and emailed a link to choose a password. The profile goes live once a photo is added. Rows with errors are skipped.",
+      "notes": "Each therapist is created approved and gets a welcome email to choose a password. A therapist with a photo link goes live at once; without one, once they add a photo. Rows with errors are skipped. A large import runs in batches of 10 — keep this page open until it finishes.",
       "colRow": "Row",
       "colName": "Name",
       "colEmail": "Email",
@@ -3375,8 +3375,17 @@
         "price": "Price per session",
         "bio": "About",
         "languages": "Languages",
-        "protectedSpace": "Protected space"
-      }
+        "protectedSpace": "Protected space",
+        "specialties": "Specialties",
+        "packageModel": "Packages model",
+        "photoUrl": "Photo link"
+      },
+      "exampleSpecialties": "Prenatal reflexology",
+      "errorSpecialty": "Unknown specialty: {name}",
+      "errorPhotoUrl": "Invalid photo link — it must start with https://",
+      "warnPhoto": "Created, but the photo couldn't be downloaded from the link. The therapist can add a photo themselves.",
+      "warnEmail": "Created, but the welcome email wasn't sent. The therapist can get in with \"Forgot password\" on the login page.",
+      "progress": "Importing… {done} of {total}"
     },
     "siteContent": {
       "title": "Homepage content",

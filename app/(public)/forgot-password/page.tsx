@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslations } from "next-intl";
@@ -30,10 +30,19 @@ export default function ForgotPasswordPage() {
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors },
   } = useForm<ForgotPasswordValues>({
     resolver: zodResolver(schema),
   });
+
+  // `?email=` — the welcome email's "get a new link" fills the address in.
+  // Read once on arrival rather than through useSearchParams, which would
+  // need a Suspense boundary around the whole page.
+  useEffect(() => {
+    const email = new URLSearchParams(window.location.search).get("email");
+    if (email) setValue("email", email);
+  }, [setValue]);
 
   const onSubmit = async (values: ForgotPasswordValues) => {
     setIsLoading(true);

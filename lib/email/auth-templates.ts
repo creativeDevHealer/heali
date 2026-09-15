@@ -83,3 +83,63 @@ export function passwordResetEmail(params: { link: string; locale: Locale }) {
       : `We received a request to reset your Heali password.\n\nChoose a new password: ${params.link}\n\nIf you didn't ask for this, ignore this email.\n\nThe Heali team`,
   };
 }
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/**
+ * The first email a therapist gets when the Heali team adds them in bulk
+ * (Excel import). It reads as an invitation, not a reset: their profile
+ * exists, here is how to get in. The set-password button works for a limited
+ * time, so it also carries a link that never expires — the forgot-password
+ * page with their address filled in.
+ */
+export function therapistWelcomeEmail(params: {
+  name: string;
+  email: string;
+  link: string;
+  renewUrl: string;
+  locale: Locale;
+}) {
+  const he = params.locale !== "en";
+  const name = escapeHtml(params.name);
+  const email = escapeHtml(params.email);
+  return {
+    subject: he ? "ברוכים הבאים ל-Heali — הפרופיל שלך מוכן" : "Welcome to Heali — your profile is ready",
+    html: wrap(
+      params.locale,
+      `
+      <h1 style="font-size:20px;margin:0 0 12px;">${he ? `שלום ${name}, ברוכים הבאים ל-Heali` : `Hi ${name}, welcome to Heali`}</h1>
+      <p style="margin:0;">${
+        he
+          ? "צוות Heali פתח עבורך פרופיל מטפל באתר החדש. כדי להיכנס, בחרו סיסמה:"
+          : "The Heali team has set up your therapist profile on the new site. To sign in, choose a password:"
+      }</p>
+      <p style="margin:24px 0;">
+        <a href="${params.link}" style="display:inline-block;padding:12px 24px;background:#21544E;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:bold;">${
+          he ? "בחירת סיסמה" : "Choose your password"
+        }</a>
+      </p>
+      <p style="margin:0 0 12px;">${he ? "כתובת המייל לכניסה:" : "Your sign-in email:"} <strong dir="ltr">${email}</strong></p>
+      <p style="margin:0 0 12px;">${
+        he
+          ? "אחרי הכניסה כדאי לעבור על הפרופיל: תמונה, תיאור, זמינות ומחירים."
+          : "Once you're in, take a look at your profile: photo, description, availability and prices."
+      }</p>
+      <p style="color:#666;margin:0;">${
+        he
+          ? `הכפתור תקף לזמן מוגבל. אם פג תוקפו, <a href="${params.renewUrl}" style="color:#21544E;">לחצו כאן לקבלת קישור חדש</a>.`
+          : `The button works for a limited time. If it has expired, <a href="${params.renewUrl}" style="color:#21544E;">get a new link here</a>.`
+      }</p>
+    `
+    ),
+    text: he
+      ? `שלום ${params.name}, ברוכים הבאים ל-Heali!\n\nצוות Heali פתח עבורך פרופיל מטפל באתר החדש.\nלבחירת סיסמה: ${params.link}\n\nכתובת המייל לכניסה: ${params.email}\n\nהקישור תקף לזמן מוגבל. אם פג תוקפו, לקישור חדש: ${params.renewUrl}\n\nצוות Heali`
+      : `Hi ${params.name}, welcome to Heali!\n\nThe Heali team has set up your therapist profile on the new site.\nChoose your password: ${params.link}\n\nYour sign-in email: ${params.email}\n\nThe link works for a limited time. If it has expired, get a new one: ${params.renewUrl}\n\nThe Heali team`,
+  };
+}
