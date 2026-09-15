@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { publicSiteUrl } from "@/lib/site-url";
+import { insertUserRow } from "@/lib/auth/orphaned-email";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { SESSION_ONLY_COOKIE } from "@/lib/supabase/session-cookie";
 import { isKnownCity } from "@/lib/constants/israel-cities";
@@ -276,7 +277,7 @@ export async function signUpPatient(
           return { success: false, error: t("emailAlreadyRegistered") };
         }
         if (retry.data.user) {
-          const { error: insertError } = await admin.from("users").insert({
+          const { error: insertError } = await insertUserRow({
             id: retry.data.user.id,
             email,
             full_name: fullName,
@@ -312,7 +313,7 @@ export async function signUpPatient(
   }
 
   if (authData.user) {
-    const { error: insertError } = await admin.from("users").insert({
+    const { error: insertError } = await insertUserRow({
       id: authData.user.id,
       email,
       full_name: fullName,
@@ -452,7 +453,7 @@ export async function signUpPractitioner(
 
   if (authData?.user) {
     // Use admin client for DB inserts (bypasses RLS)
-    const { error: userError } = await admin.from("users").insert({
+    const { error: userError } = await insertUserRow({
       id: authData.user.id,
       email,
       full_name: fullName,

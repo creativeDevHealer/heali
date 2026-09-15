@@ -8,6 +8,7 @@ import { adminNewOrgEmail, orgWelcomeEmail } from "@/lib/email/b2b-templates";
 import { localeForEmail, localesForEmails } from "@/lib/email/locale";
 import { inngest } from "@/lib/inngest/client";
 import { sendVerificationCode } from "@/lib/auth/auth-email";
+import { insertUserRow } from "@/lib/auth/orphaned-email";
 import type { Locale } from "@/i18n/request";
 import { getLocale, getTranslations } from "next-intl/server";
 
@@ -198,7 +199,7 @@ export async function registerOrganization(
     // Org access comes from org_members, not users.role, so the owner is a
     // plain account. Onboarded from the start: there is no patient
     // registration for them to finish.
-    const { error: userInsertError } = await admin.from("users").insert({
+    const { error: userInsertError } = await insertUserRow({
       id: created.user.id,
       email: contactEmail,
       full_name: fullName,

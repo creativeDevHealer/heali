@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { releaseOrphanedEmail, UNIQUE_VIOLATION } from "@/lib/auth/orphaned-email";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
@@ -43,16 +44,30 @@ export async function GET(request: Request) {
           // here; leaving the flag false sent every later login back to it,
           // since nothing on that screen ever set it (the "re-fill loop").
           const admin = createAdminClient();
-          const { error: insertError } = await admin.from("users").insert({
+          const row = {
             id: user.id,
             email: user.email!,
             full_name:
               user.user_metadata?.full_name ?? user.email?.split("@")[0] ?? "",
             role: "patient",
             onboarding_completed: true,
-          });
+          };
+          let { error: insertError } = await admin.from("users").insert(row);
+
+          // The address is still held by the row of a login deleted earlier:
+          // free it and try once more, or this person can never get a row.
+          if (insertError?.code === UNIQUE_VIOLATION && user.email) {
+            if (await releaseOrphanedEmail(user.email, user.id)) {
+              ({ error: insertError } = await admin.from("users").insert(row));
+            }
+          }
+
           if (insertError) {
+            // Without a row the account has no role, and every public page
+            // would treat it as a guest — say so rather than carry on.
             console.error("[auth/callback] creating the user row failed:", insertError.message);
+            await supabase.auth.signOut();
+            return NextResponse.redirect(`${origin}/login?error=auth`);
           }
           return NextResponse.redirect(`${origin}/welcome`);
         }
