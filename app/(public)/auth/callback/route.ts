@@ -1,7 +1,47 @@
+import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { releaseOrphanedEmail, UNIQUE_VIOLATION } from "@/lib/auth/orphaned-email";
 import { NextResponse } from "next/server";
+
+/**
+ * The profile photo from the Google account, if there is one. Google hands
+ * over a 96px thumbnail; the size suffix is raised so it stays sharp in the
+ * profile box.
+ */
+function googlePhotoUrl(user: User): string | null {
+  const signedInWithGoogle =
+    user.app_metadata?.provider === "google" ||
+    (Array.isArray(user.app_metadata?.providers) && user.app_metadata.providers.includes("google"));
+  if (!signedInWithGoogle) return null;
+  const raw = (user.user_metadata?.avatar_url ?? user.user_metadata?.picture) as unknown;
+  if (typeof raw !== "string" || !raw.startsWith("https://")) return null;
+  return raw.replace(/=s\d+(-c)?$/, "=s400-c");
+}
+
+/**
+ * Gives a patient their Google photo when they have none of their own. Fills
+ * an empty photo only — one they uploaded is never replaced — and a failure is
+ * logged, never allowed to stop the sign-in.
+ */
+async function adoptGooglePhoto(userId: string, photoUrl: string): Promise<void> {
+  const admin = createAdminClient();
+  const { data: existing } = await admin
+    .from("patient_profiles")
+    .select("id, profile_photo_url")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  const { error } = !existing
+    ? await admin.from("patient_profiles").insert({ user_id: userId, profile_photo_url: photoUrl })
+    : !existing.profile_photo_url
+      ? await admin
+          .from("patient_profiles")
+          .update({ profile_photo_url: photoUrl, updated_at: new Date().toISOString() })
+          .eq("id", existing.id)
+      : { error: null };
+  if (error) console.error("[auth/callback] saving the Google photo failed:", error.message);
+}
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
@@ -29,6 +69,7 @@ export async function GET(request: Request) {
       } = await supabase.auth.getUser();
 
       if (user) {
+        const photoUrl = googlePhotoUrl(user);
         const { data: profile } = await supabase
           .from("users")
           .select("id, role, onboarding_completed")
@@ -69,7 +110,17 @@ export async function GET(request: Request) {
             await supabase.auth.signOut();
             return NextResponse.redirect(`${origin}/login?error=auth`);
           }
+
+          // Their Google photo becomes their profile photo from the start.
+          if (photoUrl) await adoptGooglePhoto(user.id, photoUrl);
           return NextResponse.redirect(`${origin}/welcome`);
+        }
+
+        // A patient who never set a photo picks up their Google one. Only
+        // patients: a therapist's public photo is a professional one that
+        // admin approves, so it is never filled in from Google.
+        if (profile.role === "patient" && photoUrl) {
+          await adoptGooglePhoto(user.id, photoUrl);
         }
 
         // Redirect based on role and onboarding status
