@@ -3446,5 +3446,14 @@
     "tagline": "הפלטפורמה שלך לטיפולים",
     "instructions": "סרקו את הברקוד בסוף הטיפול",
     "subInstructions": "הסריקה מאשרת את נוכחותכם ומאפשרת לנו לשלוח סקר שביעות רצון"
-  }
+  },
+    "legal": {
+      "hebrewOnly": "This document is published in Hebrew, its binding language.",
+      "cookies": {
+        "ariaLabel": "הודעה על שימוש בקבצי קוקיז",
+        "message": "אנו משתמשים בקבצי קוקיז (עוגיות), הקבצים עוזרים לנו להבין איך משתמשים באתר ולשפר את השירות.",
+        "privacyLink": "מדיניות הפרטיות",
+        "accept": "אישור"
+      }
+    }
 }

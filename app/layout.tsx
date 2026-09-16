@@ -9,6 +9,7 @@ import { HealiAssistant } from "@/components/shared/heali-assistant";
 import { Toaster } from "@/components/ui/sonner";
 import { GoogleAnalytics } from "@/components/analytics/google-analytics";
 import { VisitTracker } from "@/components/analytics/visit-tracker";
+import { CookieConsent } from "@/components/shared/cookie-consent";
 import "./globals.css";
 
 const poppins = Poppins({
@@ -50,6 +51,9 @@ export default async function RootLayout({
             <HealiAssistant />
             {/* #1 — one support entry point, present on every screen */}
             <FloatingWhatsApp />
+            {/* Client, 2026-09-16 — the cookie notice, with a link to the
+                privacy policy. */}
+            <CookieConsent />
           </Providers>
         </NextIntlClientProvider>
         <Toaster position="top-center" richColors />

@@ -17,6 +17,7 @@
  */
 
 import { emailDirection } from "@/lib/email/locale";
+import { LEGAL_DOCUMENTS } from "@/lib/legal/documents";
 import type { Locale } from "@/i18n/request";
 
 export function bookingConfirmedEmail(params: {
@@ -340,16 +341,27 @@ export function contactFormEmail(params: {
   };
 }
 
-// Sent when the practitioner ticks the agreement checkbox at the end of
-// onboarding — gives them a copy of what they agreed to. The body here is the
-// same placeholder text rendered on the agreement step; swap in the legal
-// version when client copy is ready.
+// Sent when the therapist ticks the agreement checkbox at the end of
+// onboarding — their copy of what they just signed: the agreement’s own
+// summary of the key terms, and a link to the full text on the site.
 export function practitionerAgreementCopyEmail(params: {
   practitionerName: string;
   signedAt: string;
+  /** Where the signed agreement can be read in full. */
+  agreementUrl: string;
   locale?: Locale;
 }) {
   const he = params.locale !== "en";
+  const doc = LEGAL_DOCUMENTS.therapistAgreement;
+  // The key terms as the agreement itself summarises them, so the copy holds
+  // the numbers that matter (payout, commission, payment terms) and links to
+  // the full text rather than repeating it.
+  const summary = doc.summary
+    .map(
+      (row) =>
+        `<p style="margin:0 0 6px;"><strong>${row.label}:</strong> ${row.value}</p>`
+    )
+    .join("");
   return {
     subject: he ? "עותק של הסכם המטפל בהילי" : "Your copy of the Heali therapist agreement",
     html: `
@@ -360,28 +372,12 @@ export function practitionerAgreementCopyEmail(params: {
           ? `זהו עותק של ההסכם שאישרת בתאריך <strong>${params.signedAt}</strong>.`
           : `This is a copy of the agreement you accepted on <strong>${params.signedAt}</strong>.`}</p>
 
-        <h3 style="color: #21544E; margin-top: 24px;">${he ? "הסכם שימוש למטפלים בפלטפורמת Heali" : "Terms of use for therapists on the Heali platform"}</h3>
-        <p>${he
-          ? "הסכם זה מסדיר את תנאי השימוש שלך כמטפל/ת בפלטפורמת Heali. באישורך, אתה מסכים לתנאים הבאים:"
-          : "This agreement sets out the terms of your use of the Heali platform as a therapist. By accepting it, you agree to the following:"}</p>
-        <p><strong>${he ? "1. זמינות:" : "1. Availability:"}</strong> ${he
-          ? "אתה מתחייב לעדכן את לוח הזמנים שלך באופן שוטף ולהגיב לבקשות תורים תוך 24 שעות."
-          : "You will keep your schedule up to date and respond to booking requests within 24 hours."}</p>
-        <p><strong>${he ? "2. מקצועיות:" : "2. Professionalism:"}</strong> ${he
-          ? "אתה מתחייב לספק שירות מקצועי ואיכותי לכל מטופל/ת."
-          : "You will provide every patient with professional, high-quality care."}</p>
-        <p><strong>${he ? "3. ביטולים:" : "3. Cancellations:"}</strong> ${he
-          ? "ביטול טיפול חייב להתבצע לפחות 24 שעות מראש."
-          : "A session must be canceled at least 24 hours in advance."}</p>
-        <p><strong>${he ? "4. תשלומים:" : "4. Payments:"}</strong> ${he
-          ? "התשלומים יועברו אליך בהתאם למדיניות התשלומים של הפלטפורמה."
-          : "Payments are transferred to you in line with the platform's payment policy."}</p>
-        <p><strong>${he ? "5. תוכן:" : "5. Content:"}</strong> ${he
-          ? "אתה אחראי לדיוק המידע בפרופיל שלך, כולל תעודות, ניסיון, ותיאור השירותים."
-          : "You are responsible for the accuracy of the information on your profile, including certifications, experience and service descriptions."}</p>
-        <p style="font-style: italic; color: #666; font-size: 13px;">${he
-          ? "* הסכם מלא יפורסם בקרוב. זהו טקסט מקום (placeholder)."
-          : "* The full agreement will be published shortly. This is placeholder text."}</p>
+        <h3 style="color: #21544E; margin-top: 24px;">${doc.title}</h3>
+        <p>${he ? "עיקרי ההסכם:" : "The main terms (the agreement is written in Hebrew):"}</p>
+        <div dir="rtl" style="background:#f4f7f7;border-radius:10px;padding:16px;margin:12px 0;">${summary}</div>
+        <p><a href="${params.agreementUrl}" style="display:inline-block;padding:12px 24px;background:#21544E;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:bold;">${
+          he ? "לקריאת ההסכם המלא" : "Read the full agreement"
+        }</a></p>
 
         <p style="color: #9f9f9f; margin-top: 24px;">${he ? "צוות Heali" : "The Heali team"}</p>
       </div>

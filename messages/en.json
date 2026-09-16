@@ -3446,5 +3446,14 @@
     "tagline": "Your platform for treatments",
     "instructions": "Scan the code at the end of your session",
     "subInstructions": "Scanning confirms your attendance and lets us send you a satisfaction survey"
-  }
+  },
+    "legal": {
+      "hebrewOnly": "This document is published in Hebrew, its binding language.",
+      "cookies": {
+        "ariaLabel": "Cookie notice",
+        "message": "We use cookies. They help us understand how the site is used and improve the service.",
+        "privacyLink": "Privacy policy",
+        "accept": "Got it"
+      }
+    }
 }
