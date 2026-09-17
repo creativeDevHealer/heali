@@ -8,6 +8,8 @@ import { localesForEmails } from "@/lib/email/locale";
 import { fetchB2bSettings } from "@/lib/settings/b2b";
 import { getTranslations } from "next-intl/server";
 import { fetchMyOrg } from "../../actions";
+import { isCardcomEnabled } from "@/lib/payments/cardcom";
+import { startOrgCardCapture } from "@/lib/payments/org-payments";
 
 function formatDate(iso: string) {
   const [y, m, d] = iso.split("-");
@@ -205,7 +207,21 @@ export async function createRetainerPlan(input: CreateRetainerInput): Promise<Ac
     return { success: false, error: t("endDateAfterStartDate") };
   }
 
+  // Client notes, 2026-09-17 — a plan never activates without a card to
+  // charge each month.
   const admin = createAdminClient();
+  const { data: billing } = await admin
+    .from("organizations")
+    .select("saved_card_token")
+    .eq("id", org.id)
+    .maybeSingle();
+  if (!billing?.saved_card_token) {
+    return {
+      success: false,
+      error: isCardcomEnabled() ? t("retainerCardRequired") : t("paymentsNotConnected"),
+    };
+  }
+
   const { data: plan, error } = await admin
     .from("org_retainer_plans")
     .insert({
@@ -441,4 +457,60 @@ export async function updateRetainerPlan(
     .eq("org_id", org.id);
   if (error) return { success: false, error: t("retainerUpdateFailed") };
   return { success: true };
+}
+
+export interface RetainerBilling {
+  /** The plan minimum per employee per month (admin setting). */
+  minAmount: number;
+  /** Whether card payments are connected at all. */
+  cardPayments: boolean;
+  cardSaved: boolean;
+  /** "MM/YY", when CardCom reported it. */
+  cardExpiry: string | null;
+}
+
+/** CardCom reports a token's expiry as YYYYMMDD; people read cards as MM/YY. */
+function formatCardExpiry(raw: string | null | undefined): string | null {
+  const match = raw?.match(/^(\d{4})(\d{2})/);
+  return match ? `${match[2]}/${match[1].slice(2)}` : null;
+}
+
+/** What the recurring-plan page needs to know about paying for a plan. */
+export async function fetchRetainerBilling(): Promise<RetainerBilling | null> {
+  const org = await fetchMyOrg();
+  if (!org) return null;
+  const [{ data }, settings] = await Promise.all([
+    createAdminClient()
+      .from("organizations")
+      .select("saved_card_token, saved_card_expiry")
+      .eq("id", org.id)
+      .maybeSingle(),
+    fetchB2bSettings(),
+  ]);
+  return {
+    minAmount: settings.minRetainerAmount,
+    cardPayments: isCardcomEnabled(),
+    cardSaved: Boolean(data?.saved_card_token),
+    cardExpiry: formatCardExpiry(data?.saved_card_expiry as string | null),
+  };
+}
+
+/**
+ * Save (or replace) the organisation's card on CardCom's page, for the monthly
+ * charges. Nothing is charged; CardCom sends them back to this page.
+ */
+export async function startRetainerCardCapture(): Promise<{ success: boolean; url?: string; error?: string }> {
+  const t = await getTranslations("actionErrors");
+  const org = await fetchMyOrg();
+  if (!org) return { success: false, error: t("orgNotFound") };
+  if (!isCardcomEnabled()) return { success: false, error: t("paymentsNotConnected") };
+
+  const session = await startOrgCardCapture({
+    orgId: org.id,
+    orgName: org.legalName,
+    contactEmail: org.contactEmail,
+    productName: "שמירת כרטיס אשראי לחיוב חודשי — Heali",
+  });
+  if ("error" in session) return { success: false, error: t("paymentStartFailed") };
+  return { success: true, url: session.url };
 }

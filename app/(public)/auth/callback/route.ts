@@ -2,6 +2,7 @@ import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { releaseOrphanedEmail, UNIQUE_VIOLATION } from "@/lib/auth/orphaned-email";
+import { ORG_HOME, isOrgMember } from "@/lib/business/membership";
 import { NextResponse } from "next/server";
 
 /**
@@ -136,6 +137,10 @@ export async function GET(request: Request) {
         if (profile.role === "patient") {
           if (!profile.onboarding_completed) {
             return NextResponse.redirect(`${origin}/welcome`);
+          }
+          // An organisation's account lands on its employee management page.
+          if (await isOrgMember(user.id)) {
+            return NextResponse.redirect(`${origin}${ORG_HOME}`);
           }
           return NextResponse.redirect(`${origin}/`);
         }

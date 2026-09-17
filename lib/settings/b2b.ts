@@ -112,7 +112,8 @@ export const B2B_DEFAULTS: B2bSettings = {
     },
   ],
   minGiftAmount: 150,
-  minRetainerAmount: 150,
+  // Client notes, 2026-09-17.
+  minRetainerAmount: 250,
   amountPresets: [250, 500, 750],
   landingCards: [
     {

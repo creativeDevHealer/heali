@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { Home, Users, BarChart3, Wallet, CalendarClock, UserCog, Send } from "lucide-react";
+import { Home, Users, BarChart3, Wallet, CalendarClock, UserCog, Send, ExternalLink } from "lucide-react";
 import { Logo } from "@/components/shared/logo";
 import { LanguageToggle } from "@/components/shared/language-toggle";
 import { fetchMyOrg } from "../actions";
@@ -46,6 +46,15 @@ export default async function BusinessDashboardLayout({
             </span>
           </div>
           <div className="flex items-center gap-3">
+            {/* Client notes, 2026-09-17 — the org area had no way back to the
+                Heali site. */}
+            <Link
+              href="/"
+              className="hidden items-center gap-1.5 text-[14px] text-primary hover:underline sm:flex"
+            >
+              <ExternalLink className="size-4" />
+              {t("backToSite")}
+            </Link>
             {/* P3/T1 — every header carries the language switch */}
             <LanguageToggle />
             <Link

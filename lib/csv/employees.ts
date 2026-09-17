@@ -1,9 +1,10 @@
 /**
- * CSV template and export for the employee roster — B2B notes #25, #26.1, #60.
+ * CSV export of the employee roster — B2B notes #25, #60.
  *
- * The template is handed to the user pre-formatted rather than asking them to
- * guess the structure. Required headers carry a `*`, and one example row shows
- * the expected date format.
+ * The upload template is an Excel file with a note on every column (client
+ * notes, 2026-09-17) — see `downloadEmployeeTemplate` in the employees
+ * actions. The export keeps the same column headers, so an exported roster can
+ * be uploaded again.
  *
  * A BOM is prepended so Excel opens the Hebrew headers as UTF-8 instead of
  * mojibake — without it the file looks corrupt to most Israeli users.
@@ -19,20 +20,10 @@ export const EMPLOYEE_CSV_HEADERS = [
   "תאריך תחילת עבודה*",
 ] as const;
 
-const EXAMPLE_ROW = ["ישראל ישראלי", "israel@company.co.il", "פיתוח", "14/03/1990", "01/09/2023"];
-
 /** Escapes a value for CSV: quote it when it contains a comma, quote or newline. */
 function cell(value: string): string {
   if (/[",\n\r]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
   return value;
-}
-
-export function buildEmployeeTemplateCsv(): string {
-  return (
-    BOM +
-    [EMPLOYEE_CSV_HEADERS.join(","), EXAMPLE_ROW.map(cell).join(",")].join("\r\n") +
-    "\r\n"
-  );
 }
 
 export interface ExportableEmployee {

@@ -1,20 +1,28 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getLowProfileResult } from "@/lib/payments/cardcom";
+import { completeOrgSession, failOrgSession, isOrgPaymentRef } from "@/lib/payments/org-payments";
 
 /**
- * CardCom redirects the user here after a successful Low Profile session.
+ * CardCom redirects the payer here after a successful Low Profile session.
  *
- * The query string carries `lowprofilecode` (CardCom's session id) and our
- * `ReturnValue` (booking id). We verify with CardCom server-side, store the
- * resulting token + transaction id on the booking, then bounce the user to
- * the booking confirmation page.
+ * An organisation's session (a gift send, or saving its card) carries a typed
+ * reference in `ref` and is handled in lib/payments/org-payments.ts. Anything
+ * else is a patient booking, whose `ReturnValue` is the booking id: we verify
+ * with CardCom server-side, store the token on the booking, then bounce the
+ * patient to their treatments.
  */
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const lowProfileId = url.searchParams.get("lowprofilecode") ?? url.searchParams.get("LowProfileId");
-  const bookingId = url.searchParams.get("ReturnValue");
+  const ref = url.searchParams.get("ref") ?? url.searchParams.get("ReturnValue");
 
+  if (isOrgPaymentRef(ref)) {
+    const target = lowProfileId ? await completeOrgSession(lowProfileId, ref) : await failOrgSession(ref);
+    return NextResponse.redirect(new URL(target, request.url));
+  }
+
+  const bookingId = url.searchParams.get("ReturnValue");
   if (!lowProfileId || !bookingId) {
     return NextResponse.redirect(new URL("/my-treatments?payment=error", request.url));
   }

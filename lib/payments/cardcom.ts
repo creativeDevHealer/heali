@@ -2,21 +2,25 @@
  * Thin wrapper around CardCom's v11 JSON API.
  *
  * Integration shape:
- *   1. createLowProfile() — opens a hosted payment session. Returns a URL
- *      the patient is redirected to. Operation = "ChargeAndCreateToken" or
- *      "CreateTokenOnly" depending on `Operation` arg. We use CreateTokenOnly
- *      so the patient enters their card at booking but no charge happens
- *      until the practitioner approves.
- *   2. getLowProfileResult() — called from /api/cardcom/success after the
- *      patient returns from CardCom; verifies the session and pulls the
- *      saved token + the transaction details.
- *   3. chargeToken() — called server-side when the practitioner approves;
- *      runs the actual charge against the stored token.
+ *   1. createLowProfile() — opens a hosted payment session and returns the URL
+ *      the payer is sent to. The operation decides what happens there:
+ *      "CreateTokenOnly" saves the card without charging (patient bookings are
+ *      charged later, on approval; an organisation saves a card for its monthly
+ *      plan), "ChargeAndCreateToken" charges now and keeps the card (an
+ *      organisation paying for a gift send).
+ *   2. getLowProfileResult() — called when the payer returns (and from the
+ *      webhook); verifies the session server-to-server and reads the token,
+ *      the transaction and our reference back.
+ *   3. chargeToken() — charges a saved token server-side: a booking on
+ *      approval, an organisation's plan on the 1st of each month.
  *   4. refundTransaction() — called on cancellation >24h before treatment.
  *
- * All calls are guarded by `isCardcomEnabled()` — when the flag is false
- * the booking flow keeps using the existing mock so production stays safe
- * until you flip CARDCOM_ENABLED=true.
+ * A charge can ask CardCom to issue the tax invoice and receipt and email it
+ * to the payer (`document` / `createInvoice`).
+ *
+ * All calls are guarded by `isCardcomEnabled()` — when the flag is false the
+ * flows keep using their mock path, so nothing is charged until
+ * CARDCOM_ENABLED=true.
  */
 
 const CARDCOM_BASE_URL = "https://secure.cardcom.solutions/api/v11";
@@ -58,23 +62,43 @@ async function postJson<T>(path: string, body: Record<string, unknown>): Promise
   }
 }
 
+/** A tax invoice + receipt CardCom issues for the charge and emails to the payer. */
+interface InvoiceDocument {
+  /** The name the invoice is made out to (an organisation's legal name). */
+  name: string;
+  email: string;
+  description: string;
+}
+
+function documentFor(invoice: InvoiceDocument, amount: number) {
+  return {
+    DocumentTypeToCreate: "TaxInvoiceAndReceipt",
+    Name: invoice.name,
+    Email: invoice.email,
+    IsSendByEmail: true,
+    Language: "he",
+    Products: [{ Description: invoice.description, UnitCost: amount, Quantity: 1 }],
+  };
+}
+
 interface CreateLowProfileParams {
-  /** Amount in agorot? No — CardCom takes shekels with decimal. */
+  /** Shekels, with decimals — not agorot. */
   amount: number;
-  /** Our internal reference (we pass the booking id). Echoed back. */
+  /** Our internal reference, echoed back by CardCom. */
   returnValue: string;
   productName: string;
   successRedirectUrl: string;
   failedRedirectUrl: string;
   webHookUrl: string;
-  /** "CreateTokenOnly" for our flow (charge on approval). "ChargeAndCreateToken" if charging immediately. */
-  operation?: "ChargeAndCreateToken" | "CreateTokenOnly" | "Charge";
-  /** Optional customer details for the invoice */
+  operation?: "ChargeAndCreateToken" | "CreateTokenOnly" | "ChargeOnly";
+  /** Optional customer details shown on the payment page */
   customer?: {
     fullName?: string;
     email?: string;
     phone?: string;
   };
+  /** Issue a tax invoice + receipt for the charge (charging operations only). */
+  document?: InvoiceDocument;
 }
 
 interface LowProfileCreateResponse {
@@ -106,6 +130,7 @@ export async function createLowProfile(
       CustomerPhone: params.customer.phone,
     };
   }
+  if (params.document) body.Document = documentFor(params.document, params.amount);
   const result = await postJson<LowProfileCreateResponse>("/LowProfile/Create", body);
   if (!result.success) return result;
   return {
@@ -124,16 +149,30 @@ interface LowProfileGetResultResponse {
     TokenExDate?: string;
     CardOwnerEmail?: string;
   };
+  TranzactionInfo?: {
+    ResponseCode?: number;
+    TranzactionId?: number;
+    Amount?: number;
+  };
   ReturnValue: string;
+}
+
+export interface LowProfileResult {
+  token?: string;
+  /** The card's expiry as CardCom reports it for the token (e.g. "20291231"). */
+  tokenExpiry?: string;
+  /** Set only when money actually moved — a charging session that succeeded. */
+  transactionId?: string;
+  /** The amount CardCom charged, when it reports one. */
+  chargedAmount?: number;
+  returnValue: string;
 }
 
 /**
  * Fetch the result of a Low Profile session. Called from the success
- * redirect handler to verify what CardCom claims, server-side.
+ * redirect handler and the webhook to verify what CardCom claims, server-side.
  */
-export async function getLowProfileResult(
-  lowProfileId: string
-): Promise<CardcomResult<{ token?: string; transactionId?: string; returnValue: string }>> {
+export async function getLowProfileResult(lowProfileId: string): Promise<CardcomResult<LowProfileResult>> {
   const cfg = requireConfig();
   const result = await postJson<LowProfileGetResultResponse>("/LowProfile/GetLpResult", {
     TerminalNumber: cfg.terminal,
@@ -141,11 +180,20 @@ export async function getLowProfileResult(
     LowProfileId: lowProfileId,
   });
   if (!result.success) return result;
+
+  const info = result.data.TranzactionInfo;
+  const transactionId = result.data.TranzactionId ?? info?.TranzactionId;
+  // A transaction id alone isn't proof of payment when CardCom also reports the
+  // transaction's own response code — only a 0 there is a completed charge.
+  const charged = Boolean(transactionId) && (info?.ResponseCode === undefined || info.ResponseCode === 0);
+
   return {
     success: true,
     data: {
       token: result.data.TokenInfo?.Token,
-      transactionId: result.data.TranzactionId ? String(result.data.TranzactionId) : undefined,
+      tokenExpiry: result.data.TokenInfo?.TokenExDate,
+      transactionId: charged ? String(transactionId) : undefined,
+      chargedAmount: info?.Amount,
       returnValue: result.data.ReturnValue,
     },
   };
@@ -155,7 +203,7 @@ interface ChargeTokenParams {
   /** Token previously captured via Low Profile */
   token: string;
   amount: number;
-  /** Our internal reference (booking id) */
+  /** Our internal reference (a booking id, or a retainer charge id) */
   returnValue: string;
   productName: string;
   /** If true, ask CardCom to auto-issue a tax invoice */
@@ -185,15 +233,14 @@ export async function chargeToken(
     ISOCoinId: 1,
   };
   if (params.createInvoice) {
-    body.Document = {
-      DocumentTypeToCreate: "TaxInvoiceAndReceipt",
-      Name: params.customer?.fullName,
-      Email: params.customer?.email,
-      Language: "he",
-      Products: [
-        { Description: params.productName, UnitCost: params.amount, Quantity: 1 },
-      ],
-    };
+    body.Document = documentFor(
+      {
+        name: params.customer?.fullName ?? "",
+        email: params.customer?.email ?? "",
+        description: params.productName,
+      },
+      params.amount
+    );
   }
   const result = await postJson<ChargeTokenResponse>("/Transactions/Transaction", body);
   if (!result.success) return result;

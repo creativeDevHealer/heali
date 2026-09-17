@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { Star, Globe, MessageSquare, Wallet, ArrowRight, Heart, Edit, Trophy, Navigation, ShieldCheck } from "lucide-react";
 import { PractitionerCard, type PractitionerCardData } from "@/components/shared/practitioner-card";
 import { StartConversationButton } from "@/components/messaging/start-conversation-button";
-import { firstNameOf } from "@/components/shared/practitioner-card";
+import { firstNameOf } from "@/lib/utils/names";
 import { generateWazeLink } from "@/lib/utils/calendar-link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { TrackOnMount } from "@/components/analytics/track-on-mount";

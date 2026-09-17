@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Info, Pencil, Plus, X } from "lucide-react";
+import { ChevronDown, CreditCard, Info, Pencil, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form-field";
@@ -23,16 +23,19 @@ import { cn } from "@/lib/utils";
 import { fetchEmployees, type EmployeeRow } from "../employees/actions";
 import {
   fetchRetainerPlans,
+  fetchRetainerBilling,
   createRetainerPlan,
   cancelRetainerPlan,
   removeRetainerMember,
   addRetainerMembers,
   updateRetainerPlan,
+  startRetainerCardCapture,
   type RetainerPlanRow,
   type RetainerStatus,
 } from "./actions";
 
-const MIN_AMOUNT = 150;
+/** Shown until the billing settings arrive — the client's minimum (2026-09-17). */
+const DEFAULT_MIN_AMOUNT = 250;
 
 /** Labels and tooltips are resolved through `t()` at render — see `labelKey`. */
 const STATUS_META: Record<RetainerStatus, { labelKey: string; className: string }> = {
@@ -46,40 +49,67 @@ function dateLocale(locale: string) {
   return locale === "he" ? "he-IL" : "en-GB";
 }
 
-/** #42 — plans always start on the 1st, so only 1sts are offered. */
-function upcomingFirsts(locale: string, count = 12): { value: string; label: string }[] {
-  const out: { value: string; label: string }[] = [];
-  const base = new Date();
-  base.setDate(1);
-  base.setHours(0, 0, 0, 0);
-  for (let i = 0; i < count; i++) {
-    const d = new Date(base);
-    d.setMonth(d.getMonth() + i);
-    out.push({
-      value: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`,
-      label: d.toLocaleDateString(dateLocale(locale), { month: "long", year: "numeric" }),
-    });
-  }
-  return out;
+/** YYYY-MM-01 for a year and a (possibly overflowing) zero-based month. */
+function isoMonth(year: number, monthIndex: number) {
+  const d = new Date(Date.UTC(year, monthIndex, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-01`;
 }
 
-/** #45 — no edit lands mid-cycle, so an end date can only be the 1st of next month or later. */
-function firstOfNextMonthISO() {
+function addMonths(iso: string, count: number) {
+  const [y, m] = iso.split("-").map(Number);
+  return isoMonth(y, m - 1 + count);
+}
+
+function monthLabel(iso: string, locale: string) {
+  const [y, m] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString(dateLocale(locale), {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function firstOfThisMonthISO() {
   const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() + 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+  return isoMonth(d.getFullYear(), d.getMonth());
 }
 
+/** #42 — plans always start on the 1st, so only 1sts are offered. */
+function upcomingFirsts(locale: string, count = 12) {
+  const start = firstOfThisMonthISO();
+  return Array.from({ length: count }, (_, i) => {
+    const value = addMonths(start, i);
+    return { value, label: monthLabel(value, locale) };
+  });
+}
+
+/**
+ * Client notes, 2026-09-17 — a plan ends in a month, not on a day. The month
+ * chosen is the last one billed; what's stored is the 1st of the month after
+ * it, which is where the billing job stops charging.
+ */
+function lastMonthOptions(firstMonth: string, locale: string, count = 36) {
+  return Array.from({ length: count }, (_, i) => {
+    const month = addMonths(firstMonth, i);
+    return { value: addMonths(month, 1), label: monthLabel(month, locale) };
+  });
+}
+
+/**
+ * Months the billing job charges: every 1st from the start up to, not
+ * including, the end date. An older plan whose end date isn't a 1st is billed
+ * for that month too.
+ */
 function monthsBetween(start: string, end: string) {
-  const s = new Date(start);
-  const e = new Date(end);
-  return (e.getFullYear() - s.getFullYear()) * 12 + (e.getMonth() - s.getMonth());
+  const [sy, sm] = start.split("-").map(Number);
+  const [ey, em, ed] = end.split("-").map(Number);
+  return (ey - sy) * 12 + (em - sm) + (ed > 1 ? 1 : 0);
 }
 
-function formatDate(iso: string) {
-  const [y, m, d] = iso.split("-");
-  return d && m && y ? `${d}/${m}/${y}` : iso;
+/** A stored end date read back as the last month that is billed. */
+function lastBilledMonth(endDate: string, locale: string) {
+  const day = Number(endDate.split("-")[2]);
+  return monthLabel(day > 1 ? endDate : addMonths(endDate, -1), locale);
 }
 
 export default function RetainerPage() {
@@ -108,6 +138,20 @@ export default function RetainerPage() {
     queryKey: ["org-employees"],
     queryFn: fetchEmployees,
   });
+  const { data: billing } = useQuery({
+    queryKey: ["org-retainer-billing"],
+    queryFn: fetchRetainerBilling,
+  });
+  const minAmount = billing?.minAmount ?? DEFAULT_MIN_AMOUNT;
+
+  // Back from CardCom's card page — say whether the card was saved.
+  useEffect(() => {
+    const card = new URLSearchParams(window.location.search).get("card");
+    if (!card) return;
+    if (card === "ok") toast.success(t("card.savedToast"));
+    else toast.error(t("card.failedToast"));
+    window.history.replaceState(null, "", window.location.pathname);
+  }, [t]);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["org-retainers"] });
 
@@ -120,6 +164,16 @@ export default function RetainerPage() {
     setStartDate(monthOptions[0].value);
     setSelected(new Set());
   };
+
+  const { mutate: saveCard, isPending: isStartingCard } = useMutation({
+    mutationFn: () => startRetainerCardCapture(),
+    onSuccess: (result) => {
+      // CardCom's page saves the card and sends the organisation back here.
+      if (result.success && result.url) window.location.assign(result.url);
+      else toast.error(result.error ?? tc("error"));
+    },
+    onError: () => toast.error(tc("error")),
+  });
 
   const { mutate: create, isPending: isCreating } = useMutation({
     mutationFn: () =>
@@ -163,25 +217,40 @@ export default function RetainerPage() {
     },
   });
 
-  // #40 — live "employees × amount × months = total"
+  const endOptions = useMemo(() => lastMonthOptions(startDate, locale), [startDate, locale]);
+  const endValue = endOptions.some((o) => o.value === endDate) ? endDate : "";
+
+  // #40 — what is charged each month, and what that comes to over the period.
   const summary = useMemo(() => {
     const value = Number(amount) || 0;
-    if (!startDate || !endDate || selected.size === 0 || value <= 0) return null;
-    const months = monthsBetween(startDate, endDate);
+    if (!startDate || !endValue || selected.size === 0 || value <= 0) return null;
+    const months = monthsBetween(startDate, endValue);
     if (months <= 0) return null;
-    return { months, total: selected.size * value * months };
-  }, [amount, startDate, endDate, selected]);
+    const monthly = selected.size * value;
+    return { months, monthly, total: monthly * months };
+  }, [amount, startDate, endValue, selected]);
 
-  // #41 — three conditions, checked inline; the modal only opens once all pass.
+  // #41 — every condition checked inline; the modal only opens once all pass,
+  // and a plan never activates without a card to charge.
   const canActivate =
     selected.size > 0 &&
-    Number(amount) >= MIN_AMOUNT &&
-    Boolean(startDate && endDate) &&
-    new Date(endDate) > new Date(startDate);
+    Number(amount) >= minAmount &&
+    Boolean(summary) &&
+    Boolean(billing?.cardSaved);
 
   // #38 — the name is optional; an unnamed plan is labelled by its headcount.
   const headcountName = t("employeesSelectedName", { count: selected.size });
   const planName = name.trim() || headcountName;
+
+  const cardStatus = !billing
+    ? ""
+    : billing.cardSaved
+      ? billing.cardExpiry
+        ? t("card.savedExpiry", { expiry: billing.cardExpiry })
+        : t("card.saved")
+      : billing.cardPayments
+        ? t("card.missing")
+        : t("card.notConnected");
 
   return (
     <div className="flex flex-col gap-6">
@@ -198,6 +267,37 @@ export default function RetainerPage() {
         <Info className="mt-0.5 size-5 shrink-0 text-primary" />
         <p className="text-[14px] leading-relaxed text-muted-foreground">{t("intro")}</p>
       </div>
+
+      {/* Client notes, 2026-09-17 — the card the monthly charges go to */}
+      {billing && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-border bg-white p-4">
+          <div className="flex items-start gap-3">
+            <CreditCard className="mt-0.5 size-5 shrink-0 text-primary" />
+            <div>
+              <p className="text-[15px] font-medium text-foreground">{t("card.title")}</p>
+              <p
+                className={cn(
+                  "text-[14px]",
+                  billing.cardSaved ? "text-muted-foreground" : "text-[#9A6700]"
+                )}
+              >
+                {cardStatus}
+              </p>
+            </div>
+          </div>
+          {billing.cardPayments && (
+            <Button
+              variant={billing.cardSaved ? "secondary" : undefined}
+              className={billing.cardSaved ? "bg-[#f4f7f7]" : undefined}
+              disabled={isStartingCard}
+              onClick={() => saveCard()}
+            >
+              {isStartingCard ? <Spinner size="sm" /> : <CreditCard className="size-4" />}
+              {billing.cardSaved ? t("card.replace") : t("card.add")}
+            </Button>
+          )}
+        </div>
+      )}
 
       {/* #37 — stat cards across active and scheduled plans; cancelled excluded */}
       <div className="grid gap-4 sm:grid-cols-2">
@@ -237,14 +337,14 @@ export default function RetainerPage() {
             <Input
               id="amount"
               type="number"
-              min={MIN_AMOUNT}
+              min={minAmount}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              placeholder={t("minimumAmountPlaceholder", { amount: MIN_AMOUNT })}
+              placeholder={t("minimumAmountPlaceholder", { amount: minAmount })}
             />
-            {amount !== "" && Number(amount) < MIN_AMOUNT && (
+            {amount !== "" && Number(amount) < minAmount && (
               <p className="mt-1 text-[14px] text-destructive">
-                {t("minimumAmountError", { amount: MIN_AMOUNT })}
+                {t("minimumAmountError", { amount: minAmount })}
               </p>
             )}
           </FormField>
@@ -265,30 +365,41 @@ export default function RetainerPage() {
                 ))}
               </select>
             </FormField>
+            {/* Client notes, 2026-09-17 — month and year, not an exact day */}
             <FormField label={t("endLabel")} htmlFor="endDate" required>
-              <Input
+              <select
                 id="endDate"
-                type="date"
-                value={endDate}
-                min={startDate}
+                value={endValue}
                 onChange={(e) => setEndDate(e.target.value)}
-              />
-              {endDate && new Date(endDate) <= new Date(startDate) && (
-                <p className="mt-1 text-[14px] text-destructive">{t("endAfterStartError")}</p>
-              )}
+                className="h-12 w-full rounded-[10px] border border-border-input bg-white px-3 text-[15px]"
+              >
+                <option value="" disabled>
+                  {t("endLabel")}
+                </option>
+                {endOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
             </FormField>
           </div>
 
           {summary && (
-            <p className="rounded-[10px] bg-[#f4f7f7] p-3 text-[15px] text-foreground">
-              {t.rich("summaryLine", {
-                count: selected.size,
-                amount: Number(amount),
-                months: summary.months,
-                total: summary.total,
-                strong: (chunks) => <strong className="tabular-nums">{chunks}</strong>,
-              })}
-            </p>
+            <div className="flex flex-col gap-1 rounded-[10px] bg-[#f4f7f7] p-3">
+              <p className="text-[15px] text-foreground">
+                {t.rich("summaryLine", {
+                  count: selected.size,
+                  amount: Number(amount),
+                  monthly: summary.monthly,
+                  months: summary.months,
+                  strong: (chunks) => <strong className="tabular-nums">{chunks}</strong>,
+                })}
+              </p>
+              <p className="text-[13px] text-muted-foreground">
+                {t("periodTotalNote", { total: summary.total })}
+              </p>
+            </div>
           )}
 
           <div className="flex gap-3">
@@ -315,6 +426,7 @@ export default function RetainerPage() {
               key={plan.id}
               plan={plan}
               employees={employees}
+              minAmount={minAmount}
               isOpen={expanded === plan.id}
               onToggle={() => setExpanded(expanded === plan.id ? null : plan.id)}
               onCancel={() => setCancelTarget(plan)}
@@ -339,8 +451,11 @@ export default function RetainerPage() {
               label={t("monthlyCost")}
               value={`₪${selected.size * (Number(amount) || 0)}`}
             />
-            <SummaryRow label={t("startLabel")} value={formatDate(startDate)} />
-            <SummaryRow label={t("endLabel")} value={endDate ? formatDate(endDate) : "—"} />
+            <SummaryRow label={t("startLabel")} value={monthLabel(startDate, locale)} />
+            <SummaryRow
+              label={t("endLabel")}
+              value={endValue ? lastBilledMonth(endValue, locale) : "—"}
+            />
           </dl>
           <p className="rounded-[10px] bg-[#fff6e5] p-3 text-[14px] text-[#7a5200]">
             {t("mandateNotice")}
@@ -394,6 +509,7 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 function PlanRow({
   plan,
   employees,
+  minAmount,
   isOpen,
   onToggle,
   onCancel,
@@ -402,6 +518,7 @@ function PlanRow({
 }: {
   plan: RetainerPlanRow;
   employees: EmployeeRow[];
+  minAmount: number;
   isOpen: boolean;
   onToggle: () => void;
   onCancel: () => void;
@@ -410,6 +527,7 @@ function PlanRow({
 }) {
   const t = useTranslations("business.retainer");
   const tc = useTranslations("common");
+  const locale = useLocale();
   const meta = STATUS_META[plan.status];
   const editable = plan.status !== "cancelled";
 
@@ -418,6 +536,14 @@ function PlanRow({
   const [isEditing, setIsEditing] = useState(false);
   const [newAmount, setNewAmount] = useState(String(plan.amountPerEmployee));
   const [newEnd, setNewEnd] = useState(plan.endDate);
+
+  // #45 — an edit never lands mid-cycle: the earliest last month is this one.
+  const endOptions = useMemo(() => {
+    const options = lastMonthOptions(firstOfThisMonthISO(), locale);
+    return options.some((o) => o.value === plan.endDate)
+      ? options
+      : [{ value: plan.endDate, label: lastBilledMonth(plan.endDate, locale) }, ...options];
+  }, [plan.endDate, locale]);
 
   const enrolled = new Set(plan.members.map((m) => m.employeeId));
   const available = employees.filter((e) => !enrolled.has(e.id));
@@ -480,8 +606,8 @@ function PlanRow({
             monthly: plan.monthlyCost,
           })}
         </span>
-        <span className="text-[13px] tabular-nums text-muted-foreground">
-          {formatDate(plan.startDate)} — {formatDate(plan.endDate)}
+        <span className="text-[13px] text-muted-foreground">
+          {monthLabel(plan.startDate, locale)} — {lastBilledMonth(plan.endDate, locale)}
         </span>
         {editable && (
           <button
@@ -576,7 +702,7 @@ function PlanRow({
             </div>
           )}
 
-          {/* #45.2 / #45.3 — amount and end date, never mid-cycle */}
+          {/* #45.2 / #45.3 — amount and last month, never mid-cycle */}
           {isEditing && (
             <div className="flex flex-col gap-3 rounded-[10px] bg-[#fafafa] p-3">
               <div className="grid gap-4 sm:grid-cols-2">
@@ -584,25 +710,30 @@ function PlanRow({
                   <Input
                     id={`amount-${plan.id}`}
                     type="number"
-                    min={MIN_AMOUNT}
+                    min={minAmount}
                     value={newAmount}
                     onChange={(e) => setNewAmount(e.target.value)}
                   />
                 </FormField>
-                <FormField label={t("endDateLabel")} htmlFor={`end-${plan.id}`}>
-                  <Input
+                <FormField label={t("endLabel")} htmlFor={`end-${plan.id}`}>
+                  <select
                     id={`end-${plan.id}`}
-                    type="date"
                     value={newEnd}
-                    min={firstOfNextMonthISO()}
                     onChange={(e) => setNewEnd(e.target.value)}
-                  />
+                    className="h-12 w-full rounded-[10px] border border-border-input bg-white px-3 text-[15px]"
+                  >
+                    {endOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
                 </FormField>
               </div>
               <p className="text-[13px] text-muted-foreground">{t("editNotice")}</p>
               <div className="flex gap-3">
                 <Button
-                  disabled={Number(newAmount) < MIN_AMOUNT || !newEnd || isSavingEdits}
+                  disabled={Number(newAmount) < minAmount || !newEnd || isSavingEdits}
                   onClick={() => saveEdits()}
                 >
                   {tc("save")}

@@ -1,20 +1,22 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sendEmail } from "@/lib/email/client";
-import { orgGiftEmail } from "@/lib/email/templates";
-import { orgInvoiceEmail } from "@/lib/email/b2b-templates";
-import { localeForEmail, localesForEmails } from "@/lib/email/locale";
 import { fetchMyOrg } from "../actions";
 import { fetchB2bSettings, localisedGiftPackage } from "@/lib/settings/b2b";
 import { type GiftPackageKey } from "./constants";
 import { getLocale, getTranslations } from "next-intl/server";
 import type { Locale } from "@/i18n/request";
+import { isCardcomEnabled } from "@/lib/payments/cardcom";
+import { startGiftPayment } from "@/lib/payments/org-payments";
+import { deliverGiftSend, emailGiftInvoice } from "@/lib/business/gift-delivery";
 
 interface ActionResult {
   success: boolean;
   error?: string;
 }
+
+/** The company greeting is a short note in an email, not a letter. */
+const MAX_GREETING_LENGTH = 500;
 
 export interface SendGiftInput {
   employeeIds: string[];
@@ -24,12 +26,16 @@ export interface SendGiftInput {
   amountPerEmployee: number;
   /** null sends immediately; a date defers it (#66). */
   sendOn: string | null;
+  /** A greeting from the company, shown in every recipient's email (client notes, 2026-09-17). */
+  greetingMessage?: string;
 }
 
 export interface SendGiftResult extends ActionResult {
   giftSendId?: string;
   recipientCount?: number;
   totalAmount?: number;
+  /** CardCom's payment page — when set, the wizard sends the organisation there. */
+  redirectUrl?: string;
 }
 
 /**
@@ -40,8 +46,10 @@ export interface SendGiftResult extends ActionResult {
  * can't rewrite who was sent what. Each recipient gets a single-use claim
  * token, which is what the gift email links to (#71).
  *
- * Payment is not taken here — the wizard's payment step runs first and this is
- * called once it succeeds. Until CardCom is wired for org charges the send is
+ * Paid for before anything is sent (client notes, 2026-09-17): with CardCom
+ * connected the send is recorded unpaid and the organisation goes to the
+ * payment page; recipients are mailed only once CardCom confirms the charge
+ * (lib/payments/org-payments.ts). Without CardCom the send goes out as before,
  * recorded with payment_status "pending".
  */
 export async function createGiftSend(input: SendGiftInput): Promise<SendGiftResult> {
@@ -54,6 +62,11 @@ export async function createGiftSend(input: SendGiftInput): Promise<SendGiftResu
   const settings = await fetchB2bSettings();
   if (input.amountPerEmployee < settings.minGiftAmount) {
     return { success: false, error: t("minAmountPerEmployee", { amount: settings.minGiftAmount }) };
+  }
+
+  const greeting = input.greetingMessage?.trim() ?? "";
+  if (greeting.length > MAX_GREETING_LENGTH) {
+    return { success: false, error: t("greetingTooLong", { max: MAX_GREETING_LENGTH }) };
   }
 
   const admin = createAdminClient();
@@ -89,10 +102,9 @@ export async function createGiftSend(input: SendGiftInput): Promise<SendGiftResu
     return { success: false, error: t("selectAtLeastOneEmployee") };
   }
 
-  // The whole package row, not just its label: `package_label` below is the
-  // stored record of what was bought and stays canonical Hebrew whoever sent
-  // it, while the emails further down render the same package in each reader's
-  // own language.
+  // `package_label` is the stored record of what was bought and stays
+  // canonical Hebrew whoever sent it; the emails render the same package in
+  // each reader's own language.
   const pkg = settings.giftPackages.find((p) => p.key === input.packageKey);
   const label = pkg?.label ?? input.packageKey;
   const total = Number((input.amountPerEmployee * finalRecipients.length).toFixed(2));
@@ -107,8 +119,9 @@ export async function createGiftSend(input: SendGiftInput): Promise<SendGiftResu
       recipient_count: finalRecipients.length,
       total_amount: total,
       send_on: input.sendOn,
-      // Sent straight away unless scheduled; the scheduled job stamps it later.
-      sent_at: input.sendOn ? null : new Date().toISOString(),
+      greeting_message: greeting || null,
+      // Stamped when the recipients are actually mailed (lib/business/gift-delivery.ts).
+      sent_at: null,
       payment_status: "pending",
     })
     .select("id")
@@ -119,17 +132,14 @@ export async function createGiftSend(input: SendGiftInput): Promise<SendGiftResu
     return { success: false, error: t("giftSendCreateFailed") };
   }
 
-  const { data: insertedRecipients, error: recipientError } = await admin
-    .from("org_gift_recipients")
-    .insert(
-      finalRecipients.map((r) => ({
-        gift_send_id: send.id,
-        employee_id: r.employee_id,
-        full_name: r.full_name,
-        email: r.email,
-      }))
-    )
-    .select("full_name, email, claim_token");
+  const { error: recipientError } = await admin.from("org_gift_recipients").insert(
+    finalRecipients.map((r) => ({
+      gift_send_id: send.id,
+      employee_id: r.employee_id,
+      full_name: r.full_name,
+      email: r.email,
+    }))
+  );
 
   if (recipientError) {
     console.error("[createGiftSend] recipients failed:", recipientError);
@@ -139,79 +149,48 @@ export async function createGiftSend(input: SendGiftInput): Promise<SendGiftResu
     return { success: false, error: t("giftRecipientsSaveFailed") };
   }
 
-  // #70/#71 — a scheduled send stays silent until its date arrives; the job
-  // that stamps `sent_at` is what mails those.
-  if (!input.sendOn) {
-    const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-    const orgName = org.tradeName || org.legalName;
-    // The whole roster is mailed at once, so their languages are resolved in a
-    // single lookup — asking per recipient would turn one send into N queries.
-    // Anyone with no Heali account simply isn't in the map and gets Hebrew.
-    const recipientLocales = await localesForEmails(
-      (insertedRecipients ?? []).map((r: Record<string, unknown>) => r.email as string)
-    );
-    await Promise.all(
-      (insertedRecipients ?? []).map((r: Record<string, unknown>) => {
-        const recipientEmail = r.email as string;
-        const recipientLocale =
-          recipientLocales.get(recipientEmail.trim().toLowerCase()) ?? "he";
-        const template = orgGiftEmail({
-          fullName: r.full_name as string,
-          orgName,
-          // The package name is the subject of the sentence this email is
-          // built around, so it follows the email's language, not the sender's.
-          packageLabel: pkg ? localisedGiftPackage(pkg, recipientLocale).label : label,
-          amount: input.amountPerEmployee,
-          claimLink: `${base}/claim/${r.claim_token as string}`,
-          locale: recipientLocale,
-        });
-        // One bad address shouldn't fail the whole send — the gift is already
-        // recorded and the recipient can be re-sent from history.
-        return sendEmail({
-          to: recipientEmail,
-          subject: template.subject,
-          html: template.html,
-        });
-      })
-    );
-  }
-
-  // #84 — invoice notice to the HR contact, generated from the company details
-  // captured at registration.
-  if (!input.sendOn) {
-    const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-    // Org-facing mail follows the HR contact's own stored preference.
-    const invoiceLocale = await localeForEmail(org.contactEmail);
-    const invoiceLabel = pkg ? localisedGiftPackage(pkg, invoiceLocale).label : label;
-    const invoice = orgInvoiceEmail({
-      orgName: org.tradeName || org.legalName,
-      description:
-        invoiceLocale === "en"
-          ? `${invoiceLabel} — ${finalRecipients.length} ${finalRecipients.length === 1 ? "employee" : "employees"}`
-          : `${invoiceLabel} — ${finalRecipients.length} ${finalRecipients.length === 1 ? "עובד" : "עובדים"}`,
-      amount: total,
-      invoiceLink: `${base}/business/dashboard/budget/invoice/gift/${send.id}`,
-      locale: invoiceLocale,
-    });
-    await sendEmail({
-      to: org.contactEmail,
-      subject: invoice.subject,
-      html: invoice.html,
-    });
-  }
-
-  return {
+  const result = {
     success: true,
     giftSendId: send.id as string,
     recipientCount: finalRecipients.length,
     totalAmount: total,
   };
+
+  if (isCardcomEnabled()) {
+    const count = finalRecipients.length;
+    const payment = await startGiftPayment({
+      sendId: send.id as string,
+      total,
+      // The line on CardCom's tax invoice, which is issued in Hebrew.
+      description: `${label} — ${count} ${count === 1 ? "עובד" : "עובדים"}`,
+      orgName: org.legalName,
+      contactEmail: org.contactEmail,
+    });
+    if ("error" in payment) {
+      // Nothing was charged and nothing sent — don't keep an unpayable send.
+      await admin.from("org_gift_sends").delete().eq("id", send.id);
+      return { success: false, error: t("paymentStartFailed") };
+    }
+    return { ...result, redirectUrl: payment.url };
+  }
+
+  // #70/#71 — a scheduled send stays silent until its date arrives; the job
+  // that stamps `sent_at` is what mails those.
+  if (!input.sendOn) {
+    await deliverGiftSend(send.id as string);
+    // #84 — invoice notice to the HR contact.
+    await emailGiftInvoice(send.id as string);
+  }
+
+  return result;
 }
 
 export interface GiftConfig {
   packages: { key: string; label: string; description: string }[];
   presets: number[];
   minAmount: number;
+  /** Whether the send is paid by card on CardCom's page before it goes out. */
+  cardPayments: boolean;
 }
 
 /**
@@ -233,6 +212,7 @@ export async function fetchGiftConfig(): Promise<GiftConfig> {
     })),
     presets: settings.amountPresets,
     minAmount: settings.minGiftAmount,
+    cardPayments: isCardcomEnabled(),
   };
 }
 

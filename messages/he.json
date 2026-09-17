@@ -1756,8 +1756,8 @@
     "receivedAsGift": "התקבלה כמתנה",
     "purchasedByYou": "נרכשה על ידך",
     "bookTreatment": "קביעת טיפול",
-    "buyForMyself": "קנה לעצמי",
-    "buyAsGift": "קנה כמתנה למישהו אחר",
+    "buyForMyself": "חבילה לעצמי",
+    "buyAsGift": "מתנה למי שאוהבים",
     "sessionCount": "מספר טיפולים",
     "scopeLabel": "לאיזה תחום החבילה?",
     "scopePlaceholder": "בחרו תחום או התמחות",
@@ -2227,7 +2227,7 @@
     "employeesSaveFailed": "שגיאה בשמירת העובדים",
     "csvEmpty": "הקובץ ריק",
     "csvHeadersMismatch": "כותרות הקובץ אינן תואמות את התבנית",
-    "csvRowMissingRequiredField": "שורה {row}: חסר שדה חובה",
+    "csvRowMissingRequiredField": "חסר שדה חובה",
     "signInToPurchasePackage": "יש להתחבר כדי לרכוש חבילה",
     "packagePurchaseFailed": "שגיאה ברכישת החבילה",
     "signInToSendGift": "יש להתחבר כדי לשלוח מתנה",
@@ -2345,7 +2345,12 @@
     "paymentStatusUpdateFailed": "עדכון סטטוס התשלום נכשל.",
     "calendarSyncFailed": "סנכרון היומן נכשל",
     "calendarDisconnectFailed": "ניתוק היומן נכשל",
-    "practitionerUpdateFailed": "עדכון המטפל נכשל"
+    "practitionerUpdateFailed": "עדכון המטפל נכשל",
+    "retainerCardRequired": "כדי להפעיל הטבה שוטפת יש קודם לשמור כרטיס אשראי לחיוב החודשי.",
+    "paymentsNotConnected": "תשלום בכרטיס אשראי עדיין לא מחובר. פנו לצוות Heali.",
+    "paymentStartFailed": "לא הצלחנו לפתוח את דף התשלום. נסו שוב.",
+    "greetingTooLong": "הברכה ארוכה מדי — עד {max} תווים.",
+    "employeeFileUnsupported": "יש להעלות את קובץ האקסל של התבנית (xlsx)."
   },
   "business": {
     "landing": {
@@ -2468,7 +2473,8 @@
         "eventAnniversary": "יום שנה בחברה",
         "employeeCount": "{count} עובדים",
         "noEvents": "אין אירועים כאלה החודש"
-      }
+      },
+      "backToSite": "לאתר Heali"
     },
     "join": {
       "invalidTitle": "ההזמנה אינה תקפה",
@@ -2490,16 +2496,16 @@
       "minimumAmountPlaceholder": "מינימום ₪{amount}",
       "minimumAmountError": "הסכום המינימלי לעובד הוא ₪{amount}",
       "startLabel": "תחילה",
-      "endLabel": "סיום",
+      "endLabel": "חודש אחרון",
       "endAfterStartError": "תאריך הסיום חייב להיות אחרי תאריך ההתחלה",
-      "summaryLine": "{count} × ₪{amount} × {months} חודשים = <strong>₪{total}</strong>",
+      "summaryLine": "חיוב חודשי: {count} × ₪{amount} = <strong>₪{monthly}</strong> · למשך {months} חודשים",
       "activatePlan": "הפעל תכנית",
       "emptyTitle": "אין עדיין תכניות",
       "emptyDescription": "צרו תכנית כדי לטעון קרדיט לעובדים מדי חודש אוטומטית",
       "confirmTitle": "אישור הוראת קבע",
       "amountPerEmployee": "סכום לעובד",
       "monthlyCost": "עלות חודשית",
-      "mandateNotice": "אישור זה מהווה הרשאה לחיוב חודשי חוזר של הכרטיס השמור בחשבון, עד לתאריך הסיום או עד לביטול התכנית.",
+      "mandateNotice": "בכל 1 לחודש ייגבה מהכרטיס השמור החיוב החודשי של התכנית, עד החודש האחרון שבחרתם. אין חיוב מראש על כל התקופה.",
       "confirmAndActivate": "אישור והפעלה",
       "cancelPlanDescription": "החיוב החודשי יופסק מהחודש הבא. קרדיט שכבר נטען לעובדים יישאר שלהם.",
       "cancelPlanConfirm": "בטל תכנית",
@@ -2529,6 +2535,18 @@
         "active": "התכנית רצה ומחייבת כרגע — קרדיט נטען לעובדים בכל חודש",
         "scheduled": "תאריך התחילה הוא בעתיד — החיוב יתחיל בתאריך שנבחר",
         "cancelled": "התכנית בוטלה — לא יבוצעו חיובים נוספים"
+      },
+      "periodTotalNote": "סה״כ לאורך כל התקופה: ₪{total}. הסכום נגבה בכל חודש בנפרד, לא בבת אחת.",
+      "card": {
+        "title": "אמצעי תשלום לחיוב החודשי",
+        "missing": "עדיין לא נשמר כרטיס אשראי. בלי כרטיס שמור אי אפשר להפעיל הטבה שוטפת.",
+        "saved": "כרטיס אשראי שמור לחיוב החודשי",
+        "savedExpiry": "כרטיס אשראי שמור לחיוב החודשי · תוקף {expiry}",
+        "add": "הוספת כרטיס אשראי",
+        "replace": "החלפת כרטיס",
+        "savedToast": "הכרטיס נשמר",
+        "failedToast": "שמירת הכרטיס לא הושלמה",
+        "notConnected": "תשלום בכרטיס אשראי עדיין לא מחובר, ולכן אי אפשר להפעיל הטבה שוטפת כרגע."
       }
     },
     "send": {
@@ -2583,6 +2601,18 @@
         "birth": "חבילת לידה",
         "reserve": "חבילת מילואים",
         "couples": "חבילת זוגיות"
+      },
+      "greetingLabel": "ברכה מהחברה (לא חובה)",
+      "greetingPlaceholder": "למשל: תודה על שנה מדהימה! מאחלים לכם בריאות ומנוחה — ההנהלה",
+      "greetingHint": "הברכה תופיע במייל שכל עובד/ת יקבלו עם המתנה.",
+      "continueToPayment": "מעבר לתשלום מאובטח",
+      "securePaymentNotice": "התשלום מתבצע בדף המאובטח של קארדקום. חשבונית מס קבלה תישלח למייל הארגון מיד לאחר החיוב.",
+      "paymentFailed": "התשלום לא הושלם, והמתנה לא נשלחה. אפשר לנסות שוב.",
+      "complete": {
+        "processingTitle": "התשלום בעיבוד",
+        "processingBody": "ברגע שהתשלום יאושר, המתנה תישלח לעובדים. אפשר לרענן את הדף בעוד רגע.",
+        "scheduledNote": "המתנה תישלח לעובדים ב-{date}.",
+        "notFound": "לא מצאנו את המשלוח הזה."
       }
     },
     "employees": {
@@ -2591,8 +2621,8 @@
       "addEmployee": "הוספת עובד",
       "uploadTitle": "העלאת רשימת עובדים",
       "uploadHint": "עובדים שכבר קיימים לא יתווספו פעמיים — הזיהוי לפי כתובת מייל.",
-      "downloadTemplate": "הורד תבנית",
-      "uploadCsv": "העלאת CSV",
+      "downloadTemplate": "הורדת תבנית",
+      "uploadCsv": "העלאת קובץ",
       "importFailedRows": "{count} שורות לא יובאו",
       "importRowError": "שורה {row}: {message}",
       "importMoreRows": "ועוד {count} שורות...",
@@ -2626,7 +2656,28 @@
         "selectAll": "בחר הכל",
         "clear": "ניקוי",
         "selectedCount": "{count} עובדים נבחרו"
-      }
+      },
+      "uploadTemplateOnly": "יש להעלות רק את התבנית הקיימת באתר.",
+      "templateSheet": "עובדים",
+      "templateHeaders": {
+        "fullName": "שם מלא",
+        "email": "מייל",
+        "department": "מחלקה",
+        "dateOfBirth": "תאריך לידה",
+        "startDate": "תאריך תחילת עבודה"
+      },
+      "templateNotes": {
+        "fullName": "חובה. שם פרטי ושם משפחה, למשל: ישראל ישראלי",
+        "email": "חובה. כתובת המייל שאליה תישלח המתנה, למשל: israel@company.co.il",
+        "department": "חובה. המחלקה של העובד/ת, למשל: פיתוח",
+        "dateOfBirth": "לא חובה. בפורמט DD/MM/YYYY, למשל: 14/03/1990 — משמש לשליחת מתנות ביום ההולדת",
+        "startDate": "חובה. תאריך תחילת העבודה בפורמט DD/MM/YYYY, למשל: 01/09/2023"
+      },
+      "nextStepsTitle": "הרשימה עלתה. מה עכשיו?",
+      "nextStepsBody": "אפשר לשלוח לעובדים מתנה כבר עכשיו, לתזמן אותה לתאריך מסוים או לצרף לה ברכה אישית מהחברה.",
+      "nextSendGift": "שליחת מתנה",
+      "nextScheduleGift": "תזמון מתנה",
+      "nextAddGreeting": "הוספת ברכה מהחברה"
     },
     "team": {
       "title": "ניהול צוות",
@@ -3447,13 +3498,13 @@
     "instructions": "סרקו את הברקוד בסוף הטיפול",
     "subInstructions": "הסריקה מאשרת את נוכחותכם ומאפשרת לנו לשלוח סקר שביעות רצון"
   },
-    "legal": {
-      "hebrewOnly": "This document is published in Hebrew, its binding language.",
-      "cookies": {
-        "ariaLabel": "הודעה על שימוש בקבצי קוקיז",
-        "message": "אנו משתמשים בקבצי קוקיז (עוגיות), הקבצים עוזרים לנו להבין איך משתמשים באתר ולשפר את השירות.",
-        "privacyLink": "מדיניות הפרטיות",
-        "accept": "אישור"
-      }
+  "legal": {
+    "hebrewOnly": "This document is published in Hebrew, its binding language.",
+    "cookies": {
+      "ariaLabel": "הודעה על שימוש בקבצי קוקיז",
+      "message": "אנו משתמשים בקבצי קוקיז (עוגיות), הקבצים עוזרים לנו להבין איך משתמשים באתר ולשפר את השירות.",
+      "privacyLink": "מדיניות הפרטיות",
+      "accept": "אישור"
     }
+  }
 }

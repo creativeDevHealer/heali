@@ -3,7 +3,9 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { Download, Pencil, Plus, Trash2, Upload, X } from "lucide-react";
+import { CalendarClock, Download, Heart, Pencil, Plus, Send, Trash2, Upload, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { downloadBase64, XLSX_MIME } from "@/lib/download";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form-field";
@@ -12,7 +14,6 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { toast } from "sonner";
 import {
-  buildEmployeeTemplateCsv,
   buildEmployeeExportCsv,
   downloadCsv,
 } from "@/lib/csv/employees";
@@ -20,7 +21,8 @@ import {
   fetchEmployees,
   upsertEmployee,
   deleteEmployee,
-  importEmployeesCsv,
+  importEmployeesFile,
+  downloadEmployeeTemplate,
   type EmployeeRow,
 } from "./actions";
 
@@ -43,12 +45,16 @@ export default function EmployeesPage() {
   const tCommon = useTranslations("common");
   const queryClient = useQueryClient();
   const fileInput = useRef<HTMLInputElement>(null);
+  const router = useRouter();
 
   const [editing, setEditing] = useState<EmployeeRow | null>(null);
   const [draft, setDraft] = useState(blankDraft);
   const [showForm, setShowForm] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<EmployeeRow | null>(null);
   const [importErrors, setImportErrors] = useState<{ row: number; message: string }[]>([]);
+  // Client notes, 2026-09-17 — once a list is in, the next step is on the page.
+  const [showNextSteps, setShowNextSteps] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
 
   const { data: employees = [], isLoading } = useQuery({
     queryKey: ["org-employees"],
@@ -93,8 +99,8 @@ export default function EmployeesPage() {
     },
   });
 
-  const { mutate: importCsv, isPending: isImporting } = useMutation({
-    mutationFn: (text: string) => importEmployeesCsv(text),
+  const { mutate: importFile, isPending: isImporting } = useMutation({
+    mutationFn: (file: { base64: string; name: string }) => importEmployeesFile(file),
     onSuccess: (result) => {
       setImportErrors(result.rowErrors);
       if (!result.success) {
@@ -107,9 +113,29 @@ export default function EmployeesPage() {
       if (result.rowErrors.length > 0)
         parts.push(t("importFailed", { count: result.rowErrors.length }));
       toast.success(parts.join(" · "));
+      setShowNextSteps(result.added > 0 || result.skipped > 0);
       refresh();
     },
   });
+
+  const handleTemplate = async () => {
+    setIsDownloading(true);
+    try {
+      const file = await downloadEmployeeTemplate();
+      downloadBase64(file.filename, file.base64, XLSX_MIME);
+    } catch {
+      toast.error(tCommon("error"));
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
+  // A package chosen on the business landing page rides along from registration.
+  const goToSend = (extra: string) => {
+    const pkg = new URLSearchParams(window.location.search).get("package");
+    const query = [extra, pkg ? `package=${encodeURIComponent(pkg)}` : ""].filter(Boolean).join("&");
+    router.push(`/business/send${query ? `?${query}` : ""}`);
+  };
 
   const openEdit = (employee: EmployeeRow) => {
     setEditing(employee);
@@ -156,13 +182,16 @@ export default function EmployeesPage() {
       <div className="flex flex-col gap-3 rounded-[14px] border border-border bg-white p-5">
         <h2 className="text-[17px] font-medium text-foreground">{t("uploadTitle")}</h2>
         <p className="text-[14px] text-muted-foreground">{t("uploadHint")}</p>
+        {/* Client notes, 2026-09-17 — only the site's own template imports cleanly. */}
+        <p className="text-[14px] font-semibold text-foreground">{t("uploadTemplateOnly")}</p>
         <div className="flex flex-wrap gap-2">
           <Button
             variant="secondary"
             className="bg-[#f4f7f7]"
-            onClick={() => downloadCsv("heali_employees_template.csv", buildEmployeeTemplateCsv())}
+            onClick={handleTemplate}
+            disabled={isDownloading}
           >
-            <Download className="size-4" />
+            {isDownloading ? <Spinner size="sm" /> : <Download className="size-4" />}
             {t("downloadTemplate")}
           </Button>
           <Button onClick={() => fileInput.current?.click()} disabled={isImporting}>
@@ -172,12 +201,18 @@ export default function EmployeesPage() {
           <input
             ref={fileInput}
             type="file"
-            accept=".csv,text/csv"
+            accept=".xlsx,.csv"
             className="hidden"
             onChange={async (e) => {
               const file = e.target.files?.[0];
               if (!file) return;
-              importCsv(await file.text());
+              const base64 = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+                reader.onerror = () => reject(reader.error);
+                reader.readAsDataURL(file);
+              });
+              importFile({ base64, name: file.name });
               e.target.value = ""; // let the same file be re-uploaded after a fix
             }}
           />
@@ -204,6 +239,28 @@ export default function EmployeesPage() {
           </div>
         )}
       </div>
+
+      {/* Client notes, 2026-09-17 — the next step, right after the list is in. */}
+      {showNextSteps && (
+        <div className="flex flex-col gap-3 rounded-[14px] border border-primary/30 bg-primary/5 p-5">
+          <h2 className="text-[17px] font-medium text-foreground">{t("nextStepsTitle")}</h2>
+          <p className="text-[14px] text-muted-foreground">{t("nextStepsBody")}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => goToSend("")}>
+              <Send className="size-4" />
+              {t("nextSendGift")}
+            </Button>
+            <Button variant="secondary" className="bg-white" onClick={() => goToSend("schedule=1")}>
+              <CalendarClock className="size-4" />
+              {t("nextScheduleGift")}
+            </Button>
+            <Button variant="secondary" className="bg-white" onClick={() => goToSend("greeting=1")}>
+              <Heart className="size-4" />
+              {t("nextAddGreeting")}
+            </Button>
+          </div>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="flex justify-center py-16">

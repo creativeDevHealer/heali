@@ -1,13 +1,21 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { failOrgSession, isOrgPaymentRef } from "@/lib/payments/org-payments";
 
 /**
- * CardCom redirects the user here when the Low Profile session fails or
- * the patient bails out. We mark the booking as payment-failed so the
- * practitioner doesn't think it's pending and the slot reopens.
+ * CardCom redirects the payer here when the Low Profile session fails or they
+ * bail out. An organisation's session goes back to where it started, marked
+ * failed; a patient booking is marked payment-failed so the practitioner
+ * doesn't think it's pending and the slot reopens.
  */
 export async function GET(request: Request) {
   const url = new URL(request.url);
+  const ref = url.searchParams.get("ref") ?? url.searchParams.get("ReturnValue");
+
+  if (isOrgPaymentRef(ref)) {
+    return NextResponse.redirect(new URL(await failOrgSession(ref), request.url));
+  }
+
   const bookingId = url.searchParams.get("ReturnValue");
   // Deliberately NOT translated. This is diagnostic data written to
   // bookings.payment_failure_reason and never rendered — nothing in the app

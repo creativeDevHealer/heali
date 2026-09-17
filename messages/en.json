@@ -1756,8 +1756,8 @@
     "receivedAsGift": "Received as a gift",
     "purchasedByYou": "Bought by you",
     "bookTreatment": "Book a session",
-    "buyForMyself": "Buy for myself",
-    "buyAsGift": "Buy as a gift for someone",
+    "buyForMyself": "A package for myself",
+    "buyAsGift": "A gift for someone you love",
     "sessionCount": "Number of sessions",
     "scopeLabel": "Which field is the package for?",
     "scopePlaceholder": "Choose a field or specialty",
@@ -2227,7 +2227,7 @@
     "employeesSaveFailed": "We couldn't save the employees. Please try again.",
     "csvEmpty": "The file is empty",
     "csvHeadersMismatch": "The file's column headers don't match the template",
-    "csvRowMissingRequiredField": "Row {row}: a required field is missing",
+    "csvRowMissingRequiredField": "A required field is missing",
     "signInToPurchasePackage": "Sign in to buy a package",
     "packagePurchaseFailed": "We couldn't complete the purchase. Please try again.",
     "signInToSendGift": "Sign in to send a gift",
@@ -2345,7 +2345,12 @@
     "paymentStatusUpdateFailed": "Could not update the payment status.",
     "calendarSyncFailed": "Calendar sync failed",
     "calendarDisconnectFailed": "Could not disconnect the calendar",
-    "practitionerUpdateFailed": "Could not update the therapist"
+    "practitionerUpdateFailed": "Could not update the therapist",
+    "retainerCardRequired": "Save a credit card for the monthly charge before activating a recurring benefit.",
+    "paymentsNotConnected": "Card payments aren't connected yet. Please contact the Heali team.",
+    "paymentStartFailed": "We couldn't open the payment page. Please try again.",
+    "greetingTooLong": "The greeting is too long — up to {max} characters.",
+    "employeeFileUnsupported": "Upload the template's Excel file (.xlsx)."
   },
   "business": {
     "landing": {
@@ -2468,7 +2473,8 @@
         "eventAnniversary": "Work anniversaries",
         "employeeCount": "{count} employees",
         "noEvents": "No events of this kind this month"
-      }
+      },
+      "backToSite": "Heali website"
     },
     "join": {
       "invalidTitle": "This invite isn't valid",
@@ -2490,16 +2496,16 @@
       "minimumAmountPlaceholder": "Minimum ₪{amount}",
       "minimumAmountError": "The minimum amount per employee is ₪{amount}",
       "startLabel": "Start",
-      "endLabel": "End",
+      "endLabel": "Last month",
       "endAfterStartError": "The end date must be after the start date",
-      "summaryLine": "{count} × ₪{amount} × {months} months = <strong>₪{total}</strong>",
+      "summaryLine": "Monthly charge: {count} × ₪{amount} = <strong>₪{monthly}</strong> · for {months} months",
       "activatePlan": "Activate plan",
       "emptyTitle": "No plans yet",
       "emptyDescription": "Create a plan to load credit to your employees automatically every month",
       "confirmTitle": "Confirm standing order",
       "amountPerEmployee": "Amount per employee",
       "monthlyCost": "Monthly cost",
-      "mandateNotice": "This confirmation authorises a recurring monthly charge to the card saved on the account, until the end date or until the plan is cancelled.",
+      "mandateNotice": "On the 1st of every month the plan's monthly charge is taken from the saved card, until the last month you chose. Nothing is charged in advance for the whole period.",
       "confirmAndActivate": "Confirm and activate",
       "cancelPlanDescription": "The monthly charge will stop from next month. Credit already loaded to employees stays theirs.",
       "cancelPlanConfirm": "Cancel plan",
@@ -2529,6 +2535,18 @@
         "active": "The plan is running and charging now — credit is loaded to employees every month",
         "scheduled": "The start date is in the future — charging begins on the date you chose",
         "cancelled": "The plan was cancelled — no further charges will be made"
+      },
+      "periodTotalNote": "Total over the whole period: ₪{total}. It is charged month by month, never all at once.",
+      "card": {
+        "title": "Payment method for the monthly charge",
+        "missing": "No credit card is saved yet. A recurring benefit can't be activated without one.",
+        "saved": "Credit card saved for the monthly charge",
+        "savedExpiry": "Credit card saved for the monthly charge · expires {expiry}",
+        "add": "Add a credit card",
+        "replace": "Replace card",
+        "savedToast": "Card saved",
+        "failedToast": "The card wasn't saved",
+        "notConnected": "Card payments aren't connected yet, so a recurring benefit can't be activated right now."
       }
     },
     "send": {
@@ -2583,6 +2601,18 @@
         "birth": "Birth package",
         "reserve": "Reserve duty package",
         "couples": "Couples package"
+      },
+      "greetingLabel": "A greeting from the company (optional)",
+      "greetingPlaceholder": "e.g. Thank you for an amazing year! Wishing you rest and good health — the management",
+      "greetingHint": "The greeting appears in the email each employee receives with the gift.",
+      "continueToPayment": "Continue to secure payment",
+      "securePaymentNotice": "Payment runs on CardCom's secure page. A tax invoice and receipt is emailed to the organisation right after the charge.",
+      "paymentFailed": "The payment wasn't completed, so the gift wasn't sent. You can try again.",
+      "complete": {
+        "processingTitle": "Payment processing",
+        "processingBody": "As soon as the payment is confirmed, the gift is sent to your employees. Refresh this page in a moment.",
+        "scheduledNote": "The gift will be sent to your employees on {date}.",
+        "notFound": "We couldn't find this gift send."
       }
     },
     "employees": {
@@ -2592,7 +2622,7 @@
       "uploadTitle": "Upload employee list",
       "uploadHint": "Employees already on the list won't be added twice — they are matched by email address.",
       "downloadTemplate": "Download template",
-      "uploadCsv": "Upload CSV",
+      "uploadCsv": "Upload file",
       "importFailedRows": "{count, plural, one {# row was not imported} other {# rows were not imported}}",
       "importRowError": "Row {row}: {message}",
       "importMoreRows": "{count, plural, one {and # more row...} other {and # more rows...}}",
@@ -2626,7 +2656,28 @@
         "selectAll": "Select all",
         "clear": "Clear",
         "selectedCount": "{count, plural, one {# employee selected} other {# employees selected}}"
-      }
+      },
+      "uploadTemplateOnly": "Only upload the template provided on this site.",
+      "templateSheet": "Employees",
+      "templateHeaders": {
+        "fullName": "Full name",
+        "email": "Email",
+        "department": "Department",
+        "dateOfBirth": "Date of birth",
+        "startDate": "Start date"
+      },
+      "templateNotes": {
+        "fullName": "Required. First and last name, e.g. Israel Israeli",
+        "email": "Required. The address the gift is sent to, e.g. israel@company.co.il",
+        "department": "Required. The employee's department, e.g. Engineering",
+        "dateOfBirth": "Optional. DD/MM/YYYY, e.g. 14/03/1990 — used for birthday gifts",
+        "startDate": "Required. Start date as DD/MM/YYYY, e.g. 01/09/2023"
+      },
+      "nextStepsTitle": "Your list is uploaded. What next?",
+      "nextStepsBody": "Send your employees a gift right away, schedule it for a date, or add a personal greeting from the company.",
+      "nextSendGift": "Send a gift",
+      "nextScheduleGift": "Schedule a gift",
+      "nextAddGreeting": "Add a company greeting"
     },
     "team": {
       "title": "Team management",
@@ -3447,13 +3498,13 @@
     "instructions": "Scan the code at the end of your session",
     "subInstructions": "Scanning confirms your attendance and lets us send you a satisfaction survey"
   },
-    "legal": {
-      "hebrewOnly": "This document is published in Hebrew, its binding language.",
-      "cookies": {
-        "ariaLabel": "Cookie notice",
-        "message": "We use cookies. They help us understand how the site is used and improve the service.",
-        "privacyLink": "Privacy policy",
-        "accept": "Got it"
-      }
+  "legal": {
+    "hebrewOnly": "This document is published in Hebrew, its binding language.",
+    "cookies": {
+      "ariaLabel": "Cookie notice",
+      "message": "We use cookies. They help us understand how the site is used and improve the service.",
+      "privacyLink": "Privacy policy",
+      "accept": "Got it"
     }
+  }
 }

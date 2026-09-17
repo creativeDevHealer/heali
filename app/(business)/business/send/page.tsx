@@ -36,6 +36,7 @@ function fallbackConfig(t: (key: string) => string) {
     })),
     presets: [...AMOUNT_PRESETS] as number[],
     minAmount: MIN_GIFT_AMOUNT,
+    cardPayments: false,
   };
 }
 
@@ -90,7 +91,13 @@ function SendWizardInner() {
   const [customAmount, setCustomAmount] = useState("");
   const [useCustom, setUseCustom] = useState(false);
   const [sendOn, setSendOn] = useState<string>("");
-  const [scheduleLater, setScheduleLater] = useState(false);
+  // Client notes, 2026-09-17 — "schedule a gift" and "add a company greeting"
+  // on the employees page open the wizard with that part ready.
+  const [scheduleLater, setScheduleLater] = useState(() => params.get("schedule") === "1");
+  const [greeting, setGreeting] = useState("");
+  const focusGreeting = params.get("greeting") === "1";
+  // Back from CardCom without a completed payment.
+  const paymentFailed = params.get("payment") === "failed";
   const [isSending, setIsSending] = useState(false);
   const [result, setResult] = useState<{ count: number; total: number } | null>(null);
 
@@ -151,7 +158,14 @@ function SendWizardInner() {
       packageKey,
       amountPerEmployee: finalAmount,
       sendOn: scheduleLater && sendOn ? sendOn : null,
+      greetingMessage: greeting,
     });
+    if (res.success && res.redirectUrl) {
+      // Paid on CardCom's page, which sends the organisation back to
+      // /business/send/complete — the button stays busy until the page leaves.
+      window.location.assign(res.redirectUrl);
+      return;
+    }
     setIsSending(false);
     if (!res.success) {
       toast.error(res.error ?? tc("error"));
@@ -171,6 +185,12 @@ function SendWizardInner() {
             {t("exit")}
           </Link>
         </div>
+
+        {paymentFailed && (
+          <p className="mb-6 rounded-[10px] bg-destructive/10 p-4 text-[14px] text-destructive">
+            {t("paymentFailed")}
+          </p>
+        )}
 
         <ol className="mb-8 flex flex-wrap gap-2">
           {STEP_KEYS.map((stepKey, i) => (
@@ -419,6 +439,23 @@ function SendWizardInner() {
                 )}
               </label>
             </div>
+            {/* Client notes, 2026-09-17 — a greeting from the company, shown in
+                every recipient's email. */}
+            <FormField label={t("greetingLabel")} htmlFor="greeting">
+              <textarea
+                id="greeting"
+                value={greeting}
+                maxLength={500}
+                rows={3}
+                autoFocus={focusGreeting}
+                onChange={(e) => setGreeting(e.target.value)}
+                placeholder={t("greetingPlaceholder")}
+                className="w-full rounded-[10px] border border-border-input bg-white p-3 text-[15px]"
+              />
+              <span className="mt-1 block text-[13px] text-muted-foreground">
+                {t("greetingHint")} · {greeting.length}/500
+              </span>
+            </FormField>
             <div className="flex gap-3">
               <Button disabled={scheduleLater && !sendOn} onClick={() => setStep(4)}>
                 {t("continue")}
@@ -440,17 +477,27 @@ function SendWizardInner() {
               amount={finalAmount}
               total={total}
             />
-            {/* #67 — card capture runs through CardCom, which isn't yet wired
-                for organisation charges. The send is recorded with payment
-                pending so nothing is silently treated as paid. */}
-            <p className="rounded-[10px] bg-[#FFF4D6] p-4 text-[14px] text-[#9A6700]">
-              {t("paymentPendingNotice")}
-            </p>
-            <p className="text-[14px] text-muted-foreground">{t("invoiceNotice")}</p>
+            {/* #67 — paid on CardCom's secure page before anything is sent,
+                with the tax invoice emailed by CardCom. Without CardCom the send
+                is recorded with payment pending, never silently as paid. */}
+            {config.cardPayments ? (
+              <p className="rounded-[10px] bg-[#f4f7f7] p-4 text-[14px] text-foreground">
+                {t("securePaymentNotice")}
+              </p>
+            ) : (
+              <>
+                <p className="rounded-[10px] bg-[#FFF4D6] p-4 text-[14px] text-[#9A6700]">
+                  {t("paymentPendingNotice")}
+                </p>
+                <p className="text-[14px] text-muted-foreground">{t("invoiceNotice")}</p>
+              </>
+            )}
             <div className="flex gap-3">
               <Button onClick={handleSend} disabled={isSending}>
                 {isSending ? (
                   <Spinner size="sm" className="border-white/30 border-t-white" />
+                ) : config.cardPayments ? (
+                  t("continueToPayment")
                 ) : (
                   t("confirmAndSend")
                 )}

@@ -1,11 +1,12 @@
 import { inngest } from "./client";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/email/client";
-import { orgGiftEmail } from "@/lib/email/templates";
 import { orgInvoiceEmail } from "@/lib/email/b2b-templates";
 import { packageGiftEmail } from "@/lib/email/package-templates";
 import { localeForEmail, localesForEmails } from "@/lib/email/locale";
-import { fetchB2bSettings, localisedGiftPackage } from "@/lib/settings/b2b";
+import { chargeToken, isCardcomEnabled } from "@/lib/payments/cardcom";
+import { deliverGiftSend } from "@/lib/business/gift-delivery";
+import { publicSiteUrl } from "@/lib/site-url";
 import type { Locale } from "@/i18n/request";
 
 /** Read one address out of a bulk lookup; anyone absent has never chosen. */
@@ -57,12 +58,12 @@ export const chargeMonthlyRetainers = inngest.createFunction(
     });
 
     let charged = 0;
+    let failed = 0;
     let skipped = 0;
 
     for (const plan of plans) {
       const result = await step.run(`charge-${plan.id}`, async () => {
         const admin = createAdminClient();
-        const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
         const { data: existing } = await admin
           .from("org_retainer_charges")
@@ -85,9 +86,14 @@ export const chargeMonthlyRetainers = inngest.createFunction(
         const amountPerEmployee = Number(plan.amount_per_employee);
         const total = Number((amountPerEmployee * members.length).toFixed(2));
 
-        // Record the charge first so a crash mid-load can't double-bill on the
-        // next run; the credit loop below is idempotent per employee via the
-        // charge row's existence check above.
+        const { data: org } = await admin
+          .from("organizations")
+          .select("legal_name, trade_name, contact_email, saved_card_token")
+          .eq("id", plan.org_id)
+          .maybeSingle();
+
+        // Record the charge first so a crash mid-run can't double-bill: the
+        // (plan, month) row above short-circuits any second attempt.
         const { data: charge, error } = await admin
           .from("org_retainer_charges")
           .insert({
@@ -95,9 +101,6 @@ export const chargeMonthlyRetainers = inngest.createFunction(
             billing_month: billingMonth,
             member_count: members.length,
             amount: total,
-            // CardCom org charges are not wired yet, so the charge is recorded
-            // as pending and the credit still loads — the benefit must not
-            // silently stop while payment integration is outstanding.
             status: "pending",
           })
           .select("id")
@@ -106,6 +109,47 @@ export const chargeMonthlyRetainers = inngest.createFunction(
         if (error || !charge) {
           console.error("[chargeMonthlyRetainers] charge insert failed:", error);
           throw error ?? new Error("charge insert failed");
+        }
+
+        // Client notes, 2026-09-17 — this month's amount only, charged to the
+        // organisation's saved card; the benefit loads once it has gone
+        // through. Without CardCom the charge stays pending and the credit
+        // still loads, so the benefit doesn't silently stop.
+        if (isCardcomEnabled()) {
+          if (!org?.saved_card_token) {
+            await admin
+              .from("org_retainer_charges")
+              .update({ status: "failed", failure_reason: "no_card" })
+              .eq("id", charge.id);
+            return { failed: "no saved card" };
+          }
+          const payment = await chargeToken({
+            token: org.saved_card_token as string,
+            amount: total,
+            returnValue: `retainer:${charge.id}`,
+            // The line on CardCom's tax invoice, which is issued in Hebrew.
+            productName: `הטבה שוטפת — ${plan.name} (${members.length} עובדים)`,
+            createInvoice: true,
+            customer: {
+              fullName: (org.legal_name as string) ?? undefined,
+              email: (org.contact_email as string) ?? undefined,
+            },
+          });
+          if (!payment.success) {
+            await admin
+              .from("org_retainer_charges")
+              .update({ status: "failed", failure_reason: payment.error.slice(0, 200) })
+              .eq("id", charge.id);
+            return { failed: payment.error };
+          }
+          await admin
+            .from("org_retainer_charges")
+            .update({
+              status: "charged",
+              charged_at: new Date().toISOString(),
+              transaction_id: payment.data.transactionId,
+            })
+            .eq("id", charge.id);
         }
 
         // Credit lands in the wallet of the Heali account matching the
@@ -146,12 +190,6 @@ export const chargeMonthlyRetainers = inngest.createFunction(
         }
 
         // #85 — invoice to HR after each monthly charge.
-        const { data: org } = await admin
-          .from("organizations")
-          .select("legal_name, trade_name, contact_email")
-          .eq("id", plan.org_id)
-          .maybeSingle();
-
         if (org?.contact_email) {
           // One HR address per plan, so a single lookup is the whole cost.
           const locale = await localeForEmail(org.contact_email as string);
@@ -162,7 +200,7 @@ export const chargeMonthlyRetainers = inngest.createFunction(
                 ? `Monthly benefit — ${plan.name} (${members.length} employees)`
                 : `הטבה שוטפת — ${plan.name} (${members.length} עובדים)`,
             amount: total,
-            invoiceLink: `${base}/business/dashboard/budget/invoice/retainer/${charge.id}`,
+            invoiceLink: `${publicSiteUrl()}/business/dashboard/budget/invoice/retainer/${charge.id}`,
             locale,
           });
           await sendEmail({
@@ -176,10 +214,11 @@ export const chargeMonthlyRetainers = inngest.createFunction(
       });
 
       if ("skipped" in result) skipped++;
+      else if ("failed" in result) failed++;
       else charged++;
     }
 
-    return { billingMonth, plans: plans.length, charged, skipped };
+    return { billingMonth, plans: plans.length, charged, failed, skipped };
   }
 );
 
@@ -187,8 +226,10 @@ export const chargeMonthlyRetainers = inngest.createFunction(
  * Scheduled gift dispatch — B2B note #66.
  *
  * A gift with a future send date is stored with `sent_at` null, which is what
- * makes its claim links inert. This stamps them and mails the recipients on
- * the chosen day; nothing else about the send changes.
+ * makes its claim links inert. On the chosen day this mails the recipients
+ * through the same delivery an immediate send uses, which stamps `sent_at`
+ * and never mails a gift twice. With card payments connected, only a send that
+ * has been paid for goes out.
  */
 export const dispatchScheduledGifts = inngest.createFunction(
   { id: "dispatch-scheduled-gifts", name: "Dispatch scheduled gift sends" },
@@ -198,81 +239,23 @@ export const dispatchScheduledGifts = inngest.createFunction(
 
     const sends = await step.run("load-due-sends", async () => {
       const admin = createAdminClient();
-      const { data } = await admin
+      let query = admin
         .from("org_gift_sends")
-        .select("id, org_id, package_label, package_key, amount_per_employee, send_on, organizations!inner ( legal_name, trade_name )")
+        .select("id")
         .is("sent_at", null)
+        .not("send_on", "is", null)
         // Catches anything missed while the job was down, not just today.
         .lte("send_on", today);
+      if (isCardcomEnabled()) query = query.eq("payment_status", "paid");
+      const { data } = await query;
       return data ?? [];
     });
 
     let dispatched = 0;
 
     for (const send of sends) {
-      await step.run(`dispatch-${send.id}`, async () => {
-        const admin = createAdminClient();
-
-        // Claim the send before mailing, conditioned on it still being unsent,
-        // so a concurrent run can't mail the same gift twice.
-        const { data: claimed } = await admin
-          .from("org_gift_sends")
-          .update({ sent_at: new Date().toISOString() })
-          .eq("id", send.id)
-          .is("sent_at", null)
-          .select("id");
-        if (!claimed || claimed.length === 0) return { skipped: "already sent" };
-
-        const { data: recipients } = await admin
-          .from("org_gift_recipients")
-          .select("full_name, email, claim_token")
-          .eq("gift_send_id", send.id);
-
-        const org = send.organizations as unknown as {
-          legal_name: string;
-          trade_name: string | null;
-        };
-        const orgName = org.trade_name || org.legal_name;
-        const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-
-        // The whole roster in one round trip — asking per recipient would turn
-        // a single send into one query per employee.
-        const locales = await localesForEmails(
-          (recipients ?? []).map((r: Record<string, unknown>) => (r.email as string) ?? "")
-        );
-
-        // The send stores which package it was for, so it can still be named in
-        // the recipient's language days later. A send from before that column
-        // existed has no key and keeps its stored Hebrew label.
-        const settings = await fetchB2bSettings();
-        const pkg = send.package_key
-          ? settings.giftPackages.find((p) => p.key === send.package_key)
-          : undefined;
-
-        await Promise.all(
-          (recipients ?? []).map((r: Record<string, unknown>) => {
-            const recipientLocale = localeOf(locales, r.email as string);
-            const template = orgGiftEmail({
-              fullName: r.full_name as string,
-              orgName,
-              packageLabel: pkg
-                ? localisedGiftPackage(pkg, recipientLocale).label
-                : (send.package_label as string),
-              amount: Number(send.amount_per_employee),
-              claimLink: `${base}/claim/${r.claim_token as string}`,
-              locale: recipientLocale,
-            });
-            return sendEmail({
-              to: r.email as string,
-              subject: template.subject,
-              html: template.html,
-            });
-          })
-        );
-
-        return { sent: recipients?.length ?? 0 };
-      });
-      dispatched++;
+      const outcome = await step.run(`dispatch-${send.id}`, () => deliverGiftSend(send.id as string));
+      if (!outcome.skipped) dispatched++;
     }
 
     return { today, dispatched };

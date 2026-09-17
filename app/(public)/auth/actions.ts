@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { publicSiteUrl } from "@/lib/site-url";
 import { insertUserRow } from "@/lib/auth/orphaned-email";
+import { ORG_HOME, isOrgMember } from "@/lib/business/membership";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { SESSION_ONLY_COOKIE } from "@/lib/supabase/session-cookie";
 import { isKnownCity } from "@/lib/constants/israel-cities";
@@ -156,6 +157,11 @@ export async function signIn(
     } else if (profile?.role === "patient") {
       if (!profile.onboarding_completed) {
         return { success: true, redirectTo: "/welcome" };
+      }
+      // An organisation signs in with an ordinary account; its home is its own
+      // employee management page (client notes, 2026-09-17).
+      if (await isOrgMember(user.id)) {
+        return { success: true, redirectTo: ORG_HOME };
       }
       // Patient's home is the /home dashboard, not the public landing ("/").
       return { success: true, redirectTo: "/home" };

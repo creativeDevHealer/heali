@@ -6,7 +6,6 @@ import { DomainsCarousel } from "./_sections/domains-carousel";
 import { HowItWorks } from "./_sections/how-it-works";
 import { PractitionersGrid } from "./_sections/practitioners-grid";
 import { PackagesTeaser } from "./_sections/packages-teaser";
-import { Testimonials } from "./_sections/testimonials";
 import { ArticlesTeaser } from "./_sections/articles-teaser";
 import { Faq } from "./_sections/faq";
 import { Newsletter } from "./_sections/newsletter";
@@ -35,8 +34,9 @@ export default async function HomePage() {
 
       {/* Section 6.7 — Help Banner */}
 
-      {/* Section 6.8 — Testimonials */}
-      <Testimonials />
+      {/* Section 6.8 — Testimonials: hidden until the client supplies real
+          user videos (client notes, 2026-09-17). The section itself is kept in
+          _sections/testimonials.tsx — put it back here when they arrive. */}
 
       {/* Section 6.9 — Articles Teaser */}
       <ArticlesTeaser />

@@ -46,9 +46,12 @@ function RegisterInner() {
   // #11 — a package chosen on the landing page rides through registration so
   // the wizard can open pre-selected.
   const pendingPackage = searchParams.get("package");
-  const destination = pendingPackage
-    ? `/business/send?package=${pendingPackage}`
-    : "/business/dashboard";
+  // Client notes, 2026-09-17 — a new organisation starts on employee
+  // management (its list comes first); a package chosen on the landing page
+  // rides along so the "send a gift" step there opens with it selected.
+  const destination = `/business/dashboard/employees${
+    pendingPackage ? `?package=${encodeURIComponent(pendingPackage)}` : ""
+  }`;
 
   const { data: state, isLoading } = useQuery({
     queryKey: ["business-registration-state"],

@@ -400,9 +400,20 @@ export function orgGiftEmail(params: {
   packageLabel: string;
   amount: number;
   claimLink: string;
+  /** A personal greeting from the company, as typed in the send wizard. */
+  greeting?: string | null;
   locale?: Locale;
 }) {
   const he = params.locale !== "en";
+  // Typed by the organisation, so escaped before it goes into the HTML.
+  const greeting = params.greeting?.trim()
+    ? params.greeting
+        .trim()
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/\n/g, "<br />")
+    : "";
   return {
     subject: he
       ? `${params.orgName} שלחו לך מתנה ב-Heali`
@@ -414,6 +425,9 @@ export function orgGiftEmail(params: {
         <p>${he
           ? `<strong>${params.orgName}</strong> שלחו לך מתנת בריאות ב-Heali.`
           : `<strong>${params.orgName}</strong> sent you a wellness gift on Heali.`}</p>
+        ${greeting
+          ? `<blockquote style="margin:16px 0;padding:12px 16px;background:#f4f7f7;border-radius:10px;border-inline-start:4px solid #21544E;">${greeting}<br /><span style="color:#666;font-size:13px;">— ${params.orgName}</span></blockquote>`
+          : ""}
         <p><strong>${he ? "סוג המתנה:" : "Gift:"}</strong> ${params.packageLabel}</p>
         <p><strong>${he ? "שווי:" : "Value:"}</strong> ₪${params.amount}</p>
         <a href="${params.claimLink}" style="display:inline-block;padding:12px 24px;background:#7DE4A8;color:#08190C;border-radius:8px;text-decoration:none;margin-top:16px;">${he ? "קבלת המתנה" : "Claim your gift"}</a>

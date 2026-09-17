@@ -6,6 +6,7 @@ import { Star, MapPin, Heart, Trophy } from "lucide-react";
 
 import type { AvailabilityWindow } from "@/lib/queries/availability-window";
 import { useTranslations } from "next-intl";
+import { firstNameOf } from "@/lib/utils/names";
 
 export interface PractitionerCardData {
   id: string;
@@ -29,15 +30,6 @@ const AVAILABILITY_KEYS: Record<AvailabilityWindow, string> = {
   this_week: "availableThisWeek",
   next_week: "availableNextWeek",
 };
-
-/**
- * #20 — cards and profiles show the first name only ("אלה", not "אלה כהן").
- * Splitting on whitespace keeps compound first names like "בת שבע" intact only
- * when they're hyphenated, which matches how the display names are entered.
- */
-export function firstNameOf(fullName: string): string {
-  return fullName.trim().split(/\s+/)[0] ?? fullName;
-}
 
 function VerifiedBadge() {
   return (
