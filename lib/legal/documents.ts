@@ -516,7 +516,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
       },
       {
         "type": "clause",
-        "text": "7.1 מטפל שבוחר לחבר Google Calendar מאפשר למערכת לקרוא אירועים קיימים במידה הדרושה לזיהוי זמינות ולמניעת התנגשות, וכן להוסיף או לעדכן תורים בהתאם להרשאה."
+        "text": "7.1 מטפל שבוחר לחבר Google Calendar מאפשר למערכת לקרוא את זמני התפוס/פנוי (Free/Busy) ביומן בלבד, ללא כותרות, תיאורים או משתתפים של אירועים, לצורך זיהוי זמינות ומניעת התנגשות, וכן להוסיף ליומן תורים שאושרו ב-Heali ולהסירם בעת ביטול."
       },
       {
         "type": "clause",
@@ -525,6 +525,10 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
       {
         "type": "clause",
         "text": "7.3 המטפל רשאי לנתק את החיבור, אך הדבר עשוי להשפיע על יכולת ניהול הזמינות."
+      },
+      {
+        "type": "clause",
+        "text": "7.4 השימוש של Heali במידע המתקבל מממשקי Google API והעברתו יעמדו במדיניות נתוני המשתמש של שירותי Google API, לרבות דרישות השימוש המוגבל. Heali's use and transfer of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements."
       },
       {
         "type": "heading",
