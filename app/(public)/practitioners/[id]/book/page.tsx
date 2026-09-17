@@ -55,8 +55,12 @@ function getWeekDates(baseDate: Date): Date[] {
   return dates;
 }
 
+/** The calendar day as the viewer sees it. toISOString() would shift to UTC
+ * and give the previous day east of UTC. */
 function formatDate(d: Date) {
-  return d.toISOString().split("T")[0];
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${month}-${day}`;
 }
 
 function formatDateDisplay(d: Date, locale: string) {

@@ -130,7 +130,7 @@ export default function PractitionerDashboardPage() {
               >
                 <option value="">{t("dashboard.filterByStatus")}</option>
                 <option value="requested">{tStatus("statusPending")}</option>
-                <option value="pending_practitioner_approval">{tStatus("statusPendingApproval")}</option>
+                <option value="pending_approval">{tStatus("statusPendingApproval")}</option>
                 <option value="confirmed">{tStatus("statusConfirmed")}</option>
                 <option value="completed">{tStatus("statusCompleted")}</option>
                 <option value="canceled">{tStatus("statusCanceled")}</option>
@@ -157,7 +157,7 @@ export default function PractitionerDashboardPage() {
               </thead>
               <tbody>
                 {filteredBookings.map((b) => {
-                  const isPending = ["requested", "pending_practitioner_approval"].includes(b.status);
+                  const isPending = ["requested", "pending_approval"].includes(b.status);
                   return (
                     <tr key={b.id} className="border-b border-border/50 last:border-0">
                       <td className="py-3 pe-4">

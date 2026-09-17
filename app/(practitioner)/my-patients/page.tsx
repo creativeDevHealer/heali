@@ -85,7 +85,7 @@ export default function MyPatientsPage() {
             </thead>
             <tbody>
               {filtered.map((b) => {
-                const isPending = ["requested", "pending_practitioner_approval"].includes(b.status);
+                const isPending = ["requested", "pending_approval"].includes(b.status);
                 return (
                   <tr key={b.id} className="border-b border-border/50 last:border-0">
                     <td className="py-3 px-4">

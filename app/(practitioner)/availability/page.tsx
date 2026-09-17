@@ -59,8 +59,12 @@ function getWeekDates(offset: number): Date[] {
   });
 }
 
+/** The calendar day as the viewer sees it. toISOString() would shift to UTC
+ * and give the previous day east of UTC. */
 function formatDate(d: Date) {
-  return d.toISOString().split("T")[0];
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${month}-${day}`;
 }
 
 // Mini month grid: array of 7n cells, nulls for leading/trailing pad.
