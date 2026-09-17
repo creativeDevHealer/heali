@@ -204,13 +204,15 @@ export function PackageActions({
             openChooser();
           }
         }}
-        className={cn("cursor-pointer", className)}
+        // Full row height, buttons pinned to the bottom: cards with shorter text
+        // would otherwise leave their buttons higher than their neighbours'.
+        className={cn("flex h-full cursor-pointer flex-col", className)}
       >
         {children}
 
         {/* P61 — two CTAs replace the single "more details" link. They skip
             the choice step, so they don't let the click reach the card. */}
-        <div className="mt-4 flex flex-col gap-2">
+        <div className="mt-auto flex flex-col gap-2 pt-4">
           <button
             type="button"
             onClick={(e) => {
