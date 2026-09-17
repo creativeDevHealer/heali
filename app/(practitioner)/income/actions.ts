@@ -106,7 +106,7 @@ export async function fetchIncome(): Promise<IncomeSummary | null> {
       .maybeSingle(),
     admin
       .from("bookings")
-      .select("id, scheduled_date, price_at_booking, patient_package_id, qr_scanned_at, users!bookings_patient_id_fkey ( full_name ), treatment_domains ( name, name_en )")
+      .select("id, scheduled_date, price_at_booking, patient_package_id, qr_scanned_at, users!patient_id ( full_name ), treatment_domains ( name, name_en )")
       .eq("practitioner_id", practitioner.profileId)
       .not("qr_scanned_at", "is", null)
       .gte("scheduled_date", period.start)

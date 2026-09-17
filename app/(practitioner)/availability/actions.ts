@@ -238,8 +238,8 @@ export async function fetchBookingsForRange(
     .from("bookings")
     .select(`
       id, scheduled_date, scheduled_time, status, price_at_booking,
-      users!bookings_patient_id_fkey ( full_name ),
-      treatment_domains!bookings_domain_id_fkey ( name, name_en )
+      users!patient_id ( full_name ),
+      treatment_domains!domain_id ( name, name_en )
     `)
     .eq("practitioner_id", practitionerId)
     .gte("scheduled_date", startDate)
@@ -279,8 +279,8 @@ export async function fetchUpcomingBookingsForPractitioner(
     .from("bookings")
     .select(`
       id, scheduled_date, scheduled_time, status, price_at_booking,
-      users!bookings_patient_id_fkey ( full_name ),
-      treatment_domains!bookings_domain_id_fkey ( name, name_en )
+      users!patient_id ( full_name ),
+      treatment_domains!domain_id ( name, name_en )
     `)
     .eq("practitioner_id", practitionerId)
     .gte("scheduled_date", today)

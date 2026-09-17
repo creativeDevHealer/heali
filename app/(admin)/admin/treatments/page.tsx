@@ -58,7 +58,7 @@ export default function AdminTreatmentsPage() {
         .from("bookings")
         .select(`
           id, scheduled_date, status, qr_scanned_at, price_at_booking, domain_id,
-          patient:users!bookings_patient_id_fkey(full_name),
+          patient:users!patient_id(full_name),
           practitioner_profiles!inner(users!inner(full_name))
         `)
         .order("scheduled_date", { ascending: false })

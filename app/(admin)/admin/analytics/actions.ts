@@ -421,7 +421,7 @@ export async function fetchTherapistDetail(
       .maybeSingle(),
     admin
       .from("bookings")
-      .select("id, scheduled_date, status, price_at_booking, qr_scanned_at, users!bookings_patient_id_fkey ( full_name )")
+      .select("id, scheduled_date, status, price_at_booking, qr_scanned_at, users!patient_id ( full_name )")
       .eq("practitioner_id", practitionerId)
       .order("scheduled_date", { ascending: false })
       .limit(200),

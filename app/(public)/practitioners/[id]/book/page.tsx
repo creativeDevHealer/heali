@@ -2,6 +2,7 @@
 
 import { Suspense, useState, useEffect, useCallback } from "react";
 import { useRouter, useParams, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { ChevronLeft, ChevronRight, Sun, Cloud, Moon, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -68,6 +69,8 @@ function formatDateDisplay(d: Date, locale: string) {
 
 function BookingPageContent() {
   const t = useTranslations("booking");
+  const tNav = useTranslations("nav");
+  const tProfile = useTranslations("profile");
   const locale = useLocale();
   const router = useRouter();
   const params = useParams();
@@ -77,6 +80,7 @@ function BookingPageContent() {
   const rescheduleId = searchParams.get("reschedule");
 
   const [practitioner, setPractitioner] = useState<{ name: string; price: number; domainNames: string[]; domainIds: string[] } | null>(null);
+  const [practitionerMissing, setPractitionerMissing] = useState(false);
   const [weekOffset, setWeekOffset] = useState(0);
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [timeSlots, setTimeSlots] = useState<AvailableSlot[]>([]);
@@ -115,10 +119,14 @@ function BookingPageContent() {
         fetchActiveCreditBalance(),
         fetchPractitionerOfferings(practitionerId),
       ]);
-      if (p) {
-        setPractitioner({ name: p.name, price: p.price, domainNames: p.domainNames, domainIds: p.domainIds });
-        if (p.domainNames.length > 0) setSelectedDomain(p.domainNames[0]);
+      // An unknown id, or a therapist who isn't public (RLS returns no row),
+      // comes back as null. Say so instead of leaving the spinner up forever.
+      if (!p) {
+        setPractitionerMissing(true);
+        return;
       }
+      setPractitioner({ name: p.name, price: p.price, domainNames: p.domainNames, domainIds: p.domainIds });
+      if (p.domainNames.length > 0) setSelectedDomain(p.domainNames[0]);
       setOfferings(offers);
       // A single offering needs no choice — preselect it so the flow is
       // unchanged for the common case.
@@ -248,6 +256,16 @@ function BookingPageContent() {
   const total = priceAfterCredit + vat;
 
   if (!practitioner) {
+    if (practitionerMissing) {
+      return (
+        <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4">
+          <p className="text-[18px] text-black">{tProfile("notFound")}</p>
+          <Button asChild variant="outline">
+            <Link href="/discovery">{tNav("discovery")}</Link>
+          </Button>
+        </div>
+      );
+    }
     return (
       <div className="flex min-h-screen items-center justify-center">
         <Spinner />

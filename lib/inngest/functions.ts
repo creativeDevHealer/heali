@@ -8,7 +8,7 @@ import {
 } from "@/lib/email/templates";
 import { localeForUser, localesForEmails } from "@/lib/email/locale";
 import { localisedName, type LocalisableName } from "@/lib/taxonomy/localised";
-import { APP_TIME_ZONE } from "@/lib/google/calendar";
+import { israelWallClockToUtc } from "@/lib/availability/app-time";
 import { publicSiteUrl } from "@/lib/site-url";
 
 /**
@@ -122,29 +122,6 @@ const ESCALATE_FROM = 1;
 /** However the reminders fall, one last call goes out this long before the session. */
 const FINAL_CALL_BEFORE_SESSION = 2 * HOUR;
 const AWAITING_STATUSES = ["requested", "pending_practitioner_approval"];
-
-/**
- * A booking's date and time are Israel wall-clock values; this is the instant
- * they name. The zone's offset is read for that very moment, so it is right on
- * both sides of a daylight-saving change.
- */
-function israelWallClockToUtc(date: string, time: string): number {
-  const [year, month, day] = date.split("-").map(Number);
-  const [hour, minute] = time.split(":").map(Number);
-  const asUtc = Date.UTC(year, month - 1, day, hour, minute);
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: APP_TIME_ZONE,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).formatToParts(new Date(asUtc));
-  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
-  const wallClock = Date.UTC(part("year"), part("month") - 1, part("day"), part("hour"), part("minute"));
-  return asUtc - (wallClock - asUtc);
-}
 
 interface ReminderOutcome {
   stop: boolean;

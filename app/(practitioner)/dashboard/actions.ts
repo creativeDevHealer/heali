@@ -71,7 +71,7 @@ export async function fetchDashboardData(): Promise<{
       qr_scanned_at,
       price_at_booking,
       domain_id,
-      users!bookings_patient_id_fkey (
+      users!patient_id (
         full_name
       )
     `)

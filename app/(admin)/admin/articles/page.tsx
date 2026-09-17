@@ -44,7 +44,7 @@ export default function AdminArticlesPage() {
       const supabase = createClient();
       const { data } = await supabase
         .from("articles")
-        .select("id, title, content, status, background_image_url, category_id, created_at, users!articles_author_id_fkey(full_name)")
+        .select("id, title, content, status, background_image_url, category_id, created_at, users!author_id(full_name)")
         .order("created_at", { ascending: false });
 
       const catIds = [...new Set((data ?? []).map((a: Record<string, unknown>) => a.category_id as string).filter(Boolean))];

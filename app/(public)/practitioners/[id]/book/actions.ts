@@ -10,6 +10,7 @@ import { localisedName, localisedSnapshotName } from "@/lib/taxonomy/localised";
 import { isCardcomEnabled, createLowProfile } from "@/lib/payments/cardcom";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { isSlotBusy, type BusyWindow } from "@/lib/availability/busy";
+import { appNow, isPastSlot } from "@/lib/availability/app-time";
 import { inngest } from "@/lib/inngest/client";
 import { getLocale, getTranslations } from "next-intl/server";
 import type { Locale } from "@/i18n/request";
@@ -159,13 +160,11 @@ export async function getTimeSlotsForDate(
   // anything at or before it; other days are unaffected.
   const timeSlots: AvailableSlot[] = [];
 
-  const now = new Date();
-  const requested = new Date(date);
-  const isToday =
-    requested.getFullYear() === now.getFullYear() &&
-    requested.getMonth() === now.getMonth() &&
-    requested.getDate() === now.getDate();
-  const minutesNow = now.getHours() * 60 + now.getMinutes();
+  // In Israel time — the server clock is UTC.
+  const now = appNow();
+  if (date < now.date) return [];
+  const isToday = date === now.date;
+  const minutesNow = now.minutes;
 
   for (const slot of slots) {
     const [startH, startM] = slot.start_time.split(":").map(Number);
@@ -438,6 +437,11 @@ export async function createBooking(
       success: false,
       error: t("patientSlotClash"),
     };
+  }
+
+  // The page hides past slots, but a tab left open can still submit one.
+  if (isPastSlot(scheduledDate, scheduledTime)) {
+    return { success: false, error: t("invalidSelectedSlot") };
   }
 
   // Validate the slot is still available

@@ -11,6 +11,7 @@ import { inngest } from "@/lib/inngest/client";
 import { getLocale, getTranslations } from "next-intl/server";
 import { TAXONOMY_NAME_COLUMNS, localisedNameMap } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
+import { israelWallClockToUtc } from "@/lib/availability/app-time";
 
 interface ActionResult {
   success: boolean;
@@ -123,8 +124,8 @@ export async function fetchMyBookings(): Promise<{
 
   /** Hours from now until the booking starts; negative once it's past. */
   const hoursUntil = (b: Record<string, unknown>) => {
-    const at = new Date(`${b.scheduled_date as string}T${b.scheduled_time as string}`);
-    return (at.getTime() - Date.now()) / (1000 * 60 * 60);
+    const at = israelWallClockToUtc(b.scheduled_date as string, b.scheduled_time as string);
+    return (at - Date.now()) / (1000 * 60 * 60);
   };
 
   const mapBooking = (b: Record<string, unknown>): BookingItem => {
@@ -190,9 +191,8 @@ export async function cancelBooking(bookingId: string, reason?: string): Promise
   //     to the card when there is a transaction to reverse and to the wallet
   //     otherwise (see settleCanceledBooking)
   //   <24h before the treatment → not cancellable at all, enforced below
-  const scheduledDateTime = new Date(`${booking.scheduled_date}T${booking.scheduled_time}`);
-  const now = new Date();
-  const hoursUntil = (scheduledDateTime.getTime() - now.getTime()) / (1000 * 60 * 60);
+  const scheduledAt = israelWallClockToUtc(booking.scheduled_date, booking.scheduled_time);
+  const hoursUntil = (scheduledAt - Date.now()) / (1000 * 60 * 60);
   const isLate = hoursUntil < 24;
 
   // #51 — the cancel button hides inside 24h, but the action is reachable
@@ -318,8 +318,9 @@ export async function rescheduleBooking(
     return { success: false, error: t("rescheduleOnlyOnce") };
   }
 
-  const currentAt = new Date(`${booking.scheduled_date}T${booking.scheduled_time}`);
-  const hoursUntil = (currentAt.getTime() - Date.now()) / (1000 * 60 * 60);
+  // Israel wall-clock values; the server clock is UTC.
+  const currentAt = israelWallClockToUtc(booking.scheduled_date, booking.scheduled_time);
+  const hoursUntil = (currentAt - Date.now()) / (1000 * 60 * 60);
   if (hoursUntil < 24) {
     return {
       success: false,
@@ -327,8 +328,8 @@ export async function rescheduleBooking(
     };
   }
 
-  const targetAt = new Date(`${newDate}T${newTime}`);
-  if (Number.isNaN(targetAt.getTime()) || targetAt.getTime() <= Date.now()) {
+  const targetAt = israelWallClockToUtc(newDate, newTime);
+  if (Number.isNaN(targetAt) || targetAt <= Date.now()) {
     return { success: false, error: t("invalidSelectedSlot") };
   }
 
