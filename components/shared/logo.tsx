@@ -1,5 +1,8 @@
 import Link from "next/link";
+import Image from "next/image";
 import { cn } from "@/lib/utils";
+import healiLogo from "@/public/images/brand/heali-logo.png";
+import healiLogoLight from "@/public/images/brand/heali-logo-light.png";
 
 interface LogoProps {
   href?: string;
@@ -9,23 +12,19 @@ interface LogoProps {
 
 export function Logo({ href = "/", className, light = false }: LogoProps) {
   return (
-    <Link href={href} className={cn("flex flex-col items-start leading-none", className)}>
-      <span
-        className={cn(
-          "font-logo text-[42px] tracking-[1.68px] leading-none",
-          light ? "text-white" : "text-foreground"
-        )}
-      >
-        Heali
-      </span>
-      <span
-        className={cn(
-          "text-[13px] tracking-wide -mt-1",
-          light ? "text-white/70" : "text-muted-foreground"
-        )}
-      >
-        Website concept
-      </span>
+    <Link
+      href={href}
+      aria-label="Heali"
+      className={cn("relative block h-12 w-[134px] shrink-0", className)}
+    >
+      <Image
+        src={light ? healiLogoLight : healiLogo}
+        alt="Heali"
+        fill
+        sizes="(min-width: 768px) 179px, 134px"
+        className="object-contain"
+        priority
+      />
     </Link>
   );
 }

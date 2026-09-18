@@ -76,7 +76,7 @@ export function PublicFooter() {
 
           {/* Logo + description — last = left in RTL */}
           <div className="flex flex-col gap-4">
-            <Logo light />
+            <Logo light className="h-16 w-[179px]" />
             <p className="text-[13px] font-light text-white/40 leading-relaxed max-w-[320px]">
               {t("blurb")}
             </p>
