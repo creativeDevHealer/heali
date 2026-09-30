@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
-import { Gift, ShoppingCart } from "lucide-react";
+import { Gift, Minus, Plus, ShoppingCart } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form-field";
@@ -17,13 +17,8 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { giftPackage, purchasePackage } from "./actions";
-import {
-  SCOPE_ALL,
-  parseScope,
-  scopeForDomain,
-  scopeForSpecialty,
-  type ScopeOptionGroup,
-} from "./constants";
+import { MAX_PACKAGE_SESSIONS, isValidSessionCount, type ScopeOptionGroup } from "./constants";
+import { ScopeSelect, useScopeLabel } from "./scope-select";
 import { PurchaseAuthGate } from "@/components/shared/purchase-auth-gate";
 import { GA_CURRENCY, trackEvent } from "@/lib/analytics/events";
 import { useTranslations } from "next-intl";
@@ -33,6 +28,11 @@ export interface PackageSummary {
   name: string;
   pricePerTreatment: number;
   numTreatments: number;
+  /**
+   * The fewest sessions the buyer may choose (client notes 2026-09-28 §2).
+   * Falls back to `numTreatments`, which the admin keeps equal to it.
+   */
+  minSessions?: number;
   /** The buyer picks the field at checkout (the Starter package). */
   buyerChoosesScope?: boolean;
 }
@@ -52,20 +52,25 @@ type Step = "choose" | "details" | "auth" | "recipient";
  * email with the recipient details instead. Buying for yourself still does,
  * because the package has to land in someone's wallet.
  *
- * The package is sold with exactly the sessions the admin set on it — no
- * minimum, and no number for the buyer to change (client, 2026-09-14). A
- * "customer chooses" package asks which field it is for instead.
+ * The buyer chooses how many sessions, from the admin's minimum up, and pays
+ * count × the price per session (client notes 2026-09-28 §2 — this reverses
+ * 2026-09-14's "exactly the admin's count"; the original Figma modal had the
+ * same selector). The server checks the count again. A "customer chooses"
+ * package also asks which field it is for.
  */
 export function PackageActions({
   pkg,
   isLoggedIn,
   scopeOptions = [],
   autoOpen = false,
+  initialSessions,
   className,
   children,
 }: {
   pkg: PackageSummary;
   isLoggedIn: boolean;
+  /** The count chosen before signing in, carried back by the return link. */
+  initialSessions?: number;
   /** The fields a "customer chooses" package can be bought for. */
   scopeOptions?: ScopeOptionGroup[];
   /** Open on the choice step as soon as the page loads. */
@@ -77,6 +82,7 @@ export function PackageActions({
 }) {
   const router = useRouter();
   const t = useTranslations("packages");
+  const tPlus = useTranslations("packagesPlus");
   const [open, setOpen] = useState(autoOpen);
   const [mode, setMode] = useState<Mode>("self");
   const [step, setStep] = useState<Step>(autoOpen ? "choose" : "details");
@@ -94,28 +100,33 @@ export function PackageActions({
   const [sendOn, setSendOn] = useState("");
   const [message, setMessage] = useState("");
 
-  const sessions = pkg.numTreatments;
-  const total = Number((sessions * pkg.pricePerTreatment).toFixed(2));
+  const minSessions = pkg.minSessions ?? pkg.numTreatments;
+  const maxSessions = Math.max(minSessions, MAX_PACKAGE_SESSIONS);
+  // Kept as the typed text so the field can be cleared while editing; the
+  // number is read from it.
+  const [sessionsInput, setSessionsInput] = useState(() =>
+    String(
+      initialSessions !== undefined && isValidSessionCount(initialSessions, minSessions)
+        ? initialSessions
+        : minSessions
+    )
+  );
+  const sessions = Number(sessionsInput);
+  const sessionsValid = isValidSessionCount(sessions, minSessions);
+  const total = sessionsValid ? Number((sessions * pkg.pricePerTreatment).toFixed(2)) : 0;
+  const stepSessions = (delta: number) =>
+    setSessionsInput(
+      String(
+        Math.min(maxSessions, Math.max(minSessions, (sessionsValid ? sessions : minSessions) + delta))
+      )
+    );
   const needsScope = Boolean(pkg.buyerChoosesScope);
-  const scopeReady = !needsScope || scope !== "";
+  // Everything the details step needs before it can move on.
+  const scopeReady = (!needsScope || scope !== "") && sessionsValid;
 
-  // The chosen field, as the buyer reads it in the summaries. A short scan of
-  // the options, cheap enough to redo on every render.
-  const scopeLabel = ((): string => {
-    if (!needsScope || !scope) return "";
-    const parsed = parseScope(scope);
-    if (!parsed) return "";
-    if (parsed.kind === "all") return t("scopeAll");
-    for (const group of scopeOptions) {
-      if (parsed.kind === "domain" && group.domainId === parsed.id) {
-        return t("scopeWholeDomain", { domain: group.domainName });
-      }
-      const specialty =
-        parsed.kind === "specialty" ? group.specialties.find((s) => s.id === parsed.id) : undefined;
-      if (specialty) return specialty.name;
-    }
-    return "";
-  })();
+  // The chosen field, as the buyer reads it in the summaries.
+  const chosenScopeLabel = useScopeLabel(scope, scopeOptions);
+  const scopeLabel = needsScope ? chosenScopeLabel : "";
 
   const close = () => {
     setOpen(false);
@@ -124,8 +135,14 @@ export function PackageActions({
   };
 
   const { mutate: buy, isPending: isBuying } = useMutation({
-    mutationFn: () => purchasePackage(pkg.id, needsScope ? scope : undefined),
+    mutationFn: () => purchasePackage(pkg.id, needsScope ? scope : undefined, sessions),
     onSuccess: (result) => {
+      // CardCom on: pay first; the package is added on return (payment-result.tsx).
+      if (result.success && result.redirectUrl) {
+        toast.message(tPlus("redirectingToPayment"));
+        window.location.assign(result.redirectUrl);
+        return;
+      }
       if (result.success) {
         trackEvent("purchase", {
           currency: GA_CURRENCY,
@@ -145,6 +162,7 @@ export function PackageActions({
       giftPackage({
         packageId: pkg.id,
         scope: needsScope ? scope : undefined,
+        sessions,
         recipientName,
         deliveryMethod,
         recipientContact: contact,
@@ -154,6 +172,12 @@ export function PackageActions({
         buyerEmail: signedIn ? undefined : buyerEmail,
       }),
     onSuccess: (result) => {
+      // CardCom on: pay first; the gift is recorded and sent on return.
+      if (result.success && result.redirectUrl) {
+        toast.message(tPlus("redirectingToPayment"));
+        window.location.assign(result.redirectUrl);
+        return;
+      }
       if (result.success) {
         trackEvent("purchase", {
           currency: GA_CURRENCY,
@@ -270,34 +294,63 @@ export function PackageActions({
                   the buyer picks: Heali All, a treatment type or a specialty. */}
               {needsScope && (
                 <FormField label={t("scopeLabel")} htmlFor={`scope-${pkg.id}`} required>
-                  <select
+                  <ScopeSelect
                     id={`scope-${pkg.id}`}
                     value={scope}
-                    onChange={(e) => setScope(e.target.value)}
-                    className="h-12 w-full rounded-[10px] border border-border-input bg-white px-3 text-[15px] text-foreground"
-                  >
-                    <option value="" disabled>
-                      {t("scopePlaceholder")}
-                    </option>
-                    <option value={SCOPE_ALL}>{t("scopeAll")}</option>
-                    {scopeOptions.map((group) => (
-                      <optgroup key={group.domainId} label={group.domainName}>
-                        <option value={scopeForDomain(group.domainId)}>
-                          {t("scopeWholeDomain", { domain: group.domainName })}
-                        </option>
-                        {group.specialties.map((s) => (
-                          <option key={s.id} value={scopeForSpecialty(s.id)}>
-                            {s.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
+                    onChange={setScope}
+                    options={scopeOptions}
+                  />
                   <span className="mt-1 block text-[13px] text-muted-foreground">{t("scopeHint")}</span>
                 </FormField>
               )}
 
-              {/* P62 — the admin's session count, with the total it comes to */}
+              {/* Client notes 2026-09-28 §2 — the buyer chooses how many
+                  sessions, from the admin's minimum up. */}
+              <FormField label={tPlus("chooseSessions")} htmlFor={`sessions-${pkg.id}`} required>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label={tPlus("decreaseSessions")}
+                    disabled={sessionsValid && sessions <= minSessions}
+                    onClick={() => stepSessions(-1)}
+                    className="flex size-12 shrink-0 items-center justify-center rounded-[10px] border border-border-input bg-white text-foreground transition-colors hover:border-primary disabled:opacity-40"
+                  >
+                    <Minus className="size-4" />
+                  </button>
+                  <Input
+                    id={`sessions-${pkg.id}`}
+                    type="number"
+                    inputMode="numeric"
+                    min={minSessions}
+                    max={maxSessions}
+                    step={1}
+                    value={sessionsInput}
+                    onChange={(e) => setSessionsInput(e.target.value)}
+                    className="w-[96px] text-center tabular-nums"
+                  />
+                  <button
+                    type="button"
+                    aria-label={tPlus("increaseSessions")}
+                    disabled={sessionsValid && sessions >= maxSessions}
+                    onClick={() => stepSessions(1)}
+                    className="flex size-12 shrink-0 items-center justify-center rounded-[10px] border border-border-input bg-white text-foreground transition-colors hover:border-primary disabled:opacity-40"
+                  >
+                    <Plus className="size-4" />
+                  </button>
+                </div>
+                <span
+                  className={cn(
+                    "mt-1 block text-[13px]",
+                    sessionsValid ? "text-muted-foreground" : "text-destructive"
+                  )}
+                >
+                  {sessionsValid
+                    ? tPlus("chooseSessionsHint", { min: minSessions })
+                    : tPlus("invalidSessionCount", { min: minSessions, max: maxSessions })}
+                </span>
+              </FormField>
+
+              {/* P62 — the chosen count, with the total it comes to */}
               <p className="rounded-[10px] bg-[#f4f7f7] p-3 text-[15px] text-foreground">
                 {sessions} {t("treatments")} × ₪{pkg.pricePerTreatment} ={" "}
                 <strong className="tabular-nums">₪{total}</strong>
@@ -337,7 +390,7 @@ export function PackageActions({
                 { label: t("sessionCount"), value: String(sessions) },
                 { label: t("total"), value: `₪${total}` },
               ]}
-              returnPath={`/packages?buy=${pkg.id}`}
+              returnPath={`/packages?buy=${pkg.id}&sessions=${sessions}`}
               onAuthenticated={() => {
                 setSignedIn(true);
                 setStep("details");

@@ -23,6 +23,7 @@ import {
   setPatientPassword,
   updatePatientIdentity,
 } from "./actions";
+import { PackageFamilyCard } from "./package-family-card";
 
 interface PatientDetail {
   id: string;
@@ -264,6 +265,9 @@ export default function AdminPatientDetailPage() {
               <div className="flex justify-between"><span className="text-muted-foreground">{t("statCanceled")}</span><span className="text-black font-medium">{bookings.filter((b) => b.status === "canceled").length}</span></div>
             </div>
           </div>
+
+          {/* Terms §8.5 — family members on this patient's packages. */}
+          <PackageFamilyCard patientId={patient.id} />
 
           {/* Admin requirements 2026-09 — account management */}
           <div className="rounded-[12px] border border-border bg-white p-6 mt-4">

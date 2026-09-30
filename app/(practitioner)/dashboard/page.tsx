@@ -9,12 +9,15 @@ import { Spinner } from "@/components/ui/spinner";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { RatingsWidget } from "./ratings-widget";
 import { ThreeDotsMenu } from "@/components/shared/three-dots-menu";
+import { MinorBookingDetails } from "@/components/shared/minor-booking-details";
+import { BookingLifecycleBadge } from "@/components/shared/booking-lifecycle-badge";
 import { toast } from "sonner";
 import {
   fetchDashboardData,
   approveBooking,
   declineBooking,
 } from "./actions";
+import { AwaitingReportSection, useBookingLifecycleActions } from "./booking-lifecycle-actions";
 
 /** Translation key for the time-of-day greeting, resolved at render time. */
 function getGreetingKey(): string {
@@ -28,9 +31,13 @@ function getGreetingKey(): string {
 export default function PractitionerDashboardPage() {
   const t = useTranslations("practitioner");
   const tStatus = useTranslations("sharedUi");
+  const tOptions = useTranslations("bookingOptions");
+  const tLifecycle = useTranslations("bookingLifecycle.label");
   const [filterType, setFilterType] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
   const greetingKey = useMemo(() => getGreetingKey(), []);
+  // Report a session's outcome, or cancel a confirmed one — Terms §6, §10.4.
+  const lifecycleActions = useBookingLifecycleActions();
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["practitioner-dashboard"],
@@ -74,6 +81,8 @@ export default function PractitionerDashboardPage() {
 
   const filteredBookings = bookings.filter((b) => {
     if (filterType && b.domain !== filterType) return false;
+    // A lapsed request is stored as cancelled; "expired" narrows to those.
+    if (filterStatus === "expired") return b.lifecycle === "expired";
     if (filterStatus && b.status !== filterStatus) return false;
     return true;
   });
@@ -88,6 +97,9 @@ export default function PractitionerDashboardPage() {
 
       {/* #32 — average rating and review count, opening the full list. */}
       <RatingsWidget />
+
+      {/* Terms §6.2 / Agreement §7.2 — past sessions the QR didn't verify */}
+      <AwaitingReportSection bookings={data.awaitingReport} onReport={lifecycleActions.openReport} />
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
@@ -134,6 +146,7 @@ export default function PractitionerDashboardPage() {
                 <option value="confirmed">{tStatus("statusConfirmed")}</option>
                 <option value="completed">{tStatus("statusCompleted")}</option>
                 <option value="canceled">{tStatus("statusCanceled")}</option>
+                <option value="expired">{tLifecycle("expired")}</option>
               </select>
               <ChevronDown className="absolute top-1/2 left-2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
             </div>
@@ -165,13 +178,28 @@ export default function PractitionerDashboardPage() {
                           <div className="size-[32px] rounded-full bg-muted/20 flex items-center justify-center text-[12px] font-medium text-muted-foreground shrink-0">
                             {b.patientName[0]}
                           </div>
-                          <span className="text-black">{b.patientName}</span>
+                          <div className="flex flex-col">
+                            <span className="text-black">{b.patientName}</span>
+                            {/* Terms §4 — booked by a parent/guardian for a minor */}
+                            {b.minor && <MinorBookingDetails minor={b.minor} />}
+                          </div>
                         </div>
                       </td>
                       <td className="py-3 pe-4 text-[#9f9f9f]">{b.domain}</td>
-                      <td className="py-3 pe-4 text-black">{b.scheduledDate}</td>
+                      <td className="py-3 pe-4 text-black">
+                        {b.scheduledDate}
+                        {/* Terms §4 — the session length snapshotted at booking */}
+                        {b.durationMinutes && (
+                          <span className="block text-[12px] text-muted-foreground">
+                            {tOptions("minutesValue", { minutes: b.durationMinutes })}
+                          </span>
+                        )}
+                      </td>
                       <td className="py-3 pe-4">
-                        <StatusBadge status={b.status as "requested" | "confirmed" | "completed" | "canceled" | "declined"} />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusBadge status={b.status as "requested" | "confirmed" | "completed" | "canceled" | "declined"} />
+                          <BookingLifecycleBadge label={b.lifecycle} />
+                        </div>
                       </td>
                       <td className="py-3 pe-4 text-black">₪{b.price}</td>
                       <td className="py-3">
@@ -182,6 +210,8 @@ export default function PractitionerDashboardPage() {
                               { label: t("core.declineBooking"), onClick: () => handleDecline(b.id), destructive: true },
                             ]}
                           />
+                        ) : lifecycleActions.menuItemsFor(b).length > 0 ? (
+                          <ThreeDotsMenu items={lifecycleActions.menuItemsFor(b)} />
                         ) : (
                           <MoreVertical className="size-4 text-muted-foreground opacity-30" />
                         )}
@@ -194,6 +224,8 @@ export default function PractitionerDashboardPage() {
           </div>
         )}
       </div>
+
+      {lifecycleActions.dialogs}
     </div>
   );
 }

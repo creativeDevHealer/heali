@@ -124,7 +124,8 @@ export function TransactionsTable({
   // Filter popover (payment + date)
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [popPayment, setPopPayment] = useState("");
-  const [popDate, setPopDate] = useState("");
+  const [popDateFrom, setPopDateFrom] = useState("");
+  const [popDateTo, setPopDateTo] = useState("");
   const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -150,8 +151,8 @@ export function TransactionsTable({
     load({
       ...filters,
       paymentStatus: popPayment || undefined,
-      dateFrom: popDate || undefined,
-      dateTo: popDate || undefined,
+      dateFrom: popDateFrom || undefined,
+      dateTo: popDateTo || undefined,
     });
     setPopoverOpen(false);
   };
@@ -271,14 +272,33 @@ export function TransactionsTable({
                 </select>
                 <ChevronDown className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               </div>
-              <div className="relative mb-4">
-                <input
-                  type="date"
-                  value={popDate}
-                  onChange={(e) => setPopDate(e.target.value)}
-                  className="h-[44px] w-full rounded-[10px] border border-border-input bg-white pe-10 ps-4 text-[14px] text-foreground outline-none focus:border-primary"
-                />
-                <Calendar className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <div className="mb-4 flex flex-col gap-2">
+                <label className="text-[12px] text-muted-foreground" htmlFor="txFrom">
+                  {t("dateFrom")}
+                </label>
+                <div className="relative">
+                  <input
+                    id="txFrom"
+                    type="date"
+                    value={popDateFrom}
+                    onChange={(e) => setPopDateFrom(e.target.value)}
+                    className="h-[44px] w-full rounded-[10px] border border-border-input bg-white pe-10 ps-4 text-[14px] text-foreground outline-none focus:border-primary"
+                  />
+                  <Calendar className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                </div>
+                <label className="text-[12px] text-muted-foreground" htmlFor="txTo">
+                  {t("dateTo")}
+                </label>
+                <div className="relative">
+                  <input
+                    id="txTo"
+                    type="date"
+                    value={popDateTo}
+                    onChange={(e) => setPopDateTo(e.target.value)}
+                    className="h-[44px] w-full rounded-[10px] border border-border-input bg-white pe-10 ps-4 text-[14px] text-foreground outline-none focus:border-primary"
+                  />
+                  <Calendar className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                </div>
               </div>
               <button
                 type="button"

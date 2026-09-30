@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { getTranslations } from "next-intl/server";
 
@@ -211,4 +212,76 @@ export async function fetchPendingReviewsCount(): Promise<number> {
     .select("id", { count: "exact", head: true })
     .eq("status", "submitted");
   return count ?? 0;
+}
+
+// ── Site testimonials — client notes 2026-09-28 §3 ──────────────────────────
+// Asked for at the end of the post-treatment survey, published on the
+// homepage only once approved here. A separate table from `reviews`: these are
+// about Heali, not about a therapist, so they never touch a rating average.
+
+export type TestimonialStatus = "pending" | "approved" | "rejected";
+
+export interface AdminTestimonial {
+  id: string;
+  displayName: string;
+  body: string;
+  locale: string;
+  status: TestimonialStatus;
+  createdAt: string;
+  consentedAt: string;
+  /** The account behind it, for the admin's context only — never published. */
+  patientName: string;
+}
+
+export async function fetchTestimonials(status: TestimonialStatus = "pending"): Promise<AdminTestimonial[]> {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const { data, error } = await admin
+    .from("site_testimonials")
+    .select("id, user_id, display_name, body, locale, status, created_at, consented_at")
+    .eq("status", status)
+    .order("created_at", { ascending: false })
+    .limit(100);
+  // Surfaced as the page's load error (e.g. the migration hasn't run yet).
+  if (error) throw new Error(error.message);
+  if (!data || data.length === 0) return [];
+
+  const userIds = [...new Set(data.map((r: { user_id: string }) => r.user_id))];
+  const { data: users } = await admin.from("users").select("id, full_name").in("id", userIds);
+  const names = new Map((users ?? []).map((u: { id: string; full_name: string | null }) => [u.id, u.full_name ?? ""]));
+
+  return data.map((r: Record<string, unknown>) => ({
+    id: r.id as string,
+    displayName: r.display_name as string,
+    body: r.body as string,
+    locale: (r.locale as string) ?? "he",
+    status: r.status as TestimonialStatus,
+    createdAt: r.created_at as string,
+    consentedAt: r.consented_at as string,
+    patientName: names.get(r.user_id as string) ?? "",
+  }));
+}
+
+export async function setTestimonialStatus(
+  id: string,
+  status: Exclude<TestimonialStatus, "pending">
+): Promise<ActionResult> {
+  const user = await requireAdmin();
+  const tPlus = await getTranslations("sitePlus.adminTestimonials");
+  if (status !== "approved" && status !== "rejected") {
+    return { success: false, error: tPlus("updateFailed") };
+  }
+
+  const now = new Date().toISOString();
+  const { data, error } = await createAdminClient()
+    .from("site_testimonials")
+    .update({ status, reviewed_by: user.id, reviewed_at: now, updated_at: now })
+    .eq("id", id)
+    .select("id");
+  if (error || !data || data.length === 0) {
+    if (error) console.error("[setTestimonialStatus] failed:", error);
+    return { success: false, error: tPlus("updateFailed") };
+  }
+  return { success: true };
 }

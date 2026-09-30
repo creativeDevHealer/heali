@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { FormField } from "@/components/ui/form-field";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "sonner";
@@ -15,6 +16,11 @@ import {
   fetchTaxonomyOptions,
   updatePractitionerDetails,
 } from "../actions";
+import {
+  fetchPractitionerVenue,
+  updatePractitionerVenue,
+  type PractitionerVenue,
+} from "./venue-actions";
 
 // `value` is persisted to the DB; only `labelKey` is user-visible.
 const VAT_OPTIONS = [
@@ -26,12 +32,28 @@ const VAT_OPTIONS = [
 
 /**
  * Admin editing of a therapist's identity, taxonomy and business details —
- * therapist note T80.
- *
+ * therapist note T80 — followed by the spa-venue settings (Terms §11.1).
+ */
+export function AdminPractitionerEditPanel(props: {
+  practitionerId: string;
+  currentName: string;
+  onSaved: () => void;
+}) {
+  return (
+    <>
+      <PractitionerDetailsPanel {...props} />
+      <div className="mt-4">
+        <SpaVenuePanel practitionerId={props.practitionerId} />
+      </div>
+    </>
+  );
+}
+
+/**
  * Separate from the approve/reject block above it: those are a one-time
  * decision, this stays usable for the life of the account.
  */
-export function AdminPractitionerEditPanel({
+function PractitionerDetailsPanel({
   practitionerId,
   currentName,
   onSaved,
@@ -340,6 +362,158 @@ export function AdminPractitionerEditPanel({
             setSpecialtyIds(null);
           }}
         >
+          {tc("cancel")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Terms of Use §11.1 — a spa venue and its own terms, which the patient sees
+ * on the profile and must accept when booking there.
+ *
+ * Saved optimistically: the cached venue is updated as the admin saves and
+ * rolled back if the server refuses.
+ */
+function SpaVenuePanel({ practitionerId }: { practitionerId: string }) {
+  const t = useTranslations("bookingOptions");
+  const tc = useTranslations("common");
+  const queryClient = useQueryClient();
+  const queryKey = ["admin-practitioner-venue", practitionerId];
+  // Seeded when editing starts, so a background refetch can't clobber typing.
+  const [draft, setDraft] = useState<PractitionerVenue | null>(null);
+
+  const { data: venue, isLoading } = useQuery({
+    queryKey,
+    queryFn: () => fetchPractitionerVenue(practitionerId),
+  });
+
+  const { mutate: save, isPending } = useMutation({
+    mutationFn: async (next: PractitionerVenue) => {
+      const result = await updatePractitionerVenue(practitionerId, next);
+      if (!result.success) throw new Error(result.error ?? tc("error"));
+      return result;
+    },
+    onMutate: async (next) => {
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<PractitionerVenue>(queryKey);
+      queryClient.setQueryData<PractitionerVenue>(queryKey, {
+        isSpa: next.isSpa,
+        spaTerms: next.spaTerms.trim(),
+        spaTermsEn: next.spaTermsEn.trim(),
+      });
+      setDraft(null);
+      return { previous, next };
+    },
+    onError: (err, _next, context) => {
+      if (context?.previous) queryClient.setQueryData(queryKey, context.previous);
+      // Back into the editor with what they typed, so nothing is lost.
+      if (context?.next) setDraft(context.next);
+      toast.error(err instanceof Error ? err.message : tc("error"));
+    },
+    onSuccess: () => toast.success(t("adminSpaSaved")),
+    onSettled: () => queryClient.invalidateQueries({ queryKey }),
+  });
+
+  if (isLoading || !venue) {
+    return (
+      <div className="flex justify-center rounded-[12px] border border-border bg-white py-6">
+        <Spinner />
+      </div>
+    );
+  }
+
+  if (!draft) {
+    return (
+      <div className="rounded-[12px] border border-border bg-white p-5">
+        <h2 className="mb-1 text-[18px] font-medium text-black">{t("adminSpaTitle")}</h2>
+        <p className="mb-3 text-[13px] text-muted-foreground">{t("adminSpaHint")}</p>
+        <p className="text-[15px] text-black">
+          {venue.isSpa ? t("adminSpaOn") : t("adminSpaOff")}
+        </p>
+        {venue.isSpa && venue.spaTerms && (
+          <p className="mt-2 line-clamp-4 whitespace-pre-line text-[14px] text-muted-foreground">
+            {venue.spaTerms}
+          </p>
+        )}
+        <Button
+          variant="secondary"
+          className="mt-4 bg-[#f4f7f7]"
+          onClick={() => setDraft(venue)}
+        >
+          {t("adminSpaEdit")}
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-[12px] border border-border bg-white p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-[18px] font-medium text-black">{t("adminSpaTitle")}</h2>
+          <p className="text-[13px] text-muted-foreground">{t("adminSpaHint")}</p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={draft.isSpa}
+          aria-label={t("adminSpaTitle")}
+          onClick={() => setDraft({ ...draft, isSpa: !draft.isSpa })}
+          className={cn(
+            "relative h-[28px] w-[52px] shrink-0 rounded-full transition-colors",
+            draft.isSpa ? "bg-primary" : "bg-border-input"
+          )}
+        >
+          <span
+            className={cn(
+              "absolute top-[3px] size-[22px] rounded-full bg-white transition-all",
+              draft.isSpa ? "start-[27px]" : "start-[3px]"
+            )}
+          />
+        </button>
+      </div>
+
+      <div className="flex flex-col gap-4">
+        <FormField
+          label={t("adminSpaTermsLabel")}
+          htmlFor="spaTerms"
+          required={draft.isSpa}
+        >
+          <Textarea
+            id="spaTerms"
+            value={draft.spaTerms}
+            onChange={(e) => setDraft({ ...draft, spaTerms: e.target.value })}
+          />
+        </FormField>
+        <FormField label={t("adminSpaTermsEnLabel")} htmlFor="spaTermsEn">
+          <Textarea
+            id="spaTermsEn"
+            dir="ltr"
+            value={draft.spaTermsEn}
+            onChange={(e) => setDraft({ ...draft, spaTermsEn: e.target.value })}
+          />
+        </FormField>
+      </div>
+
+      <div className="mt-5 flex gap-3">
+        <Button
+          disabled={isPending}
+          onClick={() => {
+            // Same rule as the server — checked first so the optimistic update
+            // never shows a spa without terms.
+            if (draft.isSpa && !draft.spaTerms.trim()) {
+              toast.error(t("adminSpaTermsRequired"));
+              return;
+            }
+            save(draft);
+          }}
+          className="bg-accent text-black"
+        >
+          {isPending ? <Spinner size="sm" /> : tc("save")}
+        </Button>
+        <Button variant="secondary" className="bg-[#f4f7f7]" onClick={() => setDraft(null)}>
           {tc("cancel")}
         </Button>
       </div>

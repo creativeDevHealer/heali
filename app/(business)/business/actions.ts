@@ -11,6 +11,7 @@ import { sendVerificationCode } from "@/lib/auth/auth-email";
 import { insertUserRow } from "@/lib/auth/orphaned-email";
 import type { Locale } from "@/i18n/request";
 import { getLocale, getTranslations } from "next-intl/server";
+import { syncLeadToCrm } from "@/lib/crm/gohighlevel";
 
 interface ActionResult {
   success: boolean;
@@ -318,6 +319,22 @@ export async function registerOrganization(
 
   // #78 — starts the 3-day clock for the "you haven't added anyone" nudge.
   await inngest.send({ name: "org/registered", data: { orgId: org.id } });
+
+  // Privacy Policy §12.2 — the new organisation goes to the CRM as a lead.
+  // Queued after the response; never affects the registration.
+  syncLeadToCrm(
+    "organization_registered",
+    {
+      email: contactEmail,
+      fullName: fullName || (user?.user_metadata?.full_name as string | undefined) || null,
+      companyName: input.tradeName.trim() || legalName,
+    },
+    {
+      legal_name: legalName,
+      industry: input.industry.trim() || null,
+      employee_count: input.employeeCount,
+    }
+  );
 
   // A brand-new owner verifies their address with a code, exactly like any
   // other sign-up. The organisation already exists, so they land on its

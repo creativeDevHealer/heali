@@ -62,13 +62,16 @@ export async function settleCanceledBooking(args: {
   // Supabase client has no atomic increment; the caller has already claimed the
   // booking, so this runs exactly once per cancellation and cannot double-credit.
   if (patientPackageId) {
+    // `*` so this still reads before the packages migration adds canceled_at.
     const { data: pkg } = await admin
       .from("patient_packages")
-      .select("id, remaining_sessions, total_sessions")
+      .select("*")
       .eq("id", patientPackageId)
       .maybeSingle();
 
-    if (pkg) {
+    // Terms §9 — a package cancelled and refunded is closed; a session can't
+    // come back into it.
+    if (pkg && !pkg.canceled_at) {
       const restored = Math.min(
         Number(pkg.remaining_sessions) + 1,
         Number(pkg.total_sessions)
@@ -80,6 +83,23 @@ export async function settleCanceledBooking(args: {
       if (restoreError) {
         console.error("[settleCanceledBooking] session restore failed:", restoreError, { bookingId });
       }
+    }
+  }
+
+  // Wallet credit the patient put towards the booking comes back as credit.
+  // `price_at_booking` is stored after credit, so the money rules below only
+  // ever return the part paid by card; before `applied_credit_amount` existed a
+  // cancelled or lapsed request silently kept the credit it had used.
+  const creditRestored = await appliedCreditOf(bookingId);
+  if (creditRestored > 0) {
+    const { error: creditError } = await admin.from("credits").insert({
+      patient_id: patientId,
+      amount: creditRestored,
+      source_booking_id: bookingId,
+      status: "active",
+    });
+    if (creditError) {
+      console.error("[settleCanceledBooking] applied-credit restore failed:", creditError, { bookingId });
     }
   }
 
@@ -122,4 +142,22 @@ export async function settleCanceledBooking(args: {
     .update({ payment_status: "credited", updated_at: new Date().toISOString() })
     .eq("id", bookingId);
   return "credited";
+}
+
+/**
+ * The wallet credit a booking consumed when it was made — 0 when none, and on
+ * bookings made before `applied_credit_amount` existed (or before its migration
+ * has run, when the column can't be read at all).
+ *
+ * Exported so a caller can tell the patient the amount that came back.
+ */
+export async function appliedCreditOf(bookingId: string): Promise<number> {
+  const { data, error } = await createAdminClient()
+    .from("bookings")
+    .select("applied_credit_amount")
+    .eq("id", bookingId)
+    .maybeSingle();
+  if (error || !data) return 0;
+  const amount = Number(data.applied_credit_amount);
+  return Number.isFinite(amount) && amount > 0 ? amount : 0;
 }

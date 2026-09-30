@@ -22,6 +22,16 @@ import { createClient } from "@/lib/supabase/client";
 import { PurchaseAuthGate } from "@/components/shared/purchase-auth-gate";
 import { GA_CURRENCY, trackEvent } from "@/lib/analytics/events";
 import { useLocale, useTranslations } from "next-intl";
+import { DEFAULT_SESSION_MINUTES } from "@/lib/availability/duration";
+import { MinorBookingDetails } from "@/components/shared/minor-booking-details";
+import {
+  MinorBookingFields,
+  SpaTermsConsent,
+  bookingOptionsProblem,
+  emptyMinorDraft,
+  toMinorInput,
+  type MinorDraft,
+} from "./booking-options";
 
 /**
  * P45 — the offered payment methods.
@@ -75,6 +85,8 @@ function BookingPageContent() {
   const t = useTranslations("booking");
   const tNav = useTranslations("nav");
   const tProfile = useTranslations("profile");
+  const tOptions = useTranslations("bookingOptions");
+  const tLifecycle = useTranslations("bookingLifecycle");
   const locale = useLocale();
   const router = useRouter();
   const params = useParams();
@@ -83,7 +95,15 @@ function BookingPageContent() {
   // #50 — present when the patient came from "שינוי מועד" on /my-treatments.
   const rescheduleId = searchParams.get("reschedule");
 
-  const [practitioner, setPractitioner] = useState<{ name: string; price: number; domainNames: string[]; domainIds: string[] } | null>(null);
+  const [practitioner, setPractitioner] = useState<{
+    name: string;
+    price: number;
+    domainNames: string[];
+    domainIds: string[];
+    /** Terms §11.1 — a spa venue, whose own terms must be accepted. */
+    isSpa: boolean;
+    spaTerms: string;
+  } | null>(null);
   const [practitionerMissing, setPractitionerMissing] = useState(false);
   const [weekOffset, setWeekOffset] = useState(0);
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
@@ -109,6 +129,12 @@ function BookingPageContent() {
   const [isSignedIn, setIsSignedIn] = useState<boolean | null>(null);
   const [paymentMethod, setPaymentMethod] =
     useState<(typeof PAYMENT_METHODS)[number]["key"]>("card");
+  // Terms §4 — the length the shown slots were computed for (a moved booking
+  // keeps its own).
+  const [slotSessionMinutes, setSlotSessionMinutes] = useState(DEFAULT_SESSION_MINUTES);
+  // Terms §4 — booking for a minor; §11.1 — a spa venue's terms.
+  const [minorDraft, setMinorDraft] = useState<MinorDraft>(emptyMinorDraft);
+  const [spaTermsAccepted, setSpaTermsAccepted] = useState(false);
 
   const baseDate = new Date();
   baseDate.setDate(baseDate.getDate() + weekOffset * 7);
@@ -129,7 +155,14 @@ function BookingPageContent() {
         setPractitionerMissing(true);
         return;
       }
-      setPractitioner({ name: p.name, price: p.price, domainNames: p.domainNames, domainIds: p.domainIds });
+      setPractitioner({
+        name: p.name,
+        price: p.price,
+        domainNames: p.domainNames,
+        domainIds: p.domainIds,
+        isSpa: p.isSpa,
+        spaTerms: p.spaTerms,
+      });
       if (p.domainNames.length > 0) setSelectedDomain(p.domainNames[0]);
       setOfferings(offers);
       // A single offering needs no choice — preselect it so the flow is
@@ -143,24 +176,62 @@ function BookingPageContent() {
       const supabase = createClient();
       const { data } = await supabase.auth.getUser();
       setIsSignedIn(Boolean(data.user));
+
+      // Coming back from signing in or verifying: the slot picked before is in
+      // the address, so the flow resumes at the summary instead of starting
+      // over at the calendar.
+      const presetDate = searchParams.get("date");
+      const presetTime = searchParams.get("time");
+      const presetOffering = searchParams.get("offering");
+      if (presetOffering) {
+        setSelectedOfferingId(presetOffering);
+        const offering = offers.find((o) => o.id === presetOffering);
+        if (offering) setSelectedDomain(offering.treatmentType);
+      }
+      if (presetDate && presetTime) {
+        const restored = new Date(`${presetDate}T00:00:00`);
+        if (!Number.isNaN(restored.getTime())) {
+          setSelectedDate(restored);
+          setSelectedTime(presetTime);
+          if (data.user) {
+            setStep("summary");
+            const domainId =
+              offers.find((o) => o.id === presetOffering)?.domainId ?? p.domainIds[0] ?? "";
+            if (domainId) {
+              const usable = await fetchUsablePackages(
+                domainId,
+                practitionerId,
+                presetOffering || null
+              );
+              setUsablePackages(usable);
+              setSelectedPackageId(usable[0]?.id ?? null);
+            }
+          }
+        }
+      }
     }
     load();
-  }, [practitionerId]);
+  }, [practitionerId, searchParams]);
 
-  // Load time slots when date is selected
-  const loadSlots = useCallback(async (date: Date) => {
+  // Load time slots when date is selected. Terms §4 — which starts fit depends
+  // on the session's length, so the chosen offering (or the booking being
+  // moved) goes along; the server resolves the length itself.
+  const loadSlots = useCallback(async (date: Date, offeringId: string) => {
     setIsLoadingSlots(true);
     setSelectedTime("");
     const dateStr = formatDate(date);
-    const weekday = date.getDay();
-    const slots = await getTimeSlotsForDate(practitionerId, dateStr, weekday);
+    const { slots, durationMinutes } = await getTimeSlotsForDate(practitionerId, dateStr, {
+      treatmentTypeId: offeringId || null,
+      rescheduleBookingId: rescheduleId,
+    });
     setTimeSlots(slots);
+    setSlotSessionMinutes(durationMinutes);
     setIsLoadingSlots(false);
-  }, [practitionerId]);
+  }, [practitionerId, rescheduleId]);
 
   const handleDateSelect = (date: Date) => {
     setSelectedDate(date);
-    loadSlots(date);
+    loadSlots(date, selectedOfferingId);
   };
 
   const handleBook = async () => {
@@ -182,9 +253,22 @@ function BookingPageContent() {
   };
 
   const selectedOffering = offerings.find((o) => o.id === selectedOfferingId) ?? null;
+  // Terms §4 — shown before booking. A moved booking keeps its own length.
+  const sessionMinutesShown = rescheduleId
+    ? slotSessionMinutes
+    : (selectedOffering?.durationMinutes ?? DEFAULT_SESSION_MINUTES);
 
   const handleConfirm = async () => {
     if (!selectedDate || !selectedTime || !practitioner) return;
+    // Terms §4 / §11.1 — answered here without a round trip; createBooking
+    // enforces the same rules.
+    const optionsProblem = rescheduleId
+      ? null
+      : bookingOptionsProblem(minorDraft, practitioner.isSpa, spaTermsAccepted);
+    if (optionsProblem) {
+      toast.error(tOptions(optionsProblem));
+      return;
+    }
     setIsBooking(true);
 
     // #50 — arriving with ?reschedule=<id> moves the existing appointment
@@ -216,7 +300,11 @@ function BookingPageContent() {
       selectedOffering?.price ?? practitioner.price,
       applyCredits,
       selectedOfferingId || undefined,
-      selectedPackageId ?? undefined
+      selectedPackageId ?? undefined,
+      {
+        spaTermsAccepted: practitioner.isSpa ? spaTermsAccepted : undefined,
+        minor: toMinorInput(minorDraft),
+      }
     );
 
     if (result.success) {
@@ -229,7 +317,7 @@ function BookingPageContent() {
       // Send the patient there so they can enter their card; CardCom
       // bounces them back to /api/cardcom/success once tokenized.
       if (result.redirectUrl) {
-        window.location.href = result.redirectUrl;
+        window.location.assign(result.redirectUrl);
         return;
       }
       setBookingId(result.bookingId ?? "");
@@ -278,6 +366,7 @@ function BookingPageContent() {
 
   // Confirmation screen
   if (step === "confirmed") {
+    const confirmedMinor = toMinorInput(minorDraft);
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-4">
         <div className="flex flex-col items-center text-center max-w-[500px]">
@@ -292,6 +381,13 @@ function BookingPageContent() {
           <p className="text-[16px] font-light text-[#9f9f9f] mb-2">
             {t("confirmedBody", { name: practitioner.name })}
           </p>
+          <p className="text-[16px] font-light text-[#9f9f9f] mb-2">
+            {tOptions("sessionLengthValue", { minutes: sessionMinutesShown })}
+          </p>
+          {/* Terms §4 — who the session is for, and whether they come alone */}
+          {confirmedMinor && (
+            <MinorBookingDetails minor={confirmedMinor} className="mb-2 items-center text-[14px]" />
+          )}
           <p className="text-[16px] font-light text-[#9f9f9f] mb-10">
             {t("confirmationEmail")}
           </p>
@@ -330,9 +426,17 @@ function BookingPageContent() {
                   ? `${selectedDate.toLocaleDateString(dateLocale(locale))}, ${selectedTime}`
                   : "—",
               },
+              {
+                label: tOptions("sessionLength"),
+                value: tOptions("minutesValue", { minutes: sessionMinutesShown }),
+              },
               { label: t("price"), value: `₪${listedPrice}` },
             ]}
-            returnPath={`/practitioners/${practitionerId}/book`}
+            returnPath={`/practitioners/${practitionerId}/book?${new URLSearchParams({
+              ...(selectedDate ? { date: formatDate(selectedDate) } : {}),
+              ...(selectedTime ? { time: selectedTime } : {}),
+              ...(selectedOfferingId ? { offering: selectedOfferingId } : {}),
+            }).toString()}`}
             onAuthenticated={() => setIsSignedIn(true)}
           />
         </div>
@@ -357,16 +461,35 @@ function BookingPageContent() {
                 year: "numeric",
               })}, ${selectedTime}`}
           </p>
+          {/* Terms §4 — the length is shown before the patient commits */}
+          <p className="text-[14px] text-[#575757] mb-4">
+            {tOptions("sessionLengthValue", { minutes: sessionMinutesShown })}
+          </p>
 
           <div className="h-px bg-border mb-4" />
 
           <h3 className="text-[24px] text-black mb-4">{t("orderSummary")}</h3>
 
           {/* #31 — set expectations before paying: the practitioner has 24h,
-              and silence auto-confirms rather than cancelling. */}
+              and an unanswered request lapses without a charge (Terms §5.2). */}
           <p className="rounded-[10px] bg-[#f4f7f7] p-3 text-[14px] text-[#575757] mb-4">
-            {t("approvalNotice")}
+            {t("approvalNotice")} {tLifecycle("booking.approvalExpiryNotice")}
           </p>
+
+          {/* Terms §4 and §11.1 — only for a new booking; a moved one keeps
+              what was agreed when it was made. */}
+          {!rescheduleId && (
+            <>
+              <MinorBookingFields draft={minorDraft} setDraft={setMinorDraft} />
+              {practitioner.isSpa && (
+                <SpaTermsConsent
+                  terms={practitioner.spaTerms}
+                  accepted={spaTermsAccepted}
+                  onChange={setSpaTermsAccepted}
+                />
+              )}
+            </>
+          )}
 
           {/* P64.1 — pay with a package. Applied automatically when there's
               only one; "change package" appears once there are several. */}
@@ -463,6 +586,12 @@ function BookingPageContent() {
                 {applyCredits && <Check className="size-3.5 text-black" strokeWidth={3} />}
               </div>
             </button>
+          )}
+
+          {activeCreditBalance > 0 && selectedPackageId && (
+            <p className="mb-4 rounded-[10px] border border-border-input bg-muted/40 p-3 text-[14px] text-muted-foreground">
+              {t("creditsKeptWithPackage", { amount: activeCreditBalance.toFixed(2) })}
+            </p>
           )}
 
           <div className="flex flex-col gap-2 mb-4">
@@ -572,6 +701,8 @@ function BookingPageContent() {
                   onClick={() => {
                     setSelectedOfferingId(o.id);
                     setSelectedDomain(o.treatmentType);
+                    // A different length can change which times fit.
+                    if (selectedDate && o.id !== selectedOfferingId) void loadSlots(selectedDate, o.id);
                   }}
                   className={`flex items-center justify-between rounded-[10px] border px-4 py-3 text-[15px] transition-colors ${
                     selectedOfferingId === o.id
@@ -579,7 +710,12 @@ function BookingPageContent() {
                       : "border-border-input bg-white text-foreground hover:border-primary/40"
                   }`}
                 >
-                  <span>{o.price}₪</span>
+                  <span className="flex flex-col items-start">
+                    <span>{o.price}₪</span>
+                    <span className="text-[12px] font-normal text-muted-foreground">
+                      {tOptions("minutesValue", { minutes: o.durationMinutes })}
+                    </span>
+                  </span>
                   <span>
                     {o.treatmentType}
                     {o.specialties.length > 0 && (
@@ -605,14 +741,17 @@ function BookingPageContent() {
 
           {/* Week navigation */}
           <div className="flex items-center justify-between mb-4">
-            <button onClick={() => setWeekOffset((w) => w + 1)}>
-              <ChevronLeft className="size-6 text-black" />
+            <button onClick={() => setWeekOffset((w) => w + 1)} aria-label={tOptions("nextWeek")}>
+              <ChevronLeft className="size-6 text-black" aria-hidden="true" />
             </button>
             <span className="text-[14px] text-black">
               {formatDateDisplay(weekDates[0], locale)} — {formatDateDisplay(weekDates[6], locale)}
             </span>
-            <button onClick={() => setWeekOffset((w) => Math.max(w - 1, 0))}>
-              <ChevronRight className="size-6 text-black" />
+            <button
+              onClick={() => setWeekOffset((w) => Math.max(w - 1, 0))}
+              aria-label={tOptions("previousWeek")}
+            >
+              <ChevronRight className="size-6 text-black" aria-hidden="true" />
             </button>
           </div>
 
@@ -726,6 +865,7 @@ function TimeSlotGroup({
           <button
             key={slot.time}
             onClick={() => onSelect(slot.time)}
+            aria-pressed={selected === slot.time}
             className={`px-4 py-2 rounded-[8px] border text-[14px] transition-colors ${
               selected === slot.time
                 ? "bg-[#e0ffed] border-[#13d464] text-[#13d464]"

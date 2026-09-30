@@ -27,6 +27,7 @@ interface ArticlesData {
 
 export default function AdminArticlesPage() {
   const t = useTranslations("admin.articles");
+  const tCommon = useTranslations("common");
   const locale = useLocale() as Locale;
   const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
@@ -202,7 +203,7 @@ export default function AdminArticlesPage() {
           <div className="w-full max-w-[636px] rounded-[20px] bg-white p-6 md:p-8 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-[26px] md:text-[30px] font-bold text-black">{t("createTitle")}</h2>
-              <button onClick={() => setShowCreate(false)}><X className="size-6 text-muted-foreground" /></button>
+              <button type="button" onClick={() => setShowCreate(false)} aria-label={tCommon("close")}><X className="size-6 text-muted-foreground" aria-hidden /></button>
             </div>
             <div className="flex flex-col gap-5">
               <div className="flex flex-col gap-1">

@@ -11,14 +11,11 @@ import { StepReview } from "./_steps/step-review";
 import {
   fetchDomains,
   fetchPractitionerProfile,
-  fetchCertificates,
-  fetchClientInvoices,
-  fetchClientReferences,
   fetchSpecialties,
   fetchMyTreatmentTypes,
-  type ClientInvoiceRow,
-  type ClientReferenceRow,
+  type TreatmentTypeBlockRow,
 } from "./actions";
+import type { ReviewTreatmentType } from "./_steps/step-review";
 import type { BioValues } from "@/lib/validations/practitioner-onboarding";
 
 // Therapist notes — "Onboarding — New Step Order". Five steps now:
@@ -32,10 +29,14 @@ interface Domain {
   name: string;
 }
 
-interface UploadedFile {
-  name: string;
-  size: string;
-  url: string;
+/** Specialty id → name for every id the blocks reference. */
+async function specialtyNameMap(
+  blocks: TreatmentTypeBlockRow[]
+): Promise<Record<string, string>> {
+  const ids = [...new Set(blocks.flatMap((b) => b.specialtyIds))];
+  if (ids.length === 0) return {};
+  const specs = await fetchSpecialties([], ids);
+  return Object.fromEntries(specs.map((s: { id: string; name: string }) => [s.id, s.name]));
 }
 
 export default function PractitionerOnboardingPage() {
@@ -47,16 +48,14 @@ export default function PractitionerOnboardingPage() {
   const [allDomains, setAllDomains] = useState<Domain[]>([]);
 
   // Step data
-  const [selectedDomainIds, setSelectedDomainIds] = useState<string[]>([]);
-  const [pricing, setPricing] = useState<{ pricingModel: string; price: string } | null>(null);
-  const [certificates, setCertificates] = useState<UploadedFile[]>([]);
-  const [clientInvoices, setClientInvoices] = useState<ClientInvoiceRow[]>([]);
-  const [clientReferences, setClientReferences] = useState<ClientReferenceRow[]>([]);
   const [languages, setLanguages] = useState<string[]>([]);
   const [bio, setBio] = useState<BioValues | null>(null);
-  // Resolved name list for the selected specialty IDs — used by the
-  // review screen to display human-readable names instead of UUIDs.
-  const [specialtyNames, setSpecialtyNames] = useState<string[]>([]);
+  // What step 2 saved, plus the names its ids stand for — the review
+  // screen reads these rather than the profile fields the old ten-step
+  // wizard used to write.
+  const [treatmentTypes, setTreatmentTypes] = useState<TreatmentTypeBlockRow[]>([]);
+  const [specialtyNameById, setSpecialtyNameById] = useState<Record<string, string>>({});
+  const [agreementSigned, setAgreementSigned] = useState(false);
 
   // Step labels are not displayed (only the dot count is rendered), so we
   // just keep this aligned with TOTAL_STEPS to avoid hitting missing i18n keys
@@ -66,30 +65,19 @@ export default function PractitionerOnboardingPage() {
   // Load domains + resume from saved step
   useEffect(() => {
     async function init() {
-      const [domains, profile, savedCerts, savedInvoices, savedReferences, treatmentTypes] =
-        await Promise.all([
-          fetchDomains(),
-          fetchPractitionerProfile(),
-          fetchCertificates(),
-          fetchClientInvoices(),
-          fetchClientReferences(),
-          fetchMyTreatmentTypes(),
-        ]);
+      const [domains, profile, treatmentTypes] = await Promise.all([
+        fetchDomains(),
+        fetchPractitionerProfile(),
+        fetchMyTreatmentTypes(),
+      ]);
       setAllDomains(domains);
-      if (savedCerts.length) setCertificates(savedCerts);
-      if (savedInvoices.length) setClientInvoices(savedInvoices);
-      if (savedReferences.length) setClientReferences(savedReferences);
+
+      setTreatmentTypes(treatmentTypes);
+      setSpecialtyNameById(await specialtyNameMap(treatmentTypes));
 
       if (profile) {
         // Resume from saved step
-        if (profile.domain_ids?.length) setSelectedDomainIds(profile.domain_ids);
-        if (profile.specialty_ids?.length) {
-          // Resolve names so the review screen can render them. Use the
-          // existing fetchSpecialties helper with the selected IDs.
-          const specs = await fetchSpecialties([], profile.specialty_ids);
-          setSpecialtyNames(specs.map((s: { name: string }) => s.name));
-        }
-        if (profile.price) setPricing({ pricingModel: profile.pricing_model, price: profile.price });
+        setAgreementSigned(Boolean(profile.agreement_signed_at));
         if (profile.languages?.length) setLanguages(profile.languages);
         if (profile.bio) {
           setBio({
@@ -125,10 +113,28 @@ export default function PractitionerOnboardingPage() {
   const progress = Math.round((Math.max(currentStep, lastFilledStep) / TOTAL_STEPS) * 100);
   const goBack = () => setCurrentStep((s) => Math.max(s - 1, 1));
 
-  // Domain names for review screen
-  const domainNames = allDomains
-    .filter((d) => selectedDomainIds.includes(d.id))
-    .map((d) => d.name);
+  // Step 2 writes straight to the database, so the summary is re-read from
+  // there whenever that step is left.
+  const refreshTreatmentTypes = async () => {
+    const blocks = await fetchMyTreatmentTypes();
+    setTreatmentTypes(blocks);
+    setSpecialtyNameById(await specialtyNameMap(blocks));
+  };
+
+  const reviewTreatmentTypes: ReviewTreatmentType[] = treatmentTypes.map((block) => ({
+    id: block.id,
+    typeName:
+      allDomains.find((d) => d.id === block.domainId)?.name ??
+      block.customDomainName ??
+      "",
+    specialtyNames: [
+      ...block.specialtyIds.map((id) => specialtyNameById[id]).filter(Boolean),
+      ...block.customSpecialtyNames,
+    ],
+    price: block.price,
+    hasCertificate: Boolean(block.certificateUrl),
+    invoiceCount: block.invoiceUrls.length,
+  }));
 
   if (isInitializing) {
     return (
@@ -206,8 +212,14 @@ export default function PractitionerOnboardingPage() {
         )}
         {currentStep === 2 && (
           <StepTreatmentPricing
-            onNext={() => setCurrentStep(3)}
-            onBack={goBack}
+            onNext={() => {
+              void refreshTreatmentTypes();
+              setCurrentStep(3);
+            }}
+            onBack={() => {
+              void refreshTreatmentTypes();
+              goBack();
+            }}
           />
         )}
         {currentStep === 3 && (
@@ -228,14 +240,10 @@ export default function PractitionerOnboardingPage() {
         )}
         {currentStep === 5 && (
           <StepReview
-            domainNames={domainNames}
-            specialtyNames={specialtyNames}
-            pricing={pricing}
+            treatmentTypes={reviewTreatmentTypes}
             languages={languages}
             bio={bio}
-            certificateCount={certificates.length}
-            invoiceCount={clientInvoices.length}
-            referenceCount={clientReferences.length}
+            agreementSigned={agreementSigned}
             onSubmit={() => router.push("/practitioner-onboarding/pending")}
             onBack={goBack}
             onEditStep={(step) => setCurrentStep(step)}

@@ -10,11 +10,13 @@ import { Spinner } from "@/components/ui/spinner";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { ThreeDotsMenu } from "@/components/shared/three-dots-menu";
 import { EmptyState } from "@/components/shared/empty-state";
+import { MinorBookingDetails } from "@/components/shared/minor-booking-details";
 import { toast } from "sonner";
 import { fetchDashboardData, approveBooking, declineBooking } from "../dashboard/actions";
 
 export default function MyPatientsPage() {
   const t = useTranslations("practitioner");
+  const tOptions = useTranslations("bookingOptions");
   const [search, setSearch] = useState("");
 
   const { data, isLoading, isError, refetch } = useQuery({
@@ -93,11 +95,23 @@ export default function MyPatientsPage() {
                         <div className="size-[32px] rounded-full bg-muted/20 flex items-center justify-center text-[12px] font-medium text-muted-foreground shrink-0">
                           {b.patientName[0]}
                         </div>
-                        <span className="text-black">{b.patientName}</span>
+                        <div className="flex flex-col">
+                          <span className="text-black">{b.patientName}</span>
+                          {/* Terms §4 — booked by a parent/guardian for a minor */}
+                          {b.minor && <MinorBookingDetails minor={b.minor} />}
+                        </div>
                       </div>
                     </td>
                     <td className="py-3 px-4 text-[#9f9f9f]">{b.domain}</td>
-                    <td className="py-3 px-4 text-black">{b.scheduledDate}</td>
+                    <td className="py-3 px-4 text-black">
+                      {b.scheduledDate}
+                      {/* Terms §4 — the session length snapshotted at booking */}
+                      {b.durationMinutes && (
+                        <span className="block text-[12px] text-muted-foreground">
+                          {tOptions("minutesValue", { minutes: b.durationMinutes })}
+                        </span>
+                      )}
+                    </td>
                     <td className="py-3 px-4">
                       <StatusBadge status={b.status as "requested" | "confirmed" | "completed" | "canceled" | "declined"} />
                     </td>

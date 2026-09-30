@@ -6,16 +6,34 @@ import { settleCanceledBooking } from "@/lib/payments/settle-cancellation";
 import { sendEmail } from "@/lib/email/client";
 import { localeForUser } from "@/lib/email/locale";
 import { bookingCanceledEmail } from "@/lib/email/templates";
+import { lateCancellationPatientEmail } from "@/lib/email/lifecycle-templates";
 import { removeBookingFromTherapistCalendar } from "@/lib/google/events";
 import { inngest } from "@/lib/inngest/client";
 import { getLocale, getTranslations } from "next-intl/server";
 import { TAXONOMY_NAME_COLUMNS, localisedNameMap } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
 import { israelWallClockToUtc } from "@/lib/availability/app-time";
+import { checkSessionSlot, patientHasOverlap } from "@/lib/availability/schedule";
+import { sessionMinutes } from "@/lib/availability/duration";
+import {
+  FREE_CANCELLATION_HOURS,
+  deriveLifecycleLabel,
+  type LifecycleLabel,
+} from "@/lib/bookings/lifecycle";
+import { israelDateTime, requestDeadlineFor } from "@/lib/bookings/request-expiry";
+import { loadBookingParties, notifyAdmins } from "@/lib/bookings/notify";
 
 interface ActionResult {
   success: boolean;
   error?: string;
+}
+
+export interface CancelResult extends ActionResult {
+  /**
+   * Terms §10.2 — the cancellation would now be charged in full, and the patient
+   * hasn't agreed to that. The dialog turns into the late-cancellation warning.
+   */
+  requiresLateConfirmation?: boolean;
 }
 
 export interface BookingItem {
@@ -33,12 +51,29 @@ export interface BookingItem {
   price: number;
   status: string;
   /**
-   * #51 — cancelling is only allowed while more than 24h remain. Computed on
+   * Terms §10 — the patient may cancel until the session starts. Computed on
    * the server so the UI and the guard in cancelBooking agree.
    */
   canCancel: boolean;
+  /**
+   * Terms §10.2 — cancelling now is a late cancellation: a confirmed session
+   * inside its last 24 hours, charged in full or its package session spent.
+   * (#51 used to forbid it outright.)
+   */
+  lateCancel: boolean;
+  /** Paid from a package rather than with money. */
+  usesPackage: boolean;
   /** #52 — booked but not yet confirmed by the practitioner. */
   isPendingApproval: boolean;
+  /**
+   * Terms §5.2 — when a request still waiting on the therapist lapses (Israel
+   * date and HH:MM), so the patient knows how long they could be waiting.
+   */
+  approvalDeadline: { date: string; time: string } | null;
+  /** The request lapsed, the session was cancelled late, recorded as a no-show… */
+  lifecycle: LifecycleLabel | null;
+  /** The booked treatment type — the discovery link for "find another therapist". */
+  bookingDomainId: string;
   /**
    * #50 — a move is allowed once, and only while >24h remain. Mirrors the
    * guards in rescheduleBooking so the button can't offer what the server
@@ -73,8 +108,15 @@ export async function fetchMyBookings(): Promise<{
       status,
       price_at_booking,
       rescheduled_at,
+      created_at,
       domain_id,
       practitioner_id,
+      patient_package_id,
+      expired_at,
+      late_canceled_at,
+      practitioner_canceled_at,
+      outcome_report,
+      outcome_review_status,
       practitioner_profiles!inner (
         user_id,
         city,
@@ -128,10 +170,26 @@ export async function fetchMyBookings(): Promise<{
     return (at - Date.now()) / (1000 * 60 * 60);
   };
 
+  // How a booking ended is the patient's business; a therapist's report still
+  // under review, or one an admin turned down, is not shown to them.
+  const patientLifecycle = (b: Record<string, unknown>): LifecycleLabel | null => {
+    const label = deriveLifecycleLabel({
+      expiredAt: b.expired_at as string | null,
+      lateCanceledAt: b.late_canceled_at as string | null,
+      practitionerCanceledAt: b.practitioner_canceled_at as string | null,
+      outcomeReport: b.outcome_report as string | null,
+      outcomeReviewStatus: b.outcome_review_status as string | null,
+    });
+    return label === "report_pending" || label === "report_rejected" ? null : label;
+  };
+
   const mapBooking = (b: Record<string, unknown>): BookingItem => {
     const profile = b.practitioner_profiles as Record<string, unknown>;
     const practUser = profile?.users as { full_name: string };
     const domainIds = (profile?.domain_ids as string[]) ?? [];
+    const isPendingApproval =
+      b.status === "requested" || b.status === "pending_practitioner_approval";
+    const hours = hoursUntil(b);
 
     return {
       id: b.id as string,
@@ -139,17 +197,32 @@ export async function fetchMyBookings(): Promise<{
       practitionerUserId: (profile?.user_id as string) ?? "",
       orderNumber: (b.id as string).slice(0, 8).toUpperCase(),
       practitionerName: practUser?.full_name ?? "",
-      practitionerImage: (profile?.profile_photo_url as string) ?? "/images/practitioners/practitioner-1.jpg",
+      practitionerImage: (profile?.profile_photo_url as string) ?? "",
       domain: domainIds.map((id: string) => domainMap.get(id)).filter(Boolean)[0] ?? "",
       scheduledDate: b.scheduled_date as string,
       scheduledTime: b.scheduled_time as string,
       city: (profile?.city as string) ?? "",
       price: Number(b.price_at_booking),
       status: b.status as string,
-      canCancel: hoursUntil(b) > 24,
-      canReschedule: hoursUntil(b) > 24 && !b.rescheduled_at,
-      isPendingApproval:
-        b.status === "requested" || b.status === "pending_practitioner_approval",
+      canCancel: hours > 0,
+      // Only a session the therapist confirmed is charged for a late
+      // cancellation; withdrawing a request still waiting on them never is.
+      lateCancel: b.status === "confirmed" && hours > 0 && hours < FREE_CANCELLATION_HOURS,
+      usesPackage: Boolean(b.patient_package_id),
+      canReschedule: hours > FREE_CANCELLATION_HOURS && !b.rescheduled_at,
+      isPendingApproval,
+      approvalDeadline: isPendingApproval
+        ? israelDateTime(
+            requestDeadlineFor({
+              created_at: b.created_at as string,
+              rescheduled_at: (b.rescheduled_at as string | null) ?? null,
+              scheduled_date: b.scheduled_date as string,
+              scheduled_time: b.scheduled_time as string,
+            })
+          )
+        : null,
+      lifecycle: patientLifecycle(b),
+      bookingDomainId: (b.domain_id as string) ?? "",
       creditAmount: creditByBooking.get(b.id as string) ?? 0,
     };
   };
@@ -167,8 +240,16 @@ export async function fetchMyBookings(): Promise<{
   return { active, completed, canceled };
 }
 
-export async function cancelBooking(bookingId: string, reason?: string): Promise<ActionResult> {
+export async function cancelBooking(
+  bookingId: string,
+  reason?: string,
+  options?: {
+    /** The patient saw the late-cancellation warning and agreed to be charged. */
+    acceptLateCharge?: boolean;
+  }
+): Promise<CancelResult> {
   const t = await getTranslations("actionErrors");
+  const tLife = await getTranslations("bookingLifecycle.errors");
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { success: false, error: t("notSignedIn") };
@@ -176,7 +257,7 @@ export async function cancelBooking(bookingId: string, reason?: string): Promise
   // Fetch booking to validate + use payment info for refund routing
   const { data: booking } = await supabase
     .from("bookings")
-    .select("id, patient_id, scheduled_date, scheduled_time, price_at_booking, status, payment_status, payment_transaction_id, patient_package_id")
+    .select("id, patient_id, practitioner_id, scheduled_date, scheduled_time, price_at_booking, status, payment_status, payment_transaction_id, patient_package_id")
     .eq("id", bookingId)
     .single();
 
@@ -186,23 +267,36 @@ export async function cancelBooking(bookingId: string, reason?: string): Promise
     return { success: false, error: t("bookingNotCancelable") };
   }
 
-  // Policy:
-  //   >24h before the treatment → cancellable; whatever was charged comes back,
-  //     to the card when there is a transaction to reverse and to the wallet
-  //     otherwise (see settleCanceledBooking)
-  //   <24h before the treatment → not cancellable at all, enforced below
+  // Policy — Terms of Use §10, 16.09.2026:
+  //   ≥24h before the treatment → free; whatever was charged comes back, to the
+  //     card when there is a transaction to reverse and to the wallet otherwise
+  //     (see settleCanceledBooking)
+  //   <24h before a CONFIRMED treatment → still allowed, but charged in full:
+  //     nothing comes back, a package session stays spent, and the therapist is
+  //     paid once an admin approves the late-cancel report (Agreement §8.2)
+  //   a request the therapist hasn't confirmed can be withdrawn free until the
+  //     session starts — there's no booking yet to cancel late (Terms §5.1)
+  //   once the session has started it can't be cancelled; what happened is the
+  //     therapist's to report
   const scheduledAt = israelWallClockToUtc(booking.scheduled_date, booking.scheduled_time);
   const hoursUntil = (scheduledAt - Date.now()) / (1000 * 60 * 60);
-  const isLate = hoursUntil < 24;
+  if (hoursUntil <= 0) return { success: false, error: tLife("cancelAfterStart") };
+  const isLate = booking.status === "confirmed" && hoursUntil < FREE_CANCELLATION_HOURS;
 
-  // #51 — the cancel button hides inside 24h, but the action is reachable
-  // directly, so the window is enforced here too rather than trusting the UI.
-  if (isLate) {
+  // The dialog asks for agreement before it sends this, but a page left open
+  // past the 24-hour mark still holds the free-cancellation wording — so the
+  // charge is agreed to here, not assumed.
+  if (isLate && !options?.acceptLateCharge) {
     return {
       success: false,
-      error: t("cancelWithin24h"),
+      error: tLife("lateCancelNeedsConfirmation"),
+      requiresLateConfirmation: true,
     };
   }
+  const cancellationReason = (reason ?? "").trim().slice(0, 1000);
+
+  if (isLate) return lateCancelBooking({ booking, reason: cancellationReason });
+
   // Whether money was taken is a question about the payment status alone — the
   // transaction id only decides how it comes back. Requiring it here meant a
   // booking charged with CardCom off (no transaction recorded) was cancelled
@@ -212,15 +306,19 @@ export async function cancelBooking(bookingId: string, reason?: string): Promise
   // Claim first, money second — conditioning the update on the booking still
   // being cancelable makes the settlement below exactly-once, and means a crash
   // mid-flight can never leave money returned on a booking that is still live.
+  //
+  // Conditioned on the status that was read, too: a request the therapist
+  // confirms in the same instant may have just become a late cancellation, and
+  // must not be cancelled for free on the strength of the earlier read.
   const { data: claimed, error: cancelError } = await supabase
     .from("bookings")
     .update({
       status: "canceled",
-      cancellation_reason: reason ?? "",
+      cancellation_reason: cancellationReason,
       updated_at: new Date().toISOString(),
     })
     .eq("id", bookingId)
-    .in("status", ["requested", "pending_practitioner_approval", "confirmed"])
+    .eq("status", booking.status)
     .select("id");
   if (cancelError) return { success: false, error: t("bookingCancelFailed") };
   if (!claimed || claimed.length === 0) {
@@ -271,7 +369,143 @@ export async function cancelBooking(bookingId: string, reason?: string): Promise
     console.error("[cancelBooking] confirmation email failed:", err);
   }
 
+  await notifyTherapistOfPatientCancel({
+    bookingId,
+    patientId: user.id,
+    practitionerId: booking.practitioner_id as string,
+    scheduledDate: booking.scheduled_date as string,
+    scheduledTime: String(booking.scheduled_time).slice(0, 5),
+    late: false,
+  });
+
   return { success: true };
+}
+
+/**
+ * Terms §10.2 — a confirmed session cancelled inside its last 24 hours.
+ *
+ * Nothing is settled: the charge stands, a package session stays spent and
+ * wallet credit put towards it isn't returned. The booking still leaves the
+ * therapist's calendar (the slot can be booked again), and it files its own
+ * 'late_cancel' outcome report so the therapist is paid for the session once
+ * an admin approves it (Agreement §8.2).
+ *
+ * Written through the service-role client: the lifecycle columns are closed to
+ * signed-in users at the database. The caller has checked ownership.
+ */
+async function lateCancelBooking(args: {
+  booking: Record<string, unknown>;
+  reason: string;
+}): Promise<CancelResult> {
+  const { booking, reason } = args;
+  const t = await getTranslations("actionErrors");
+  const bookingId = booking.id as string;
+  const admin = createAdminClient();
+
+  const now = new Date().toISOString();
+  const { data: claimed, error } = await admin
+    .from("bookings")
+    .update({
+      status: "canceled",
+      cancellation_reason: reason,
+      late_canceled_at: now,
+      outcome_report: "late_cancel",
+      outcome_reported_at: now,
+      outcome_review_status: "pending",
+      updated_at: now,
+    })
+    .eq("id", bookingId)
+    .eq("patient_id", booking.patient_id as string)
+    .eq("status", "confirmed")
+    .select("id");
+  if (error) return { success: false, error: t("bookingCancelFailed") };
+  if (!claimed || claimed.length === 0) return { success: false, error: t("bookingNotCancelable") };
+
+  if (booking.payment_status !== "charged" && booking.payment_status !== "paid") {
+    // A confirmed session is charged (or package-paid) at approval, so this
+    // shouldn't happen; if it does, the admin reviewing the report sees it.
+    console.warn("[lateCancelBooking] late cancellation of an unpaid booking:", {
+      bookingId,
+      paymentStatus: booking.payment_status,
+    });
+  }
+
+  await removeBookingFromTherapistCalendar(bookingId);
+
+  const scheduledDate = booking.scheduled_date as string;
+  const scheduledTime = String(booking.scheduled_time).slice(0, 5);
+  try {
+    const parties = await loadBookingParties(
+      booking.patient_id as string,
+      booking.practitioner_id as string
+    );
+    if (parties.patient.email) {
+      const { subject, html } = await lateCancellationPatientEmail({
+        patientName: parties.patient.name,
+        practitionerName: parties.practitioner.name,
+        date: scheduledDate,
+        time: scheduledTime,
+        paidWithPackage: Boolean(booking.patient_package_id),
+        amount: Number(booking.price_at_booking) || 0,
+        locale: await localeForUser(booking.patient_id as string),
+      });
+      await sendEmail({ to: parties.patient.email, subject, html });
+    }
+    // The report waits in the admins' queue.
+    await notifyAdmins("outcome_report_submitted", {
+      bookingId,
+      kind: "late_cancel",
+      practitionerId: booking.practitioner_id,
+      practitionerName: parties.practitioner.name,
+      patientName: parties.patient.name,
+      scheduledDate,
+      scheduledTime,
+    });
+  } catch (err) {
+    console.error("[lateCancelBooking] notification failed:", err);
+  }
+
+  await notifyTherapistOfPatientCancel({
+    bookingId,
+    patientId: booking.patient_id as string,
+    practitionerId: booking.practitioner_id as string,
+    scheduledDate,
+    scheduledTime,
+    late: true,
+  });
+
+  return { success: true };
+}
+
+/**
+ * The therapist hears about a patient's cancellation in the app — the slot is
+ * theirs to fill again, and a late one is still paid once approved.
+ */
+async function notifyTherapistOfPatientCancel(args: {
+  bookingId: string;
+  patientId: string;
+  practitionerId: string;
+  scheduledDate: string;
+  scheduledTime: string;
+  late: boolean;
+}) {
+  try {
+    const parties = await loadBookingParties(args.patientId, args.practitionerId);
+    if (!parties.practitioner.userId) return;
+    await createAdminClient().from("notifications").insert({
+      user_id: parties.practitioner.userId,
+      type: "booking_canceled_by_patient",
+      payload: {
+        bookingId: args.bookingId,
+        patientName: parties.patient.name,
+        scheduledDate: args.scheduledDate,
+        scheduledTime: args.scheduledTime,
+        late: args.late,
+      },
+    });
+  } catch (err) {
+    console.error("[cancelBooking] therapist notification failed:", err);
+  }
 }
 
 /**
@@ -303,7 +537,7 @@ export async function rescheduleBooking(
   const { data: booking } = await admin
     .from("bookings")
     .select(
-      "id, patient_id, practitioner_id, scheduled_date, scheduled_time, status, rescheduled_at"
+      "id, patient_id, practitioner_id, scheduled_date, scheduled_time, status, rescheduled_at, duration_minutes, for_minor, minor_name"
     )
     .eq("id", bookingId)
     .single();
@@ -333,32 +567,35 @@ export async function rescheduleBooking(
     return { success: false, error: t("invalidSelectedSlot") };
   }
 
-  // Someone else's booking in the target slot (#30 — same guard the initial
-  // booking uses, so two patients can't land on one slot).
-  const { data: clash } = await admin
-    .from("bookings")
-    .select("id")
-    .eq("practitioner_id", booking.practitioner_id)
-    .eq("scheduled_date", newDate)
-    .eq("scheduled_time", newTime)
-    .in("status", ["requested", "pending_practitioner_approval", "confirmed"])
-    .neq("id", bookingId)
-    .limit(1);
-  if (clash && clash.length > 0) {
-    return { success: false, error: t("slotJustTaken") };
+  // The same checks the initial booking gets (#30, #32), with the session's
+  // real length: inside working hours, not blocked or busy, and not
+  // overlapping another session — the therapist's or this patient's.
+  const minutes = sessionMinutes(booking.duration_minutes);
+  const slotProblem = await checkSessionSlot(
+    booking.practitioner_id,
+    newDate,
+    newTime,
+    minutes,
+    { excludeBookingId: bookingId }
+  );
+  if (slotProblem) {
+    const tOptions = await getTranslations("bookingOptions");
+    return {
+      success: false,
+      error:
+        slotProblem === "overlap"
+          ? t("slotJustTaken")
+          : slotProblem === "past" || slotProblem === "invalid"
+            ? t("invalidSelectedSlot")
+            : tOptions("slotUnavailable"),
+    };
   }
 
-  // #32 — and the patient must not already be booked elsewhere at that time.
-  const { data: ownClash } = await admin
-    .from("bookings")
-    .select("id")
-    .eq("patient_id", user.id)
-    .eq("scheduled_date", newDate)
-    .eq("scheduled_time", newTime)
-    .in("status", ["requested", "pending_practitioner_approval", "confirmed"])
-    .neq("id", bookingId)
-    .limit(1);
-  if (ownClash && ownClash.length > 0) {
+  const ownClash = await patientHasOverlap(user.id, newDate, newTime, minutes, {
+    minorName: booking.for_minor ? booking.minor_name : null,
+    excludeBookingId: bookingId,
+  });
+  if (ownClash) {
     return { success: false, error: t("patientSlotClash") };
   }
 

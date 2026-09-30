@@ -14,6 +14,7 @@ import {
   localisedNameMap,
 } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
+import { fetchTrackState, type Track, type TrackState } from "@/lib/tracks";
 
 interface ActionResult {
   success: boolean;
@@ -209,7 +210,7 @@ export async function fetchPractitionerActivity(practitionerId: string): Promise
   const [{ data: rows }, { data: domains }] = await Promise.all([
     admin
       .from("bookings")
-      .select("id, patient_id, scheduled_date, scheduled_time, status, price_at_booking, domain_id, patient:users ( full_name, email )")
+      .select("id, patient_id, scheduled_date, scheduled_time, status, price_at_booking, domain_id, patient:users!patient_id ( full_name, email )")
       .eq("practitioner_id", practitionerId)
       .order("scheduled_date", { ascending: false }),
     admin.from("treatment_domains").select(TAXONOMY_NAME_COLUMNS),
@@ -556,28 +557,32 @@ export async function approveTreatmentType(blockId: string): Promise<ActionResul
     return { success: false, error: t("approveFailed") };
   }
 
-  // Keep the profile's domain list in step so discovery's category filter
-  // matches what the practitioner actually offers.
-  if (domainId) {
-    const { data: profile } = await admin
-      .from("practitioner_profiles")
-      .select("domain_ids, user_id")
-      .eq("id", block.practitioner_id)
-      .single();
-    const domains = new Set<string>((profile?.domain_ids as string[]) ?? []);
-    domains.add(domainId);
-    await admin
-      .from("practitioner_profiles")
-      .update({ domain_ids: [...domains] })
-      .eq("id", block.practitioner_id);
+  // Keep the profile's domain AND specialty lists in step, so discovery's
+  // category and specialty filters (and the package filter's specialist
+  // packages, which match on `specialty_ids`) find what the practitioner
+  // actually offers. Only ever added to: a block awaiting re-approval must not
+  // take the therapist out of search in the meantime.
+  const { data: profile } = await admin
+    .from("practitioner_profiles")
+    .select("domain_ids, specialty_ids, user_id")
+    .eq("id", block.practitioner_id)
+    .single();
+  const domains = new Set<string>((profile?.domain_ids as string[]) ?? []);
+  if (domainId) domains.add(domainId);
+  const specialties = new Set<string>((profile?.specialty_ids as string[]) ?? []);
+  for (const id of specialtyIds) specialties.add(id);
+  const { error: syncError } = await admin
+    .from("practitioner_profiles")
+    .update({ domain_ids: [...domains], specialty_ids: [...specialties] })
+    .eq("id", block.practitioner_id);
+  if (syncError) console.error("[approveTreatmentType] profile sync failed:", syncError);
 
-    if (profile?.user_id) {
-      await admin.from("notifications").insert({
-        user_id: profile.user_id,
-        type: "treatment_type_approved",
-        payload: { blockId },
-      });
-    }
+  if (profile?.user_id) {
+    await admin.from("notifications").insert({
+      user_id: profile.user_id,
+      type: "treatment_type_approved",
+      payload: { blockId },
+    });
   }
 
   return { success: true };
@@ -617,6 +622,137 @@ export async function rejectTreatmentType(
         payload: { blockId, reason: reason.trim() || null },
       });
     }
+  }
+  return { success: true };
+}
+
+/** The Terms' default session length (§11.2); anything else needs Heali's say-so. */
+const DEFAULT_SESSION_MINUTES = 55;
+
+export interface AdminTreatmentTypeBlock {
+  id: string;
+  status: "pending" | "approved" | "rejected";
+  treatmentType: string;
+  isCustomType: boolean;
+  specialties: string[];
+  customSpecialties: string[];
+  price: number;
+  durationMinutes: number;
+  /** Terms §11.2 — a session shorter (or longer) than 55 minutes needs explicit approval. */
+  nonStandardDuration: boolean;
+  certificateUrl: string | null;
+  invoiceUrls: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * One therapist's treatment-type blocks, every status, pending first — the
+ * review panel on the admin therapist page (therapist note #23). Everything the
+ * admin decides on is here: the type, specialties, price, session length, the
+ * certificate and the client invoices behind the price.
+ */
+export async function fetchPractitionerTreatmentTypes(
+  practitionerId: string
+): Promise<AdminTreatmentTypeBlock[]> {
+  await requireAdmin();
+  const admin = createAdminClient();
+  const locale = (await getLocale()) as Locale;
+
+  const { data } = await admin
+    .from("practitioner_treatment_types")
+    // `*` so `duration_minutes` is read without naming a column a database
+    // before the booking-options migration doesn't have.
+    .select("*")
+    .eq("practitioner_id", practitionerId)
+    .order("created_at", { ascending: true });
+  const rows = (data ?? []) as Record<string, unknown>[];
+  if (rows.length === 0) return [];
+
+  const domainIds = [...new Set(rows.map((r) => r.domain_id as string).filter(Boolean))];
+  const specialtyIds = [...new Set(rows.flatMap((r) => (r.specialty_ids as string[]) ?? []))];
+  const [domainsRes, specialtiesRes] = await Promise.all([
+    domainIds.length
+      ? admin.from("treatment_domains").select(TAXONOMY_NAME_COLUMNS).in("id", domainIds)
+      : Promise.resolve({ data: [] }),
+    specialtyIds.length
+      ? admin.from("specialties").select(TAXONOMY_NAME_COLUMNS).in("id", specialtyIds)
+      : Promise.resolve({ data: [] }),
+  ]);
+  const domainNames = localisedNameMap((domainsRes.data ?? []) as LocalisableTaxonomyRow[], locale);
+  const specialtyNames = localisedNameMap((specialtiesRes.data ?? []) as LocalisableTaxonomyRow[], locale);
+
+  const order: Record<string, number> = { pending: 0, rejected: 1, approved: 2 };
+  return rows
+    .map((r) => {
+      const duration = Number(r.duration_minutes) || DEFAULT_SESSION_MINUTES;
+      const status = (["pending", "approved", "rejected"].includes(r.status as string)
+        ? r.status
+        : "pending") as AdminTreatmentTypeBlock["status"];
+      return {
+        id: r.id as string,
+        status,
+        treatmentType:
+          domainNames.get(r.domain_id as string) ?? (r.custom_domain_name as string) ?? "—",
+        isCustomType: !r.domain_id,
+        specialties: ((r.specialty_ids as string[]) ?? [])
+          .map((id) => specialtyNames.get(id))
+          .filter((name): name is string => Boolean(name)),
+        customSpecialties: (r.custom_specialty_names as string[]) ?? [],
+        price: Number(r.price) || 0,
+        durationMinutes: duration,
+        nonStandardDuration: duration !== DEFAULT_SESSION_MINUTES,
+        certificateUrl: (r.certificate_url as string) ?? null,
+        invoiceUrls: ((r.invoice_urls as string[]) ?? []).filter(Boolean),
+        createdAt: r.created_at as string,
+        updatedAt: (r.updated_at as string) ?? (r.created_at as string),
+      };
+    })
+    .sort((a, b) => order[a.status] - order[b.status] || a.createdAt.localeCompare(b.createdAt));
+}
+
+/** Tracks — Agreement §3.1–3.2. Where a therapist stands on each. */
+export async function fetchPractitionerTracks(practitionerId: string): Promise<TrackState | null> {
+  await requireAdmin();
+  return fetchTrackState(practitionerId);
+}
+
+/**
+ * Approve a therapist for a track, or take them off it — Agreement §3.1–3.2.
+ * Takes effect at once, like the other admin switches on the page. The
+ * packages track also needs the therapist's own request (lib/tracks.ts); an
+ * approval given before they ask simply waits for it.
+ *
+ * The therapist is told either way: a track decides which bookings they get.
+ */
+export async function setPractitionerTrack(
+  practitionerId: string,
+  track: Track,
+  approved: boolean
+): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  await requireAdmin();
+  const column = track === "package" ? "package_track_approved" : "private_track_approved";
+
+  // Conditioned on the value changing, so a double-click can't notify twice.
+  const { data: changed, error } = await createAdminClient()
+    .from("practitioner_profiles")
+    .update({ [column]: approved, updated_at: new Date().toISOString() })
+    .eq("id", practitionerId)
+    .neq(column, approved)
+    .select("user_id");
+  if (error) {
+    console.error("[setPractitionerTrack] update failed:", error);
+    return { success: false, error: t("practitionerUpdateFailed") };
+  }
+
+  if (changed && changed.length > 0) {
+    const { error: notifyError } = await createAdminClient().from("notifications").insert({
+      user_id: changed[0].user_id as string,
+      type: "track_updated",
+      payload: { track, approved, actionUrl: "/profile" },
+    });
+    if (notifyError) console.error("[setPractitionerTrack] notification failed:", notifyError);
   }
   return { success: true };
 }

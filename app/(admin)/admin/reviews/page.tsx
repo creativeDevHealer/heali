@@ -12,6 +12,7 @@ import {
   approveReview,
   rejectReview,
 } from "./actions";
+import { TestimonialsPanel } from "./testimonials-panel";
 
 // `key` is the DB status value; `labelKey` is its translation under `admin.reviews`.
 const TABS = [
@@ -48,14 +49,18 @@ function StarRow({ rating }: { rating: number }) {
 export default function AdminReviewsPage() {
   const t = useTranslations("admin.reviews");
   const tCommon = useTranslations("common");
+  const tPlus = useTranslations("sitePlus.adminTestimonials");
   const locale = useLocale();
   const [statusFilter, setStatusFilter] =
     useState<"submitted" | "approved" | "rejected">("submitted");
+  // Client notes 2026-09-28 §3 — the site testimonials get their own tab here.
+  const [view, setView] = useState<"reviews" | "testimonials">("reviews");
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const { data: reviews = [], isLoading, isError, refetch } = useQuery({
     queryKey: ["admin-reviews", statusFilter],
     queryFn: () => fetchPendingReviews(statusFilter),
+    enabled: view === "reviews",
   });
 
   const handleApprove = async (id: string) => {
@@ -90,13 +95,16 @@ export default function AdminReviewsPage() {
       <p className="text-[16px] text-muted-foreground mb-6">{t("subtitle")}</p>
 
       {/* Tabs */}
-      <div className="flex rounded-[10px] bg-white p-[6px] mb-6 w-full max-w-[500px]">
+      <div className="flex rounded-[10px] bg-white p-[6px] mb-6 w-full max-w-[640px]">
         {TABS.map((tab) => (
           <button
             key={tab.key}
-            onClick={() => setStatusFilter(tab.key)}
+            onClick={() => {
+              setView("reviews");
+              setStatusFilter(tab.key);
+            }}
             className={`flex-1 py-2.5 rounded-[8px] text-[15px] transition-colors ${
-              statusFilter === tab.key
+              view === "reviews" && statusFilter === tab.key
                 ? "bg-accent font-normal text-black"
                 : "font-light text-black"
             }`}
@@ -104,9 +112,21 @@ export default function AdminReviewsPage() {
             {t(tab.labelKey)}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => setView("testimonials")}
+          aria-pressed={view === "testimonials"}
+          className={`flex-1 py-2.5 rounded-[8px] text-[15px] transition-colors ${
+            view === "testimonials" ? "bg-accent font-normal text-black" : "font-light text-black"
+          }`}
+        >
+          {tPlus("tab")}
+        </button>
       </div>
 
-      {isLoading ? (
+      {view === "testimonials" ? (
+        <TestimonialsPanel />
+      ) : isLoading ? (
         <div className="flex justify-center py-20">
           <Spinner />
         </div>

@@ -28,6 +28,9 @@ import {
 } from "../actions";
 import { AdminPractitionerEditPanel } from "./edit-panel";
 import { PractitionerActivityPanel } from "./activity-panel";
+import { TreatmentTypesReviewPanel } from "./treatment-types-panel";
+import { TracksPanel } from "./tracks-panel";
+import { PayoutOffsetsPanel } from "./offsets-panel";
 
 interface PractitionerDetail {
   id: string;
@@ -482,6 +485,12 @@ export default function AdminPractitionerDetailPage() {
             </div>
           </div>
 
+          {/* #23 — treatment-type blocks awaiting review (the pending hub's
+              certificate and invoice items link here, to #treatment-types). */}
+          <div className="mt-4">
+            <TreatmentTypesReviewPanel practitionerId={practitioner.id} />
+          </div>
+
           {/* T80 — identity, taxonomy and business details */}
           <div className="mt-4">
             <AdminPractitionerEditPanel
@@ -533,6 +542,16 @@ export default function AdminPractitionerDetailPage() {
               <p className="text-[14px] text-black">{practitioner.rejectionReason}</p>
             </div>
           )}
+
+          {/* Agreement §3.1–3.2 — packages / private tracks */}
+          <div className="mt-4">
+            <TracksPanel practitionerId={practitioner.id} />
+          </div>
+
+          {/* Agreement §7.5 — offsets against this therapist's payouts */}
+          <div className="mt-4">
+            <PayoutOffsetsPanel practitionerId={practitioner.id} practitionerName={practitioner.name} />
+          </div>
 
           {/* Admin requirements 2026-09 — removing a therapist */}
           <div className="mt-4 rounded-[12px] border border-border bg-white p-6">

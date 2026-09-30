@@ -132,6 +132,7 @@ function UpcomingCard({ booking }: { booking: BookingForCalendar }) {
 
 export default function AvailabilityPage() {
   const t = useTranslations("practitioner.calendar");
+  const tAria = useTranslations("sitePlus.ariaLabels");
   const locale = useLocale();
   const [weekOffset, setWeekOffset] = useState(0);
   const [activeTab, setActiveTab] = useState<"daily" | "calendar" | "manage">("daily");
@@ -529,8 +530,13 @@ export default function AvailabilityPage() {
                       slotsByDay[dayIndex].map((slot) => (
                         <div key={slot.id} className="flex items-center gap-2 rounded-[8px] bg-[#e0ffed] border border-[#13d464] px-3 py-1.5">
                           <span className="text-[14px] text-black">{slot.startTime} — {slot.endTime}</span>
-                          <button type="button" onClick={() => handleDeleteSlot(slot.id)} className="text-destructive hover:text-destructive/80">
-                            <Trash2 className="size-3.5" />
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSlot(slot.id)}
+                            aria-label={tAria("deleteSlot", { day: dayName, start: slot.startTime, end: slot.endTime })}
+                            className="text-destructive hover:text-destructive/80"
+                          >
+                            <Trash2 className="size-3.5" aria-hidden />
                           </button>
                         </div>
                       ))
@@ -558,8 +564,13 @@ export default function AvailabilityPage() {
                 {blocks.map((block) => (
                   <div key={block.id} className="flex items-center gap-2 rounded-[8px] bg-[#ffe0e2] border border-destructive/30 px-3 py-1.5">
                     <span className="text-[14px] text-destructive">{block.blockedDate}</span>
-                    <button type="button" onClick={() => handleRemoveBlock(block.id)} className="text-destructive hover:text-destructive/80">
-                      <Trash2 className="size-3.5" />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveBlock(block.id)}
+                      aria-label={tAria("unblockDate", { date: block.blockedDate })}
+                      className="text-destructive hover:text-destructive/80"
+                    >
+                      <Trash2 className="size-3.5" aria-hidden />
                     </button>
                   </div>
                 ))}

@@ -10,6 +10,8 @@ import {
   localisedName,
   localisedNameMap,
 } from "@/lib/taxonomy/localised";
+import { sessionMinutes } from "@/lib/availability/duration";
+import { trackStateOf } from "@/lib/tracks";
 
 export interface PractitionerProfile {
   id: string;
@@ -34,6 +36,10 @@ export interface PractitionerProfile {
   packageModelEnabled: boolean;
   /** Admin requirements 2026-09 — the clinic has a protected space (מרחב מוגן). */
   hasProtectedSpace: boolean;
+  /** Terms §11.1 — a spa venue, whose own terms the patient accepts when booking. */
+  isSpa: boolean;
+  /** The venue's terms in the reader's language (Hebrew when there's no English). */
+  spaTerms: string;
 }
 
 export interface PractitionerReview {
@@ -98,13 +104,18 @@ export async function fetchPractitionerById(id: string): Promise<PractitionerPro
     rating: `${avgRating.toFixed(1)}/5`,
     reviews: data.total_reviews ?? 0,
     bio: data.bio ?? "",
-    image: data.profile_photo_url ?? "/images/practitioners/practitioner-1.jpg",
+    image: data.profile_photo_url ?? "",
     languages: (data.languages as string[]) ?? [],
     domainIds: (data.domain_ids as string[]) ?? [],
     isHighlyRated: avgRating >= 4.5,
     isRecommended: Boolean(data.is_recommended),
-    packageModelEnabled: Boolean(data.package_model_enabled),
+    // Agreement §3 — only a therapist Heali approved for the packages track takes packages.
+    packageModelEnabled: trackStateOf(data).onPackageTrack,
     hasProtectedSpace: Boolean(data.has_protected_space),
+    isSpa: Boolean(data.is_spa),
+    spaTerms:
+      (locale === "en" && ((data.spa_terms_en as string | null) ?? "").trim()) ||
+      ((data.spa_terms as string | null) ?? "").trim(),
   };
 }
 
@@ -161,7 +172,8 @@ export async function fetchSimilarPractitioners(practitionerId: string, domainId
       total_reviews,
       bio,
       profile_photo_url,
-      display_name
+      display_name,
+      is_spa
     `)
     .eq("verification_status", "approved")
     .eq("is_publicly_visible", true)
@@ -200,7 +212,8 @@ export async function fetchSimilarPractitioners(practitionerId: string, domainId
       reviews: (p.total_reviews as number) ?? 0,
       availability: availabilityMap.get(p.id as string) ?? null,
       bio: (p.bio as string) ?? "",
-      image: (p.profile_photo_url as string) ?? "/images/practitioners/practitioner-1.jpg",
+      image: (p.profile_photo_url as string) ?? "",
+      isSpa: Boolean(p.is_spa),
     };
   });
 }
@@ -265,6 +278,8 @@ export interface PractitionerOffering {
   price: number;
   /** Null for a custom type not yet promoted into the taxonomy. */
   domainId: string | null;
+  /** Terms §4 — session length, shown before booking (55 unless Heali approved another). */
+  durationMinutes: number;
 }
 
 /**
@@ -281,9 +296,12 @@ export async function fetchPractitionerOfferings(
   const supabase = await createClient();
   const locale = (await getLocale()) as Locale;
 
+  // `*` for the same reason as fetchPractitionerById: duration_minutes arrives
+  // with a migration, and naming it before it exists would empty every
+  // profile's price list. Only the fields mapped below leave this action.
   const { data } = await supabase
     .from("practitioner_treatment_types")
-    .select("id, domain_id, custom_domain_name, specialty_ids, price")
+    .select("*")
     .eq("practitioner_id", practitionerId)
     .eq("status", "approved")
     .order("price", { ascending: true });
@@ -322,6 +340,7 @@ export async function fetchPractitionerOfferings(
       .filter(Boolean) as string[],
     price: Number(r.price) || 0,
     domainId: (r.domain_id as string) ?? null,
+    durationMinutes: sessionMinutes(r.duration_minutes),
   }));
 }
 

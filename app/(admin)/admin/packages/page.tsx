@@ -18,6 +18,7 @@ import {
 } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
 import { fetchPackageSales } from "./actions";
+import { minSessionsOf } from "@/app/(public)/packages/constants";
 
 const GRADIENTS: Record<string, string> = {
   teal: "from-[#21544E] to-[#2d7a6f]",
@@ -49,6 +50,10 @@ interface Pkg {
   displayName: string;
   displayDescription: string;
   numTreatments: number;
+  /** The fewest sessions a buyer may choose (client notes 2026-09-28 §2). */
+  minSessions: number;
+  /** False until the 2026-10 packages migration has run on this database. */
+  hasMinColumn: boolean;
   pricePerTreatment: number;
   gradientTheme: string;
   domainIds: string[];
@@ -64,6 +69,7 @@ interface Pkg {
 export default function AdminPackagesPage() {
   const t = useTranslations("admin");
   const tPanel = useTranslations("adminPanel.packages");
+  const tPlus = useTranslations("packagesPlus");
   const tc = useTranslations("common");
   const locale = useLocale() as Locale;
   const [showModal, setShowModal] = useState(false);
@@ -76,6 +82,7 @@ export default function AdminPackagesPage() {
   // Optional English copy — empty means the Hebrew above is shown to everyone.
   const [nameEn, setNameEn] = useState("");
   const [descEn, setDescEn] = useState("");
+  // The minimum number of sessions a buyer can choose (2026-09-28 §2).
   const [num, setNum] = useState("5");
   const [price, setPrice] = useState("100");
   const [theme, setTheme] = useState("teal");
@@ -105,7 +112,7 @@ export default function AdminPackagesPage() {
     setDesc(pkg.description);
     setNameEn(pkg.nameEn);
     setDescEn(pkg.descriptionEn);
-    setNum(String(pkg.numTreatments));
+    setNum(String(pkg.minSessions));
     setPrice(String(pkg.pricePerTreatment));
     setTheme(pkg.gradientTheme);
     setDomainIds(pkg.domainIds);
@@ -138,6 +145,8 @@ export default function AdminPackagesPage() {
           displayName: display.name,
           displayDescription: display.description,
           numTreatments: p.num_treatments,
+          minSessions: minSessionsOf(p),
+          hasMinColumn: "min_sessions" in p,
           pricePerTreatment: Number(p.price_per_treatment), gradientTheme: p.gradient_theme,
           domainIds: (p.domain_ids as string[]) ?? [],
           specialtyIds: (p.specialty_ids as string[] | undefined) ?? [],
@@ -212,6 +221,7 @@ export default function AdminPackagesPage() {
 
   const supportsSpecialties = packages.length === 0 || packages.some((p) => p.hasSpecialtyColumn);
   const supportsChoice = packages.length === 0 || packages.some((p) => p.hasChoiceColumn);
+  const supportsMinSessions = packages.length === 0 || packages.some((p) => p.hasMinColumn);
   const scopeOptions: Scope[] = supportsChoice ? ["all", "specialist", "choice"] : ["all", "specialist"];
   const scopeText: Record<Scope, { label: string; help: string }> = {
     all: { label: tPanel("scopeAll"), help: tPanel("scopeAllHelp") },
@@ -221,8 +231,9 @@ export default function AdminPackagesPage() {
 
   const handleSave = async () => {
     if (!name.trim()) { toast.error(t("packages.errorNameRequired")); return; }
-    // Client, 2026-09-14 — no minimum: any whole number of sessions from 1 up,
-    // and checkout sells exactly this number.
+    // Client notes 2026-09-28 §2 — this is the MINIMUM: the buyer chooses any
+    // count from here up at checkout. (It replaces 2026-09-14's "no minimum,
+    // checkout sells exactly this number"; the newer notes win.)
     const sessions = Number(num);
     if (!Number.isInteger(sessions) || sessions < 1) {
       toast.error(tPanel("errorSessions"));
@@ -249,7 +260,10 @@ export default function AdminPackagesPage() {
       // "not translated yet" and falls back to Hebrew for.
       name_en: nameEn.trim() || null,
       description_en: descEn.trim() || null,
+      // The headline size stays equal to the minimum — the cards and the
+      // homepage teaser read it as "from N sessions".
       num_treatments: sessions,
+      ...(supportsMinSessions ? { min_sessions: sessions } : {}),
       price_per_treatment: price,
       gradient_theme: theme,
       domain_ids: keptDomains,
@@ -359,7 +373,7 @@ export default function AdminPackagesPage() {
                 <h3 className="text-[18px] font-bold mb-1">{pkg.displayName}</h3>
                 <p className="text-[13px] text-white/80 mb-3 line-clamp-2">{pkg.displayDescription}</p>
                 <p className="text-[22px] font-bold">₪{pkg.pricePerTreatment} <span className="text-[13px] font-normal text-white/70">{t("packages.perSession")}</span></p>
-                <p className="text-[13px] text-white/70">{t("packages.sessionsCount", { count: pkg.numTreatments })}</p>
+                <p className="text-[13px] text-white/70">{tPlus("fromSessions", { count: pkg.minSessions })}</p>
                 <p className="mt-2 inline-block rounded-full bg-white/20 px-2.5 py-0.5 text-[12px]">{scopeBadge(pkg)}</p>
                 <p className="mt-2 text-[13px] text-white/90">
                   {tPanel("soldTimes", { count: s ? s.purchases + s.gifts : 0 })}
@@ -401,11 +415,17 @@ export default function AdminPackagesPage() {
                 />
                 <p className="text-[13px] text-muted-foreground">{t("packages.englishHint")}</p>
               </div>
-              <Input value={num} onChange={(e) => setNum(e.target.value)} placeholder={t("packages.sessionCountPlaceholder")} type="number" min={1} step={1} />
+              {/* Client notes 2026-09-28 §2 — the minimum; the buyer chooses
+                  any count from it up at checkout. */}
+              <div className="flex flex-col gap-1">
+                <label htmlFor="pkgMinSessions" className="text-[14px] text-black">{tPlus("minSessionsLabel")}</label>
+                <Input id="pkgMinSessions" value={num} onChange={(e) => setNum(e.target.value)} placeholder={t("packages.sessionCountPlaceholder")} type="number" min={1} step={1} />
+                <p className="text-[13px] text-muted-foreground">{tPlus("minSessionsHelp")}</p>
+              </div>
               <Input value={price} onChange={(e) => setPrice(e.target.value)} placeholder={t("packages.pricePerTreatment")} type="number" />
               {/* T78 — total is derived, never entered, so the two can't disagree */}
               <p className="text-[14px] tabular-nums text-muted-foreground">
-                {t("packages.totalForPackage", {
+                {tPlus("minimumTotal", {
                   amount: (Number(num) || 0) * (Number(price) || 0),
                 })}
               </p>

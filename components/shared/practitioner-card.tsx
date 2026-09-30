@@ -2,11 +2,11 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { Star, MapPin, Heart, Trophy } from "lucide-react";
+import { Star, MapPin, Heart, Trophy, Sparkles } from "lucide-react";
 
 import type { AvailabilityWindow } from "@/lib/queries/availability-window";
 import { useTranslations } from "next-intl";
-import { firstNameOf } from "@/lib/utils/names";
+import { firstNameOf, initialsOf } from "@/lib/utils/names";
 
 export interface PractitionerCardData {
   id: string;
@@ -18,6 +18,8 @@ export interface PractitionerCardData {
   reviews: number;
   availability: AvailabilityWindow | null;
   isRecommended?: boolean;
+  /** Terms §11.1 — a spa venue; its own terms apply when booking. */
+  isSpa?: boolean;
   bio: string;
   image: string;
   isFavorite?: boolean;
@@ -52,6 +54,8 @@ interface PractitionerCardProps {
 
 export function PractitionerCard({ practitioner: p, onToggleFavorite, showBookButton = true }: PractitionerCardProps) {
   const t = useTranslations("practitionerCard");
+  const tOptions = useTranslations("bookingOptions");
+  const tSite = useTranslations("sitePlus");
 
   return (
     <div className="flex flex-col w-full h-[408px] shadow-[0px_4px_21px_0px_rgba(0,0,0,0.07)] shrink-0 rounded-[20px] overflow-hidden bg-white">
@@ -61,7 +65,16 @@ export function PractitionerCard({ practitioner: p, onToggleFavorite, showBookBu
         style={{ background: "linear-gradient(to bottom, #ebecec 4%, white 120%)" }}
       >
         <div className="absolute left-1/2 -translate-x-1/2 top-[6px] w-[66%] min-w-[160px] h-[170px] rounded-[12px] overflow-hidden">
-          <Image src={p.image} alt={p.name} fill className="object-cover" />
+          {p.image ? (
+            <Image src={p.image} alt={p.name} fill className="object-cover" />
+          ) : (
+            <div
+              aria-hidden
+              className="flex h-full w-full items-center justify-center bg-primary/10 text-[44px] font-semibold text-primary"
+            >
+              {initialsOf(p.name)}
+            </div>
+          )}
         </div>
 
         <div className="absolute end-[10px] top-[9px] flex items-center gap-2">
@@ -70,6 +83,12 @@ export function PractitionerCard({ practitioner: p, onToggleFavorite, showBookBu
             <span className="flex items-center gap-1 rounded-full bg-[#e9deff] px-2 py-0.5 text-[11px] font-medium text-[#7c4dff]">
               <Trophy className="size-3" />
               {t("recommended")}
+            </span>
+          )}
+          {p.isSpa && (
+            <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+              <Sparkles className="size-3" />
+              {tOptions("spaBadge")}
             </span>
           )}
           <VerifiedBadge />
@@ -91,6 +110,8 @@ export function PractitionerCard({ practitioner: p, onToggleFavorite, showBookBu
           <button
             type="button"
             onClick={() => onToggleFavorite?.(p.id)}
+            aria-label={tSite(p.isFavorite ? "favorites.remove" : "favorites.add")}
+            aria-pressed={Boolean(p.isFavorite)}
             className="size-[28px] rounded-full bg-white/80 flex items-center justify-center hover:bg-white transition-colors"
           >
             <Heart

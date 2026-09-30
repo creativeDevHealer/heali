@@ -1,0 +1,116 @@
+/*
+ * Accessibility-menu adjustments — see components/accessibility/preferences.ts.
+ *
+ * Every rule hangs off a class on <html>, so nothing here applies until the
+ * visitor turns it on. `!important` is deliberate throughout: these override
+ * whatever the page's own utility classes say, which is the point.
+ *
+ * [data-a11y-exempt] marks the menu itself and the reading guide, which must
+ * stay usable (and correctly positioned) whatever the page looks like.
+ */
+
+/* ── Text size ─────────────────────────────────────────────────────────────
+   The site sizes almost all text in px (text-[14px] and friends), so scaling
+   the root font-size would change almost nothing. `zoom` scales each top-level
+   block and reflows it like the browser's own zoom does. Applied per child of
+   <body> rather than on <body> so the menu keeps its own size and fixed
+   position. */
+html.a11y-scaled body > :not([data-a11y-exempt]) {
+  zoom: var(--a11y-scale, 1);
+}
+
+/* ── Spacing (WCAG 1.4.12 values) ─────────────────────────────────────────── */
+html.a11y-letter-spacing body *:not(svg, svg *) {
+  letter-spacing: 0.12em !important;
+}
+html.a11y-word-spacing body *:not(svg, svg *) {
+  word-spacing: 0.16em !important;
+}
+html.a11y-line-height body *:not(svg, svg *) {
+  line-height: 1.8 !important;
+}
+
+/* ── Colour modes (one at a time) ───────────────────────────────────────────
+   A filter on the root element doesn't create a containing block for fixed
+   elements (unlike on any other element), so floating buttons stay put. */
+html.a11y-contrast-inverted {
+  filter: invert(1) hue-rotate(180deg);
+  background-color: #fff;
+}
+/* Photos and video are inverted back, so people still look like people. */
+html.a11y-contrast-inverted img,
+html.a11y-contrast-inverted picture,
+html.a11y-contrast-inverted video,
+html.a11y-contrast-inverted iframe,
+html.a11y-contrast-inverted canvas {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+html.a11y-grayscale {
+  filter: grayscale(1);
+}
+
+html.a11y-contrast-high body,
+html.a11y-contrast-high body *:not(svg, svg *, img, video, picture, iframe, canvas) {
+  background-color: #000 !important;
+  background-image: none !important;
+  color: #fff !important;
+  border-color: #fff !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+}
+html.a11y-contrast-high a[href],
+html.a11y-contrast-high a[href] * {
+  color: #ff0 !important;
+}
+html.a11y-contrast-high button,
+html.a11y-contrast-high input,
+html.a11y-contrast-high select,
+html.a11y-contrast-high textarea,
+html.a11y-contrast-high [role="button"] {
+  outline: 1px solid #fff !important;
+  outline-offset: -1px;
+}
+html.a11y-contrast-high :focus-visible {
+  outline: 3px solid #ff0 !important;
+  outline-offset: 2px !important;
+}
+html.a11y-contrast-high ::placeholder {
+  color: #ccc !important;
+}
+
+/* ── Readable font ────────────────────────────────────────────────────────── */
+html.a11y-readable-font body *:not(svg, svg *) {
+  font-family: Arial, "Helvetica Neue", Helvetica, sans-serif !important;
+}
+
+/* ── Highlight links ──────────────────────────────────────────────────────── */
+html.a11y-highlight-links a[href] {
+  text-decoration: underline !important;
+  text-underline-offset: 3px !important;
+  outline: 3px solid #ffbf00 !important;
+  outline-offset: 2px !important;
+}
+
+/* ── Big cursor ───────────────────────────────────────────────────────────── */
+html.a11y-big-cursor,
+html.a11y-big-cursor * {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24'%3E%3Cpath d='M4 2.5l14.5 10.6-6.4 1.2 3.9 7.6-2.8 1.4-3.9-7.7L4 20.2z' fill='%23000' stroke='%23fff' stroke-width='1.3' stroke-linejoin='round'/%3E%3C/svg%3E")
+      8 4,
+    auto !important;
+}
+
+/* ── Stop motion ──────────────────────────────────────────────────────────── */
+html.a11y-stop-motion *,
+html.a11y-stop-motion *::before,
+html.a11y-stop-motion *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+/* The skip link focuses <main> programmatically; a ring around the whole
+   content area helps nobody. */
+main[tabindex="-1"]:focus {
+  outline: none;
+}

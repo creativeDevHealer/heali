@@ -12,6 +12,7 @@ import {
 } from "@/lib/income/period";
 import { emailDirection, localeForUser } from "@/lib/email/locale";
 import { fetchPayoutSettings, fetchVatStatuses, payoutForBooking } from "@/lib/payouts/amounts";
+import { wherePayable } from "@/lib/payouts/eligibility";
 import type { Locale } from "@/i18n/request";
 import { getTranslations } from "next-intl/server";
 
@@ -54,9 +55,9 @@ export interface InvoiceTracking {
 /**
  * Who has submitted this month's receipt and who hasn't — therapist note T72.
  *
- * Built from the QR-verified sessions rather than from the invoice table, so a
- * therapist who earned money but never submitted still appears — that absence
- * is the entire point of the page.
+ * Built from the payable sessions (QR-verified or an approved report, not on
+ * hold) rather than from the invoice table, so a therapist who earned money but
+ * never submitted still appears — that absence is the entire point of the page.
  */
 export async function fetchInvoiceTracking(periodStart?: string): Promise<InvoiceTracking | null> {
   if (!(await requireAdmin())) return null;
@@ -65,10 +66,13 @@ export async function fetchInvoiceTracking(periodStart?: string): Promise<Invoic
   const admin = createAdminClient();
 
   const [{ data: bookings }, { data: invoices }, settings, vatStatuses] = await Promise.all([
-    admin
-      .from("bookings")
-      .select("practitioner_id, price_at_booking, patient_package_id")
-      .not("qr_scanned_at", "is", null)
+    // The payout eligibility rule (lib/payouts/eligibility.ts) — the same
+    // sessions the therapist's own invoice counts.
+    wherePayable(
+      admin
+        .from("bookings")
+        .select("practitioner_id, price_at_booking, patient_package_id")
+    )
       .gte("scheduled_date", period.start)
       .lte("scheduled_date", period.end),
     admin

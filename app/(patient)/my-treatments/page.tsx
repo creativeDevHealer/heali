@@ -10,10 +10,14 @@ import { Calendar, Clock, MapPin, Wallet, X, RotateCw, Star } from "lucide-react
 import { generateWazeLink } from "@/lib/utils/calendar-link";
 import { Spinner } from "@/components/ui/spinner";
 import { EmptyState } from "@/components/shared/empty-state";
-import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { BookingLifecycleBadge } from "@/components/shared/booking-lifecycle-badge";
 import { toast } from "sonner";
+import { initialsOf } from "@/lib/utils/names";
 import { fetchMyBookings, cancelBooking, type BookingItem } from "./actions";
+import { CancelBookingDialog } from "./cancel-booking-dialog";
 import { StartConversationButton } from "@/components/messaging/start-conversation-button";
+
+type MyBookings = Awaited<ReturnType<typeof fetchMyBookings>>;
 
 // Labels are keys into the `patient.myTreatments` namespace, resolved at render.
 const TABS = [
@@ -36,11 +40,15 @@ type TabKey = typeof TABS[number]["key"];
 
 export default function MyTreatmentsPage() {
   const t = useTranslations("patient.myTreatments");
+  const tLife = useTranslations("bookingLifecycle.myTreatments");
   const tSurvey = useTranslations("surveyScan");
   const tCommon = useTranslations("common");
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<TabKey>("active");
   const [cancelTarget, setCancelTarget] = useState<BookingItem | null>(null);
+  // The server says the cancellation is now a late one (the page was opened
+  // before the 24-hour mark) — the dialog switches to the charged wording.
+  const [lateForced, setLateForced] = useState(false);
   const [rateTarget, setRateTarget] = useState<BookingItem | null>(null);
   const [rating, setRating] = useState(0);
   const [ratingComment, setRatingComment] = useState("");
@@ -64,26 +72,68 @@ export default function MyTreatmentsPage() {
     queryFn: fetchMyBookings,
   });
 
+  const closeCancel = () => {
+    setCancelTarget(null);
+    setLateForced(false);
+  };
+
   const { mutate: doCancel, isPending: isCanceling } = useMutation({
-    mutationFn: (bookingId: string) => cancelBooking(bookingId),
+    mutationFn: (args: { booking: BookingItem; reason: string; acceptLateCharge: boolean }) =>
+      cancelBooking(args.booking.id, args.reason, { acceptLateCharge: args.acceptLateCharge }),
+    // The card moves to the cancelled tab straight away; the server's answer
+    // confirms it or puts it back.
+    onMutate: async ({ booking, acceptLateCharge }) => {
+      await queryClient.cancelQueries({ queryKey: ["my-bookings"] });
+      const previous = queryClient.getQueryData<MyBookings>(["my-bookings"]);
+      if (previous) {
+        const moved: BookingItem = {
+          ...booking,
+          status: "canceled",
+          canCancel: false,
+          canReschedule: false,
+          isPendingApproval: false,
+          approvalDeadline: null,
+          lifecycle: acceptLateCharge ? "late_canceled" : booking.lifecycle,
+        };
+        queryClient.setQueryData<MyBookings>(["my-bookings"], {
+          ...previous,
+          active: previous.active.filter((b) => b.id !== booking.id),
+          canceled: [moved, ...previous.canceled],
+        });
+      }
+      return { previous };
+    },
     // cancelBooking can throw rather than return — an expired session, or a
     // misconfigured CardCom. Without this the dialog just sits there.
-    onError: (err) => {
+    onError: (err, _args, context) => {
       console.error("[cancelBooking]", err);
+      if (context?.previous) queryClient.setQueryData(["my-bookings"], context.previous);
       toast.error(tCommon("error"));
-      setCancelTarget(null);
+      closeCancel();
     },
-    onSuccess: (result) => {
+    onSuccess: (result, { acceptLateCharge }, context) => {
       if (result.success) {
-        toast.success(t("cancelSuccess"));
+        // Not `patient.myTreatments.cancelSuccess`: it promised a wallet credit,
+        // which is only one of the ways a refund can go.
+        toast.success(acceptLateCharge ? tLife("lateCancelSuccess") : tLife("cancelSuccess"));
+        // Refunds, credit and the package balance are settled on the server,
+        // so the list and the wallet are read back rather than guessed.
         queryClient.invalidateQueries({ queryKey: ["my-bookings"] });
         // #54 — the wallet is its own query. Without this the balance kept
         // showing the pre-cancellation figure until a hard reload.
         queryClient.invalidateQueries({ queryKey: ["wallet"] });
-      } else {
-        toast.error(result.error);
+        closeCancel();
+        return;
       }
-      setCancelTarget(null);
+      if (context?.previous) queryClient.setQueryData(["my-bookings"], context.previous);
+      if (result.requiresLateConfirmation) {
+        // Keep the dialog open, now with the late-cancellation warning.
+        setLateForced(true);
+        toast.error(result.error);
+        return;
+      }
+      toast.error(result.error);
+      closeCancel();
     },
   });
 
@@ -206,16 +256,18 @@ export default function MyTreatmentsPage() {
           </div>
         )}
 
-        {/* Cancel dialog */}
+        {/* Cancel dialog — asks why (PRD §9.5) and, inside 24 hours of a
+            confirmed session, what it costs (Terms §10.2). */}
         {cancelTarget && (
-          <ConfirmDialog
-            open
-            onOpenChange={() => setCancelTarget(null)}
-            title={t("cancelTreatment")}
-            description={t("cancelConfirm", { name: cancelTarget.practitionerName })}
-            confirmLabel={isCanceling ? t("canceling") : t("cancelTreatment")}
-            onConfirm={() => doCancel(cancelTarget.id)}
-            destructive
+          <CancelBookingDialog
+            key={cancelTarget.id}
+            booking={cancelTarget}
+            late={cancelTarget.lateCancel || lateForced}
+            isPending={isCanceling}
+            onClose={closeCancel}
+            onConfirm={({ reason, acceptLateCharge }) =>
+              doCancel({ booking: cancelTarget, reason, acceptLateCharge })
+            }
           />
         )}
       </div>
@@ -235,14 +287,31 @@ function BookingCard({
   onRate?: () => void;
 }) {
   const t = useTranslations("patient.myTreatments");
+  const tLife = useTranslations("bookingLifecycle.myTreatments");
   const tBooking = useTranslations("booking");
+  // The request lapsed or the therapist cancelled — the patient did nothing
+  // wrong, so the way forward is someone else for the same treatment.
+  const needsAnotherTherapist =
+    booking.lifecycle === "expired" || booking.lifecycle === "practitioner_canceled";
+  const discoveryHref = booking.bookingDomainId
+    ? `/discovery?domainId=${booking.bookingDomainId}`
+    : "/discovery";
 
   return (
     <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 rounded-[10px] border border-[#cddbdb] bg-white px-4 sm:px-5 py-4">
       {/* Practitioner info */}
       <div className="flex items-center gap-3 flex-1 min-w-0">
         <div className="relative size-[70px] sm:size-[90px] rounded-[10px] overflow-hidden shrink-0" style={{ background: "linear-gradient(to bottom, #ebecec 4%, white 120%)" }}>
-          <Image src={booking.practitionerImage} alt={booking.practitionerName} fill className="object-cover" />
+          {booking.practitionerImage ? (
+            <Image src={booking.practitionerImage} alt={booking.practitionerName} fill className="object-cover" />
+          ) : (
+            <div
+              aria-hidden
+              className="flex h-full w-full items-center justify-center text-[24px] font-semibold text-primary"
+            >
+              {initialsOf(booking.practitionerName)}
+            </div>
+          )}
         </div>
         <div className="flex flex-col gap-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -251,13 +320,26 @@ function BookingCard({
                 ? t("canceledOrderNumber", { number: booking.orderNumber })
                 : t("orderNumber", { number: booking.orderNumber })}
             </p>
-            {/* #52 — auto-confirms if the practitioner doesn't respond in 24h */}
+            {/* #52 — waiting on the therapist. Never confirmed on their behalf;
+                unanswered after 24 hours it lapses (Terms §5.2). */}
             {booking.isPendingApproval && tab === "active" && (
               <span className="inline-flex items-center rounded-full bg-[#FFF4D6] px-2.5 py-0.5 text-[12px] font-medium text-[#9A6700]">
                 {t("pendingApproval")}
               </span>
             )}
+            <BookingLifecycleBadge label={booking.lifecycle} />
           </div>
+          {booking.isPendingApproval && tab === "active" && booking.approvalDeadline && (
+            <p className="text-[12px] text-[#9A6700]">
+              {tLife("approvalDeadline", booking.approvalDeadline)}
+            </p>
+          )}
+          {tab === "canceled" && booking.lifecycle === "expired" && (
+            <p className="text-[12px] text-muted-foreground">{tLife("expiredNote")}</p>
+          )}
+          {tab === "canceled" && booking.lifecycle === "practitioner_canceled" && (
+            <p className="text-[12px] text-muted-foreground">{tLife("practitionerCanceledNote")}</p>
+          )}
           {/* #53 — the name was plain text; it now opens the profile */}
           <Link
             href={`/practitioners/${booking.practitionerId}`}
@@ -309,7 +391,8 @@ function BookingCard({
                 {tBooking("reschedule")}
               </Link>
             )}
-            {/* #51 — cancelling closes 24h before the treatment */}
+            {/* Terms §10 — open until the session starts; inside the last 24
+                hours of a confirmed one the dialog warns it is charged. */}
             {booking.canCancel && (
               <button
                 onClick={onCancel}
@@ -327,13 +410,17 @@ function BookingCard({
         )}
         {tab === "completed" && (
           <>
-            <button
-              onClick={onRate}
-              className="flex items-center justify-center gap-1.5 flex-1 sm:w-full h-[40px] rounded-[8px] bg-accent text-[14px] text-black"
-            >
-              <Star className="size-3.5" />
-              {t("rateTreatment")}
-            </button>
+            {/* A session recorded as a no-show didn't take place, so there is
+                nothing to rate. */}
+            {booking.lifecycle !== "no_show" && (
+              <button
+                onClick={onRate}
+                className="flex items-center justify-center gap-1.5 flex-1 sm:w-full h-[40px] rounded-[8px] bg-accent text-[14px] text-black"
+              >
+                <Star className="size-3.5" />
+                {t("rateTreatment")}
+              </button>
+            )}
             <Link
               href={`/practitioners/${booking.practitionerId}/book`}
               className="flex items-center justify-center gap-1.5 flex-1 sm:w-full h-[40px] rounded-[8px] bg-primary text-[14px] text-white"
@@ -350,11 +437,11 @@ function BookingCard({
         {tab === "canceled" && (
           <>
             <Link
-              href="/discovery"
+              href={needsAnotherTherapist ? discoveryHref : "/discovery"}
               className="flex items-center justify-center gap-1.5 flex-1 sm:w-full h-[40px] rounded-[8px] bg-primary text-[14px] text-white"
             >
               <RotateCw className="size-3.5" />
-              {t("bookAgain")}
+              {needsAnotherTherapist ? tLife("findAnotherTherapist") : t("bookAgain")}
             </Link>
             {/* Only when a credit was actually issued — the green box the
                 wallet uses for credit, too. */}

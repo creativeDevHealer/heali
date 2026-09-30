@@ -1,4 +1,5 @@
-import { pgTable, uuid, text, integer, numeric, timestamp, date, boolean } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, integer, numeric, timestamp, date, boolean, jsonb } from "drizzle-orm/pg-core";
+import { refundRequestStatusEnum } from "./enums";
 
 export const treatmentPackages = pgTable("treatment_packages", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -7,7 +8,17 @@ export const treatmentPackages = pgTable("treatment_packages", {
   /** English name and description; null falls back to the Hebrew ones. */
   nameEn: text("name_en"),
   descriptionEn: text("description_en"),
+  /**
+   * The package's headline size. Since the client notes of 2026-09-28 the buyer
+   * chooses the count, and the admin form keeps this equal to `minSessions`.
+   */
   numTreatments: integer("num_treatments").notNull(),
+  /**
+   * The fewest sessions a buyer may choose — client notes 2026-09-28 §2. The
+   * buyer picks any count from here up and pays count × price_per_treatment.
+   * (Reverses 2026-09-14's "no minimum, the buyer doesn't choose".)
+   */
+  minSessions: integer("min_sessions").notNull().default(1),
   pricePerTreatment: numeric("price_per_treatment", { precision: 10, scale: 2 }).notNull(),
   // T78 — the treatment types a package unlocks. A patient who buys it can
   // only book within these; empty means every type.
@@ -52,8 +63,17 @@ export const patientPackages = pgTable("patient_packages", {
   totalSessions: integer("total_sessions").notNull(),
   remainingSessions: integer("remaining_sessions").notNull(),
   pricePerSession: numeric("price_per_session", { precision: 10, scale: 2 }).notNull(),
-  /** "purchase" | "gift" | "org" — where the package came from. */
+  /** "self" | "gift" | "conversion" | "org" — where the package came from. */
   source: text("source").notNull(),
+  /**
+   * What the buyer paid (count × price). Null on rows bought before 2026-10,
+   * read as total_sessions × price_per_session. A gift's money is on the gift.
+   */
+  amountPaid: numeric("amount_paid", { precision: 10, scale: 2 }),
+  /** The CardCom transaction a refund reverses; null = refunded by hand. */
+  paymentTransactionId: text("payment_transaction_id"),
+  /** Cancelled and refunded (Terms §9) — remaining_sessions is 0 from then on. */
+  canceledAt: timestamp("canceled_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -89,5 +109,113 @@ export const packageGifts = pgTable("package_gifts", {
   claimedBy: uuid("claimed_by"),
   /** Set once claimed, pointing at the row it created. */
   patientPackageId: uuid("patient_package_id"),
+  /** What the buyer paid; null on gifts bought before 2026-10 (sessions × price). */
+  amountPaid: numeric("amount_paid", { precision: 10, scale: 2 }),
+  paymentTransactionId: text("payment_transaction_id"),
+  /** An unclaimed gift the buyer cancelled — its claim link stops working. */
+  canceledAt: timestamp("canceled_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Package conversion — client notes 2026-09-28 §3.
+ *
+ * The sessions left in one package, turned into another catalogue package at
+ * equal value: value = sessions_from × the old price per session, sessions_to
+ * = floor(value / the new price), and the remainder is wallet credit. The old
+ * package drops to 0 and stays for history; the new one is a patient_packages
+ * row with source "conversion".
+ */
+export const packageConversions = pgTable("package_conversions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  patientId: uuid("patient_id").notNull(),
+  fromPackageId: uuid("from_package_id"),
+  toPackageId: uuid("to_package_id"),
+  sessionsFrom: integer("sessions_from").notNull(),
+  value: numeric("value", { precision: 10, scale: 2 }).notNull(),
+  sessionsTo: integer("sessions_to").notNull(),
+  creditAmount: numeric("credit_amount", { precision: 10, scale: 2 }).notNull().default("0"),
+  creditId: uuid("credit_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Family members a holder authorised to use a package — Terms §8.5, Privacy
+ * §2.2 and §17.
+ *
+ * Matched by address: whoever signs in with `member_email` sees the package and
+ * can book with it; the session comes out of the holder's package while the
+ * booking stays in the member's name. A revoked row is kept for history.
+ */
+export const packageFamilyMembers = pgTable("package_family_members", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  patientPackageId: uuid("patient_package_id").notNull(),
+  holderId: uuid("holder_id").notNull(),
+  memberName: text("member_name").notNull(),
+  /** Lowercase. */
+  memberEmail: text("member_email").notNull(),
+  /** The holder's declaration that they may share these details (Privacy §17.1). */
+  consentConfirmedAt: timestamp("consent_confirmed_at", { withTimezone: true }).notNull().defaultNow(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * A request to cancel a package and refund it — Terms §8.6 and §9.
+ *
+ * Made by the buyer or a gift recipient within 14 days of the purchase, and
+ * decided by an admin on /admin/refund-requests. The refund is what was paid,
+ * less each session used at max(₪350, its regular price), less the
+ * `package_cancellation_fee` setting — and it goes back to the original payer.
+ */
+export const packageCancellationRequests = pgTable("package_cancellation_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  /** Null only for a gift nobody has claimed yet. */
+  patientPackageId: uuid("patient_package_id"),
+  packageGiftId: uuid("package_gift_id"),
+  requestedBy: uuid("requested_by"),
+  payerId: uuid("payer_id"),
+  payerName: text("payer_name"),
+  payerEmail: text("payer_email"),
+  packageName: text("package_name").notNull(),
+  purchasedAt: timestamp("purchased_at", { withTimezone: true }).notNull(),
+  amountPaid: numeric("amount_paid", { precision: 10, scale: 2 }).notNull(),
+  usedSessions: integer("used_sessions").notNull().default(0),
+  usedValue: numeric("used_value", { precision: 10, scale: 2 }).notNull().default("0"),
+  cancellationFee: numeric("cancellation_fee", { precision: 10, scale: 2 }).notNull().default("0"),
+  refundAmount: numeric("refund_amount", { precision: 10, scale: 2 }).notNull(),
+  /** Sessions still in the package when it was cancelled (set on approval). */
+  sessionsCanceled: integer("sessions_canceled"),
+  reason: text("reason"),
+  status: refundRequestStatusEnum("status").notNull().default("pending"),
+  /** "cardcom" | "manual" */
+  refundMethod: text("refund_method"),
+  refundTransactionId: text("refund_transaction_id"),
+  refundedAt: timestamp("refunded_at", { withTimezone: true }),
+  adminNotes: text("admin_notes"),
+  resolvedByAdminId: uuid("resolved_by_admin_id"),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * A package or gift purchase waiting on CardCom (client notes 2026-09-17).
+ * The patient_packages / package_gifts row is created only once the charge is
+ * confirmed; see lib/payments/package-payments.ts. Service-role only.
+ */
+export const packageCheckouts = pgTable("package_checkouts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  /** "self" | "gift" */
+  kind: text("kind").notNull(),
+  buyerId: uuid("buyer_id"),
+  payload: jsonb("payload").notNull(),
+  amount: numeric("amount", { precision: 10, scale: 2 }).notNull(),
+  /** "pending" | "paid" | "failed" */
+  status: text("status").notNull().default("pending"),
+  lowProfileId: text("low_profile_id"),
+  paymentTransactionId: text("payment_transaction_id"),
+  /** The patient_packages or package_gifts row created once paid. */
+  resultId: uuid("result_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

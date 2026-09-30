@@ -2,7 +2,10 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
+import type { Locale } from "@/i18n/request";
+import { localisedSnapshotName } from "@/lib/taxonomy/localised";
+import { fetchSharedPackages } from "@/lib/packages/family";
 
 interface ActionResult {
   success: boolean;
@@ -61,17 +64,25 @@ export interface WalletData {
   credits: WalletCredit[];
   /**
    * #55 — the second balance, counted in treatments rather than shekels. Sum of
-   * the sessions left across every package the patient holds.
+   * the sessions left across every package the patient holds. A cancelled
+   * package (Terms §9) counts for nothing, and a package a family member shared
+   * stays theirs — it is listed in the wallet but not added here.
    */
   treatmentsBalance: number;
   /** The packages themselves, so the wallet can show what each one covers. */
   packages: WalletPackage[];
-  /** #56 — the treatments ledger: purchases in, bookings out, cancellations back. */
+  /**
+   * #56 — the treatments ledger: purchases in, bookings out, cancellations
+   * back; since 2026-10 also conversions (out of one package, into another),
+   * sessions family members used, and a cancelled package's balance.
+   */
   packageLedger: WalletPackageEntry[];
 }
 
 export async function fetchWalletData(): Promise<WalletData> {
   const tLabels = await getTranslations("actionLabels");
+  const tPlus = await getTranslations("packagesPlus");
+  const locale = (await getLocale()) as Locale;
   const supabase = await createClient();
   const {
     data: { user },
@@ -135,26 +146,48 @@ export async function fetchWalletData(): Promise<WalletData> {
   // patient_packages and bookings are service-role only, so this reads through
   // the admin client, scoped to the signed-in patient by the filters below.
   const admin = createAdminClient();
-  const [{ data: ownedPackages }, { data: packageBookings }] = await Promise.all([
+  const [
+    { data: ownedPackages },
+    { data: packageBookings },
+    { data: conversions },
+    { data: catalogue },
+    shared,
+  ] = await Promise.all([
+    // `*` so `canceled_at` is read once the 2026-10 migration has run.
     admin
       .from("patient_packages")
-      .select("id, package_name, domain_ids, total_sessions, remaining_sessions, created_at")
+      .select("*")
       .eq("patient_id", user.id)
       .order("created_at", { ascending: false }),
     // Only sessions actually drawn from a package appear in this ledger; a
-    // booking paid by card belongs to the money side.
+    // booking paid by card belongs to the money side. `*` so a late
+    // cancellation (`late_canceled_at`) is read once its migration has run.
     admin
       .from("bookings")
-      .select("id, status, scheduled_date, created_at, updated_at, patient_package_id")
+      .select("*")
       .eq("patient_id", user.id)
       .not("patient_package_id", "is", null)
       .order("created_at", { ascending: false }),
+    // Client notes 2026-09-28 §3 — conversions, out of one package into another.
+    admin.from("package_conversions").select("*").eq("patient_id", user.id),
+    // English names for packages not renamed since purchase.
+    admin.from("treatment_packages").select("id, name, name_en"),
+    // Terms §8.5 — packages family members shared with this account; their
+    // names label the sessions this patient booked from them.
+    fetchSharedPackages(user),
   ]);
+
+  const nameOf = (p: Record<string, unknown>) =>
+    localisedSnapshotName(
+      (p.package_name as string) ?? "",
+      (catalogue ?? []).find((c) => c.id === p.package_id),
+      locale
+    );
 
   const packages: WalletPackage[] = (ownedPackages ?? []).map((p: Record<string, unknown>) => ({
     id: p.id as string,
-    packageName: (p.package_name as string) ?? "",
-    remainingSessions: Number(p.remaining_sessions) || 0,
+    packageName: nameOf(p),
+    remainingSessions: p.canceled_at ? 0 : Number(p.remaining_sessions) || 0,
     totalSessions: Number(p.total_sessions) || 0,
     domainIds: (p.domain_ids as string[]) ?? [],
   }));
@@ -162,24 +195,101 @@ export async function fetchWalletData(): Promise<WalletData> {
   const treatmentsBalance = packages.reduce((sum, p) => sum + p.remainingSessions, 0);
 
   const nameByPackageId = new Map(packages.map((p) => [p.id, p.packageName]));
+  for (const s of shared) nameByPackageId.set(s.pkg.id as string, nameOf(s.pkg));
+  const ownIds = packages.map((p) => p.id);
+
+  // Sessions the holder's family members booked from these packages (Terms
+  // §8.5 — the holder sees who used which session), and the balance each
+  // cancelled package gave up (Terms §9).
+  const [{ data: memberBookings }, { data: approvedCancellations }] = await Promise.all([
+    ownIds.length
+      ? admin
+          .from("bookings")
+          .select("*")
+          .in("patient_package_id", ownIds)
+          .neq("patient_id", user.id)
+      : { data: [] as Record<string, unknown>[] },
+    ownIds.length
+      ? admin
+          .from("package_cancellation_requests")
+          .select("id, patient_package_id, sessions_canceled, resolved_at")
+          .eq("status", "approved")
+          .in("patient_package_id", ownIds)
+      : { data: [] as Record<string, unknown>[] },
+  ]);
+  const memberIds = [...new Set((memberBookings ?? []).map((b) => b.patient_id as string))];
+  const { data: memberUsers } = memberIds.length
+    ? await admin.from("users").select("id, full_name").in("id", memberIds)
+    : { data: [] as { id: string; full_name: string }[] };
+  const memberName = new Map((memberUsers ?? []).map((u) => [u.id as string, (u.full_name as string) ?? ""]));
+
   const packageLedger: WalletPackageEntry[] = [];
 
-  // Buying the package put sessions in.
+  // Buying the package put sessions in — or receiving it as a gift, or
+  // converting another package into it.
+  const convertedFrom = new Map(
+    (conversions ?? []).map((c) => [c.to_package_id as string, c.from_package_id as string])
+  );
   for (const p of ownedPackages ?? []) {
+    const fromId = convertedFrom.get(p.id as string);
     packageLedger.push({
       id: `pkg-${p.id as string}`,
-      packageName: (p.package_name as string) ?? "",
+      packageName: nameOf(p),
       sessions: Number(p.total_sessions) || 0,
       direction: "in",
-      actionLabel: tLabels("packagePurchased"),
+      actionLabel:
+        p.source === "conversion"
+          ? tPlus("ledgerConvertedIn", { from: (fromId && nameByPackageId.get(fromId)) || "—" })
+          : p.source === "gift"
+            ? tPlus("ledgerGiftReceived")
+            : tLabels("packagePurchased"),
       createdAt: p.created_at as string,
+    });
+  }
+
+  // Converting took what was left out of the old package.
+  for (const c of conversions ?? []) {
+    const fromId = c.from_package_id as string | null;
+    if (!fromId) continue;
+    packageLedger.push({
+      id: `conv-${c.id as string}`,
+      packageName: nameByPackageId.get(fromId) ?? "",
+      sessions: Number(c.sessions_from) || 0,
+      direction: "out",
+      actionLabel: tPlus("ledgerConvertedOut", {
+        to: nameByPackageId.get(c.to_package_id as string) || "—",
+      }),
+      createdAt: c.created_at as string,
+    });
+  }
+
+  // A cancelled package gave up whatever it still held.
+  for (const r of approvedCancellations ?? []) {
+    const sessions = Number(r.sessions_canceled) || 0;
+    if (sessions <= 0) continue;
+    packageLedger.push({
+      id: `pkgcancel-${r.id as string}`,
+      packageName: nameByPackageId.get(r.patient_package_id as string) ?? "",
+      sessions,
+      direction: "out",
+      actionLabel: tPlus("ledgerPackageCanceled"),
+      createdAt: (r.resolved_at as string) ?? new Date().toISOString(),
     });
   }
 
   // Each booking took one out; cancelling put it back (#51), so a cancelled
   // booking nets to zero across its two rows rather than vanishing from the
-  // history — the patient can see both halves of what happened.
-  for (const b of packageBookings ?? []) {
+  // history — the patient can see both halves of what happened. A late
+  // cancellation (Terms §10.2) still used the session, so nothing comes back.
+  const bookingRows = [
+    ...(packageBookings ?? []).map((b) => ({ b, by: null as string | null })),
+    ...(memberBookings ?? []).map((b) => ({
+      b,
+      by: memberName.get(b.patient_id as string) || tPlus("familyMemberFallback"),
+    })),
+  ];
+  const ownIdSet = new Set(ownIds);
+  for (const { b, by } of bookingRows) {
     const pkgId = b.patient_package_id as string;
     const name = nameByPackageId.get(pkgId) ?? "";
     packageLedger.push({
@@ -187,10 +297,16 @@ export async function fetchWalletData(): Promise<WalletData> {
       packageName: name,
       sessions: 1,
       direction: "out",
-      actionLabel: tLabels("packageSessionBooked"),
+      // A session this patient booked from a family member's package came
+      // out of that package, not theirs — say so.
+      actionLabel: by
+        ? tPlus("ledgerBookedBy", { name: by })
+        : ownIdSet.has(pkgId)
+          ? tLabels("packageSessionBooked")
+          : tPlus("ledgerBookedFromShared"),
       createdAt: (b.created_at as string) ?? (b.scheduled_date as string),
     });
-    if (b.status === "canceled") {
+    if (b.status === "canceled" && !b.late_canceled_at) {
       packageLedger.push({
         id: `cancel-${b.id as string}`,
         packageName: name,
@@ -199,6 +315,17 @@ export async function fetchWalletData(): Promise<WalletData> {
         actionLabel: tLabels("packageSessionReturned"),
         createdAt: (b.updated_at as string) ?? (b.created_at as string),
       });
+    }
+  }
+
+  // The remainder of a conversion went to the wallet as credit; say so rather
+  // than "granted by the team".
+  const conversionCreditIds = new Set(
+    (conversions ?? []).map((c) => c.credit_id as string | null).filter(Boolean) as string[]
+  );
+  for (const c of mapped) {
+    if (c.status !== "used" && conversionCreditIds.has(c.id)) {
+      c.sourceLabel = tPlus("ledgerConversionCredit");
     }
   }
 

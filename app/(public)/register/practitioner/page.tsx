@@ -21,7 +21,8 @@ import {
 import { signUpPractitioner } from "../../auth/actions";
 import { trackEvent } from "@/lib/analytics/events";
 
-type ClinicAddress = { city: string; street: string };
+// lat/lng: set when the address was picked from Google Places (map view).
+type ClinicAddress = { city: string; street: string; lat?: number; lng?: number };
 
 // Therapist notes #6 — "Other" is removed for therapists; patients keep it
 // (the patient form has its own list).
@@ -61,7 +62,9 @@ export default function PractitionerRegisterPage() {
     // #7 — a row counts once it has a city; the street is optional.
     const valid = addresses
       .filter((a) => a.city.trim())
-      .map((a) => ({ city: a.city.trim(), street: a.street.trim() }));
+      // QA 2026-09-28 §4 — Places coordinates travel with the address, when
+      // there are any, so the clinic can be pinned on the map.
+      .map((a) => ({ city: a.city.trim(), street: a.street.trim(), lat: a.lat, lng: a.lng }));
     setValue("clinicAddresses", valid, { shouldValidate: valid.length > 0 || homeVisits });
   }, [addresses, homeVisits, setValue]);
 

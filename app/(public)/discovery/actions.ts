@@ -12,6 +12,14 @@ import {
   localisedNameMap,
   localisedPackage,
 } from "@/lib/taxonomy/localised";
+import { geocodeCity, isGeocodingEnabled, type GeoPoint } from "@/lib/maps/geocoding";
+import {
+  practitionerIdsWithin,
+  practitionerPoints,
+  type ClinicPoint,
+  type PractitionerGeoRow,
+} from "@/lib/maps/clinic-locations";
+import { isRadiusKm } from "@/lib/maps/radius";
 
 export interface PractitionerSearchParams {
   search?: string;
@@ -24,6 +32,12 @@ export interface PractitionerSearchParams {
    */
   packageId?: string;
   city?: string;
+  /**
+   * QA 2026-09-28 §4 — with a city, widens the search to clinics within this
+   * many km of the city's centre (5 / 10 / 20 / 50). Ignored without the Maps
+   * key, where the city filter stays an exact match.
+   */
+  radiusKm?: number;
   gender?: string;
   language?: string;
   minPrice?: number;
@@ -188,8 +202,21 @@ export async function searchPractitioners(
     .eq("verification_status", "approved")
     .eq("is_publicly_visible", true);
 
+  // QA 2026-09-28 §4 — city + radius. Resolved to the ids of practitioners
+  // with a clinic inside the circle; if the city can't be placed (no key, an
+  // unknown name) it falls back to the exact city match below.
+  let radiusIds: string[] | null = null;
+  if (params.city && isRadiusKm(params.radiusKm) && isGeocodingEnabled()) {
+    const centre = await geocodeCity(params.city);
+    radiusIds = centre ? await practitionerIdsWithin(centre, params.radiusKm) : null;
+    if (radiusIds && radiusIds.length === 0) {
+      return { practitioners: [], total: 0, page, totalPages: 0 };
+    }
+    if (radiusIds) query = query.in("id", radiusIds);
+  }
+
   // Filter by city
-  if (params.city) {
+  if (params.city && !radiusIds) {
     query = query.eq("city", params.city);
   }
 
@@ -253,6 +280,9 @@ export async function searchPractitioners(
     }
 
     query = query.eq("package_model_enabled", true);
+    // Agreement §3.1 — the switch above is only the therapist's request; Heali
+    // has to have approved them for the packages track too (lib/tracks.ts).
+    query = query.eq("package_track_approved", true);
 
     const packageDomainIds = (pkg.domain_ids as string[] | null) ?? [];
     if (packageDomainIds.length > 0) {
@@ -327,7 +357,7 @@ export async function searchPractitioners(
       availability: availabilityMap.get(p.id as string) ?? null,
       isRecommended: Boolean(p.is_recommended),
       bio: (p.bio as string) ?? "",
-      image: (p.profile_photo_url as string) ?? "/images/practitioners/practitioner-1.jpg",
+      image: (p.profile_photo_url as string) ?? "",
       languages: (p.languages as string[]) ?? [],
     };
   });
@@ -407,5 +437,57 @@ export async function fetchFilterOptions() {
     })
   );
 
-  return { domains, cities, priceRange, packages };
+  // QA 2026-09-28 §4 — the radius filter and the map need the server-side
+  // Maps key; without it the page behaves exactly as before.
+  const geoEnabled = isGeocodingEnabled();
+
+  return { domains, cities, priceRange, packages, geoEnabled };
+}
+
+/** Enough for a city-wide map without turning one request into a crawl. */
+const MAP_RESULT_LIMIT = 200;
+
+export interface PractitionerMapItem extends PractitionerListItem {
+  points: ClinicPoint[];
+}
+
+export interface PractitionerMapResult {
+  practitioners: PractitionerMapItem[];
+  /** The searched city's centre, to frame the map on when there are no pins. */
+  centre: GeoPoint | null;
+  /** How many matched the filters — can exceed what is pinned. */
+  total: number;
+}
+
+/**
+ * The map view on /discovery — QA 2026-09-28 §4. Same filters and the same
+ * result set as the list (it goes through searchPractitioners), without the
+ * paging, plus where each practitioner's clinics are.
+ */
+export async function fetchPractitionerMap(
+  params: PractitionerSearchParams = {}
+): Promise<PractitionerMapResult> {
+  if (!isGeocodingEnabled()) return { practitioners: [], centre: null, total: 0 };
+
+  const [result, centre] = await Promise.all([
+    searchPractitioners({ ...params, page: 1, limit: MAP_RESULT_LIMIT }),
+    params.city ? geocodeCity(params.city) : Promise.resolve(null),
+  ]);
+  const ids = result.practitioners.map((p) => p.id);
+  if (ids.length === 0) return { practitioners: [], centre, total: result.total };
+
+  // Clinic columns stay out of the list query; only the map needs them.
+  const { data: geoRows } = await createAdminClient()
+    .from("practitioner_profiles")
+    .select("id, city, clinic_cities, clinic_addresses")
+    .in("id", ids);
+  const points = await practitionerPoints((geoRows ?? []) as PractitionerGeoRow[]);
+
+  return {
+    practitioners: result.practitioners
+      .map((p) => ({ ...p, points: points.get(p.id) ?? [] }))
+      .filter((p) => p.points.length > 0),
+    centre,
+    total: result.total,
+  };
 }

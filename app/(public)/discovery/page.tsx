@@ -1,15 +1,19 @@
 "use client";
 
-import { Suspense, useState, useCallback } from "react";
+import { Suspense, useState, useCallback, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
-import { SlidersHorizontal, ChevronDown } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { SlidersHorizontal, ChevronDown, LayoutGrid, Map as MapIcon } from "lucide-react";
 import { PractitionerCard, type PractitionerCardData } from "@/components/shared/practitioner-card";
 import { DiscoveryFilters, type FilterValues } from "@/components/shared/discovery-filters";
+import { PractitionerMap } from "@/components/shared/practitioner-map";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { usePractitioners, useFilterOptions } from "@/lib/queries/practitioners";
-import type { PractitionerSearchParams } from "./actions";
+import { MAPS_BROWSER_KEY } from "@/lib/maps/google-maps-loader";
+import { cn } from "@/lib/utils";
+import { fetchPractitionerMap, type PractitionerSearchParams } from "./actions";
 import { useTranslations } from "next-intl";
 
 const SORT_OPTIONS = [
@@ -21,6 +25,7 @@ const SORT_OPTIONS = [
 
 function DiscoveryContent() {
   const t = useTranslations("discovery");
+  const tPlus = useTranslations("sitePlus.discovery");
   // #17 — the same list serves two entry points, so the heading has to say
   // which one you came through. `?matched=1` is set by the questionnaire
   // results link; arriving from the nav leaves it off.
@@ -56,9 +61,23 @@ function DiscoveryContent() {
     packageId: initialPackageId,
   };
   const [showMobileFilters, setShowMobileFilters] = useState(false);
+  // QA 2026-09-28 §4 — list or map. The map needs the server key (geocoding)
+  // and the browser key (the Maps JS API); without both the toggle never shows.
+  const [view, setView] = useState<"list" | "map">("list");
 
   const { data, isLoading } = usePractitioners(searchParams);
   const { data: filterOptions } = useFilterOptions();
+  const geoEnabled = filterOptions?.geoEnabled ?? false;
+  const mapAvailable = geoEnabled && Boolean(MAPS_BROWSER_KEY);
+  const showMap = mapAvailable && view === "map";
+
+  // Same filters as the list, without paging — the map shows every match.
+  const mapParams = useMemo(() => ({ ...searchParams, page: 1, limit: undefined }), [searchParams]);
+  const { data: mapData, isLoading: isMapLoading } = useQuery({
+    queryKey: ["practitioner-map", mapParams],
+    queryFn: () => fetchPractitionerMap(mapParams),
+    enabled: showMap,
+  });
 
   const practitioners = data?.practitioners ?? [];
   const total = data?.total ?? 0;
@@ -80,6 +99,7 @@ function DiscoveryContent() {
           ? filters.maxPrice
           : undefined,
       minRating: filters.minRating > 0 ? filters.minRating : undefined,
+      radiusKm: filters.city && filters.radiusKm > 0 ? filters.radiusKm : undefined,
       page: 1,
     }));
   }, [filterOptions?.priceRange?.max]);
@@ -148,6 +168,16 @@ function DiscoveryContent() {
             </select>
             <ChevronDown className="absolute top-1/2 left-3 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
           </div>
+
+          {mapAvailable && (
+            <ViewToggle
+              view={view}
+              onChange={setView}
+              listLabel={tPlus("viewList")}
+              mapLabel={tPlus("viewMap")}
+              groupLabel={tPlus("viewToggleLabel")}
+            />
+          )}
         </div>
 
         {/* Mobile filter overlay */}
@@ -163,6 +193,7 @@ function DiscoveryContent() {
                 initialValues={initialFilterValues}
                 isMobile
                 onClose={() => setShowMobileFilters(false)}
+                geoEnabled={geoEnabled}
               />
             </div>
           </div>
@@ -189,18 +220,39 @@ function DiscoveryContent() {
                   </button>
                 ))}
               </div>
-              <span className="text-[14px] text-muted-foreground">{total} {t("results")}</span>
+              <div className="flex items-center gap-3">
+                <span className="text-[14px] text-muted-foreground">{total} {t("results")}</span>
+                {mapAvailable && (
+                  <ViewToggle
+                    view={view}
+                    onChange={setView}
+                    listLabel={tPlus("viewList")}
+                    mapLabel={tPlus("viewMap")}
+                    groupLabel={tPlus("viewToggleLabel")}
+                  />
+                )}
+              </div>
             </div>
 
+            {/* QA 2026-09-28 §4 — map view: same filters, every match pinned */}
+            {showMap && (
+              <PractitionerMap
+                practitioners={mapData?.practitioners ?? []}
+                centre={mapData?.centre ?? null}
+                radiusKm={searchParams.radiusKm}
+                isLoading={isMapLoading}
+              />
+            )}
+
             {/* Loading */}
-            {isLoading && (
+            {!showMap && isLoading && (
               <div className="flex items-center justify-center py-20">
                 <Spinner />
               </div>
             )}
 
             {/* Results grid */}
-            {!isLoading && practitioners.length > 0 && (
+            {!showMap && !isLoading && practitioners.length > 0 && (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
                   {practitioners.map((p) => (
@@ -258,7 +310,7 @@ function DiscoveryContent() {
             )}
 
             {/* Empty state */}
-            {!isLoading && practitioners.length === 0 && (
+            {!showMap && !isLoading && practitioners.length === 0 && (
               <EmptyState
                 title={t("emptyTitle")}
                 description={t("emptyBody")}
@@ -276,11 +328,52 @@ function DiscoveryContent() {
                 priceRange={filterOptions?.priceRange}
                 onApply={handleFilterApply}
                 initialValues={initialFilterValues}
+                geoEnabled={geoEnabled}
               />
             </div>
           </aside>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** List / map switch — two pressed-state buttons, shown only when the map can load. */
+function ViewToggle({
+  view,
+  onChange,
+  listLabel,
+  mapLabel,
+  groupLabel,
+}: {
+  view: "list" | "map";
+  onChange: (view: "list" | "map") => void;
+  listLabel: string;
+  mapLabel: string;
+  groupLabel: string;
+}) {
+  const options = [
+    { value: "list" as const, label: listLabel, icon: LayoutGrid },
+    { value: "map" as const, label: mapLabel, icon: MapIcon },
+  ];
+  return (
+    <div role="group" aria-label={groupLabel} className="flex shrink-0 rounded-full border border-border bg-white p-1">
+      {options.map(({ value, label, icon: Icon }) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={view === value}
+          onClick={() => onChange(value)}
+          className={cn(
+            "flex h-[34px] items-center gap-1.5 rounded-full px-3 text-[14px] transition-colors",
+            view === value ? "bg-primary text-white" : "text-black hover:bg-muted"
+          )}
+        >
+          <Icon className="size-4" aria-hidden />
+          <span className="hidden sm:inline">{label}</span>
+          <span className="sr-only sm:hidden">{label}</span>
+        </button>
+      ))}
     </div>
   );
 }

@@ -22,9 +22,20 @@ interface NotificationsPanelProps {
   role: NotificationAudience;
 }
 
+/** A booking outcome report's kind, as stored — anything else reads as "attended". */
+function outcomeKind(value: unknown): "attended" | "no_show" | "late_cancel" {
+  return value === "no_show" || value === "late_cancel" ? value : "attended";
+}
+
 export function NotificationsPanel({ open, onClose, userId, role }: NotificationsPanelProps) {
   const t = useTranslations("notifications");
+  const tPlus = useTranslations("adminPlus");
   const locale = useLocale();
+  // Booking lifecycle notices — Terms §5, §6, §10 / Agreement §4, §7, §8.
+  const tLife = useTranslations("bookingLifecycle.notifications");
+  // Package sharing and cancellation — Terms §8.5, §8.6, §9.
+  const tPkg = useTranslations("packagesPlus");
+  const tCommon = useTranslations("common");
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   // Captured when the list loads rather than read during render: Date.now() in
@@ -172,6 +183,112 @@ export function NotificationsPanel({ open, onClose, userId, role }: Notification
           }),
           href: "/admin/treatments",
         };
+      // Terms §5.2 — a request unanswered for 24 hours lapsed. One row per
+      // reader, each worded for them.
+      case "booking_expired":
+        return {
+          title: tLife("expiredTitle"),
+          description: tLife("expiredDescription", {
+            name: String(payload.practitionerName || t("defaultPractitionerName")),
+            date: String(payload.scheduledDate ?? ""),
+            time: String(payload.scheduledTime ?? ""),
+          }),
+          href: String(payload.discoveryPath ?? "/discovery"),
+        };
+      case "booking_expired_practitioner":
+        return {
+          title: tLife("expiredPractitionerTitle"),
+          description: tLife("expiredPractitionerDescription", {
+            name: String(payload.patientName || t("defaultPatientName")),
+            date: String(payload.scheduledDate ?? ""),
+            time: String(payload.scheduledTime ?? ""),
+          }),
+          href: "/dashboard",
+        };
+      case "booking_expired_admin":
+        return {
+          title: tLife("expiredAdminTitle"),
+          description: tLife("expiredAdminDescription", {
+            practitioner: String(payload.practitionerName || t("defaultPractitionerName")),
+            patient: String(payload.patientName || t("defaultPatientName")),
+            date: String(payload.scheduledDate ?? ""),
+            time: String(payload.scheduledTime ?? ""),
+          }),
+          href: "/admin/treatments",
+        };
+      // Terms §10 — the patient cancelled; a late one is still paid once approved.
+      case "booking_canceled_by_patient":
+        return {
+          title: payload.late ? tLife("lateCanceledByPatientTitle") : tLife("canceledByPatientTitle"),
+          description: tLife(
+            payload.late ? "lateCanceledByPatientDescription" : "canceledByPatientDescription",
+            {
+              name: String(payload.patientName || t("defaultPatientName")),
+              date: String(payload.scheduledDate ?? ""),
+              time: String(payload.scheduledTime ?? ""),
+            }
+          ),
+          href: "/dashboard",
+        };
+      // Terms §10.4 — the therapist cancelled a confirmed session.
+      case "booking_canceled_by_practitioner":
+        return {
+          title: tLife("canceledByPractitionerTitle"),
+          description: tLife("canceledByPractitionerDescription", {
+            name: String(payload.practitionerName || t("defaultPractitionerName")),
+            date: String(payload.scheduledDate ?? ""),
+            time: String(payload.scheduledTime ?? ""),
+          }),
+          href: String(payload.discoveryPath ?? "/discovery"),
+        };
+      case "booking_canceled_by_practitioner_admin":
+        return {
+          title: tLife("canceledByPractitionerAdminTitle"),
+          description: tLife("canceledByPractitionerAdminDescription", {
+            practitioner: String(payload.practitionerName || t("defaultPractitionerName")),
+            patient: String(payload.patientName || t("defaultPatientName")),
+            date: String(payload.scheduledDate ?? ""),
+            time: String(payload.scheduledTime ?? ""),
+          }),
+          href: "/admin/treatments",
+        };
+      // Terms §6.2 / Agreement §7.2, §8.2 — outcome reports and their review.
+      case "outcome_report_submitted":
+        return {
+          title: tLife("reportSubmittedTitle"),
+          description: tLife(`reportSubmitted.${outcomeKind(payload.kind)}`, {
+            practitioner: String(payload.practitionerName || t("defaultPractitionerName")),
+            patient: String(payload.patientName || t("defaultPatientName")),
+            date: String(payload.scheduledDate ?? ""),
+          }),
+          href: "/admin/pending#outcome-reports",
+        };
+      case "outcome_report_reviewed": {
+        const approved = payload.decision === "approved";
+        const summary = tLife(
+          `${approved ? "reportApproved" : "reportRejected"}.${outcomeKind(payload.kind)}`,
+          {
+            patient: String(payload.patientName || t("defaultPatientName")),
+            date: String(payload.scheduledDate ?? ""),
+          }
+        );
+        return {
+          title: approved ? tLife("reportApprovedTitle") : tLife("reportRejectedTitle"),
+          description: payload.note
+            ? `${summary} ${tLife("reviewNote", { note: String(payload.note) })}`
+            : summary,
+          href: "/dashboard",
+        };
+      }
+      case "booking_no_show_recorded":
+        return {
+          title: tLife("noShowRecordedTitle"),
+          description: tLife("noShowRecordedDescription", {
+            name: String(payload.practitionerName || t("defaultPractitionerName")),
+            date: String(payload.scheduledDate ?? ""),
+          }),
+          href: "/my-treatments",
+        };
       case "practitioner_approval_stale":
         return {
           title: t("approvalStaleTitle"),
@@ -215,6 +332,97 @@ export function NotificationsPanel({ open, onClose, userId, role }: Notification
             count: String(payload.employeeCount ?? ""),
           }),
           href: "/admin/organizations",
+        };
+      // Agreement §7.4 — a session's payout withheld while Heali looks into it,
+      // and released again.
+      case "payout_hold_added":
+        return {
+          title: tPlus("notifications.holdAddedTitle"),
+          description: tPlus("notifications.holdAddedDescription", {
+            date: String(payload.scheduledDate ?? ""),
+            reason: String(payload.reason ?? ""),
+          }),
+          href: "/income",
+        };
+      case "payout_hold_released":
+        return {
+          title: tPlus("notifications.holdReleasedTitle"),
+          description: tPlus("notifications.holdReleasedDescription", {
+            date: String(payload.scheduledDate ?? ""),
+          }),
+          href: "/income",
+        };
+      // Agreement §7.5 — an offset against the next payment, and its withdrawal.
+      case "payout_offset_added":
+        return {
+          title: tPlus("notifications.offsetAddedTitle"),
+          description: tPlus("notifications.offsetAddedDescription", {
+            amount: String(payload.amount ?? ""),
+            reason: String(payload.reason ?? ""),
+          }),
+          href: "/income",
+        };
+      case "payout_offset_released":
+        return {
+          title: tPlus("notifications.offsetReleasedTitle"),
+          description: tPlus("notifications.offsetReleasedDescription", {
+            amount: String(payload.amount ?? ""),
+          }),
+          href: "/income",
+        };
+      // Agreement §3.1–3.2 — Heali approved or removed a track.
+      case "track_updated": {
+        const track = payload.track === "package" ? "package" : "private";
+        const state = payload.approved ? "On" : "Off";
+        return {
+          title: tPlus("notifications.trackTitle"),
+          description: tPlus(`notifications.${track}Track${state}`),
+          href: String(payload.actionUrl ?? "/profile"),
+        };
+      }
+      // Terms §8.5 — a family member shared their package with this reader.
+      case "package_shared":
+        return {
+          title: tPkg("notifSharedTitle"),
+          description: tPkg("notifSharedDescription", {
+            name: String(payload.holderName || tPkg("familyMemberFallback")),
+            packageName: String(payload.packageName ?? ""),
+          }),
+          href: "/wallet",
+        };
+      // Terms §9 — a package cancellation waits for the team.
+      case "package_cancellation_requested":
+        return {
+          title: tPkg("notifCancelRequestedTitle"),
+          description: tPkg("notifCancelRequestedDescription", {
+            name: String(payload.requesterName || t("defaultPatientName")),
+            packageName: String(payload.packageName ?? ""),
+            amount: String(payload.amount ?? ""),
+          }),
+          href: "/admin/refund-requests",
+        };
+      // Terms §8.6 — worded for whoever reads it: the payer (the refund is
+      // theirs), the requester, or a gift's recipient the buyer cancelled on.
+      case "package_cancellation_approved":
+        return {
+          title: tPkg("notifCancelApprovedTitle"),
+          description: payload.canceledByBuyer
+            ? tPkg("notifCancelApprovedByBuyer", { packageName: String(payload.packageName ?? "") })
+            : payload.isPayer
+              ? tPkg("notifCancelApprovedPayer", {
+                  packageName: String(payload.packageName ?? ""),
+                  amount: String(payload.amount ?? ""),
+                })
+              : tPkg("notifCancelApprovedRequester", { packageName: String(payload.packageName ?? "") }),
+          href: "/wallet",
+        };
+      case "package_cancellation_rejected":
+        return {
+          title: tPkg("notifCancelRejectedTitle"),
+          description: tPkg("notifCancelRejectedDescription", {
+            packageName: String(payload.packageName ?? ""),
+          }),
+          href: "/wallet",
         };
       default:
         // A type nobody has written a case for yet. Showing the raw identifier
@@ -272,8 +480,8 @@ export function NotificationsPanel({ open, onClose, userId, role }: Notification
             <Bell className="size-5 text-black" />
             <h2 className="text-[20px] font-bold text-black">{t("title")}</h2>
           </div>
-          <button onClick={onClose}>
-            <X className="size-5 text-muted-foreground" />
+          <button type="button" onClick={onClose} aria-label={tCommon("close")}>
+            <X className="size-5 text-muted-foreground" aria-hidden />
           </button>
         </div>
 

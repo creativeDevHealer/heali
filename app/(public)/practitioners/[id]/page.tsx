@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Star, Globe, MessageSquare, Wallet, ArrowRight, Heart, Edit, Trophy, Navigation, ShieldCheck } from "lucide-react";
+import { Star, Globe, MessageSquare, Wallet, ArrowRight, Heart, Edit, Trophy, Navigation, ShieldCheck, Sparkles } from "lucide-react";
 import { PractitionerCard, type PractitionerCardData } from "@/components/shared/practitioner-card";
 import { StartConversationButton } from "@/components/messaging/start-conversation-button";
-import { firstNameOf } from "@/lib/utils/names";
+import { firstNameOf, initialsOf } from "@/lib/utils/names";
 import { generateWazeLink } from "@/lib/utils/calendar-link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { TrackOnMount } from "@/components/analytics/track-on-mount";
@@ -56,6 +56,7 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
   const similar = await fetchSimilarPractitioners(id, practitioner.domainIds);
 
   const t = await getTranslations("profile");
+  const tOptions = await getTranslations("bookingOptions");
   // Review dates follow the reading language, not the site's default.
   const dateLocale = (await getLocale()) === "he" ? "he-IL" : "en-GB";
   const pricingLabel =
@@ -87,12 +88,21 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
             <div className="flex flex-col sm:flex-row gap-6 items-start mb-10">
               {/* Photo */}
               <div className="relative w-[140px] h-[140px] sm:w-[181px] sm:h-[181px] rounded-[22px] overflow-hidden border-2 border-[#e5e5e5] shrink-0">
-                <Image
-                  src={practitioner.image}
-                  alt={practitioner.name}
-                  fill
-                  className="object-cover"
-                />
+                {practitioner.image ? (
+                  <Image
+                    src={practitioner.image}
+                    alt={practitioner.name}
+                    fill
+                    className="object-cover"
+                  />
+                ) : (
+                  <div
+                    aria-hidden
+                    className="flex h-full w-full items-center justify-center bg-primary/10 text-[48px] font-semibold text-primary"
+                  >
+                    {initialsOf(practitioner.name)}
+                  </div>
+                )}
               </div>
 
               {/* Info */}
@@ -107,6 +117,13 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
                     <div className="flex items-center gap-1 bg-[#e9deff] rounded-full px-3 py-1">
                       <Trophy className="size-3 text-[#7c4dff]" />
                       <span className="text-[12px] text-[#7c4dff] font-medium">{t("recommended")}</span>
+                    </div>
+                  )}
+                  {/* Terms §11.1 — a spa venue, whose own terms apply */}
+                  {practitioner.isSpa && (
+                    <div className="flex items-center gap-1 bg-primary/10 rounded-full px-3 py-1">
+                      <Sparkles className="size-3 text-primary" />
+                      <span className="text-[12px] text-primary font-medium">{tOptions("spaBadge")}</span>
                     </div>
                   )}
                   {practitioner.isHighlyRated && (
@@ -165,6 +182,10 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
                           <Wallet className="size-4 text-primary" />
                           <span>
                             {o.treatmentType}: {o.price}₪ {pricingLabel}
+                            {/* Terms §4 — the session length, before booking */}
+                            <span className="text-muted-foreground">
+                              {" "}· {tOptions("minutesValue", { minutes: o.durationMinutes })}
+                            </span>
                             {o.specialties.length > 0 && (
                               <span className="text-muted-foreground"> · {o.specialties.join(", ")}</span>
                             )}
@@ -216,6 +237,18 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
                 <h2 className="text-[22px] sm:text-[26px] font-medium text-black mb-4">{t("aboutMe")}</h2>
                 <p className="text-[16px] font-light text-[#9f9f9f] leading-relaxed whitespace-pre-line">
                   {practitioner.bio}
+                </p>
+              </section>
+            )}
+
+            {/* Terms §11.1 — the spa's own terms, which the patient accepts
+                when booking */}
+            {practitioner.isSpa && practitioner.spaTerms && (
+              <section className="mb-10">
+                <h2 className="text-[22px] sm:text-[26px] font-medium text-black mb-2">{tOptions("venueTermsTitle")}</h2>
+                <p className="text-[14px] text-muted-foreground mb-3">{tOptions("venueTermsIntro")}</p>
+                <p className="text-[15px] font-light text-[#575757] leading-relaxed whitespace-pre-line rounded-[8px] border border-border-input bg-white p-4">
+                  {practitioner.spaTerms}
                 </p>
               </section>
             )}
@@ -378,6 +411,12 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
                   <span className="text-accent mt-0.5">✓</span>
                   <span>{t("trustCancellation")}</span>
                 </div>
+                {practitioner.isSpa && (
+                  <div className="flex items-start gap-2">
+                    <span className="text-accent mt-0.5">✓</span>
+                    <span>{tOptions("venueCancellationNote")}</span>
+                  </div>
+                )}
               </div>
             </div>
           </aside>

@@ -12,3 +12,17 @@
 export function firstNameOf(fullName: string): string {
   return fullName.trim().split(/\s+/)[0] ?? fullName;
 }
+
+/**
+ * Up to two initials for a therapist with no profile photo. Better than the
+ * stock portrait the cards used to fall back to, which put a stranger's face
+ * on a real therapist's card (QA, 2026-09-28).
+ */
+export function initialsOf(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "";
+  return parts
+    .slice(0, 2)
+    .map((part) => [...part][0] ?? "")
+    .join("");
+}

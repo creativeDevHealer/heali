@@ -2,9 +2,6 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sendEmail } from "@/lib/email/client";
-import { packageGiftEmail } from "@/lib/email/package-templates";
-import { localeForEmail } from "@/lib/email/locale";
 import {
   TAXONOMY_NAME_COLUMNS,
   localisedName,
@@ -13,9 +10,24 @@ import {
   localisedSnapshotName,
 } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
-import { parseScope, type ScopeOptionGroup } from "./constants";
+import {
+  MAX_PACKAGE_SESSIONS,
+  isValidSessionCount,
+  minSessionsOf,
+  type ScopeOptionGroup,
+} from "./constants";
+import { scopeSnapshot } from "@/lib/packages/scope";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getLocale, getTranslations } from "next-intl/server";
+import { isCardcomEnabled } from "@/lib/payments/cardcom";
+import { startPackageCheckout } from "@/lib/payments/package-payments";
+import {
+  fulfilGiftPurchase,
+  fulfilPackagePurchase,
+  purchaseAmount,
+  type ValidatedGift,
+  type ValidatedPurchase,
+} from "@/lib/packages/fulfil";
 
 interface ActionResult {
   success: boolean;
@@ -23,70 +35,35 @@ interface ActionResult {
 }
 
 /**
- * The package's specialty limit, copied onto a purchase or gift — admin
- * requirements 2026-09. Only included when the catalogue row carries the
- * column, so a write can't fail on a database the migration hasn't reached.
+ * How many sessions this purchase is for — client notes 2026-09-28 §2: the
+ * buyer chooses, from the admin's minimum up. (This reverses 2026-09-14's "a
+ * package is sold with exactly the sessions the admin set"; the 09-28 notes
+ * are newer.) Checked here, never trusted from the dialog. An older client that
+ * sends no count buys the minimum.
  */
-function specialtySnapshot(pkg: Record<string, unknown>): { specialty_ids?: string[] } {
-  return Array.isArray(pkg.specialty_ids) ? { specialty_ids: pkg.specialty_ids as string[] } : {};
+function chosenSessions(pkg: Record<string, unknown>, requested: number | undefined): number | null {
+  const min = minSessionsOf(pkg);
+  const count = requested ?? min;
+  return isValidSessionCount(count, min) ? count : null;
 }
 
-type ScopeSnapshot = { domain_ids: string[]; specialty_ids?: string[] };
-
-/**
- * What a purchase or gift can be redeemed for. A regular package copies its
- * own limits. A "customer chooses" package (client, 2026-09-14 — the Starter
- * package) takes the field picked at checkout, checked here against the live
- * taxonomy so a forged value can't name something that doesn't exist.
- */
-async function scopeSnapshot(
-  pkg: Record<string, unknown>,
-  choice: string | undefined
-): Promise<ScopeSnapshot | "required" | "invalid"> {
-  if (!pkg.buyer_chooses_scope) {
-    return { domain_ids: (pkg.domain_ids as string[]) ?? [], ...specialtySnapshot(pkg) };
-  }
-  if (!choice) return "required";
-  const parsed = parseScope(choice);
-  if (!parsed) return "invalid";
-  // Heali All — open to every therapist, like the catalogue's own Heali All.
-  if (parsed.kind === "all") return { domain_ids: [], specialty_ids: [] };
-
-  const admin = createAdminClient();
-  if (parsed.kind === "domain") {
-    const { data } = await admin
-      .from("treatment_domains")
-      .select("id")
-      .eq("id", parsed.id)
-      .eq("is_active", true)
-      .maybeSingle();
-    return data ? { domain_ids: [parsed.id], specialty_ids: [] } : "invalid";
-  }
-  const { data } = await admin
-    .from("specialties")
-    .select("id, domain_id")
-    .eq("id", parsed.id)
-    .eq("is_active", true)
-    .maybeSingle();
-  return data
-    ? { domain_ids: data.domain_id ? [data.domain_id as string] : [], specialty_ids: [parsed.id] }
-    : "invalid";
-}
-
-/**
- * A package is sold with exactly the sessions the admin set on it — there is
- * no minimum and the buyer doesn't pick a number (client, 2026-09-14).
- */
-function sessionsOf(pkg: Record<string, unknown>): number | null {
-  const sessions = Number(pkg.num_treatments);
-  return Number.isInteger(sessions) && sessions > 0 ? sessions : null;
+/** The counts a buyer may choose, for the error that names them. */
+function sessionRange(pkg: Record<string, unknown>): { min: number; max: number } {
+  const min = minSessionsOf(pkg);
+  return { min, max: Math.max(min, MAX_PACKAGE_SESSIONS) };
 }
 
 export interface PackageCard {
   id: string;
   name: string;
   description: string;
+  /**
+   * The package's headline size — the minimum since 2026-09-28, which is what
+   * the cards elsewhere (the homepage teaser) show.
+   */
   numTreatments: number;
+  /** The fewest sessions the buyer may choose (client notes 2026-09-28 §2). */
+  minSessions: number;
   pricePerTreatment: number;
   gradientTheme: string;
   domainIds: string[];
@@ -109,6 +86,8 @@ export interface OwnedPackage {
   isOpen: boolean;
   source: string;
   createdAt: string;
+  /** Cancelled and refunded (Terms §9) — shown, but no longer usable. */
+  canceled: boolean;
 }
 
 /** P60 — every package the admin defined, with its treatment types resolved. */
@@ -139,7 +118,8 @@ export async function fetchPackageCatalogue(): Promise<PackageCard[]> {
       id: p.id as string,
       name: display.name,
       description: display.description,
-      numTreatments: Number(p.num_treatments) || 0,
+      numTreatments: minSessionsOf(p),
+      minSessions: minSessionsOf(p),
       pricePerTreatment: Number(p.price_per_treatment) || 0,
       gradientTheme: (p.gradient_theme as string) ?? "teal",
       domainIds,
@@ -222,6 +202,7 @@ export async function fetchMyPackages(): Promise<OwnedPackage[]> {
       isOpen: domainIds.length === 0 && specialtyIds.length === 0,
       source: p.source as string,
       createdAt: p.created_at as string,
+      canceled: Boolean(p.canceled_at),
     };
   });
 }
@@ -229,18 +210,21 @@ export async function fetchMyPackages(): Promise<OwnedPackage[]> {
 /**
  * P62 — buy a package for yourself.
  *
- * The catalogue row supplies the price, the number of sessions and what the
- * package can be redeemed for (or, for a "customer chooses" package, the field
- * picked at checkout). Copying them onto the purchase means a later catalogue
- * edit can't change what this patient holds (P60.1).
+ * The catalogue row supplies the price, the minimum and what the package can
+ * be redeemed for (or, for a "customer chooses" package, the field picked at
+ * checkout); the buyer supplies how many sessions, from that minimum up
+ * (client notes 2026-09-28 §2). Copying them onto the purchase means a later
+ * catalogue edit can't change what this patient holds (P60.1).
  *
- * Payment is not charged here — CardCom is not wired for patient purchases yet,
- * so the package is granted and the charge is the outstanding integration.
+ * With CardCom on, this returns the payment page and the package is added only
+ * once CardCom confirms the charge; with it off, the package is granted at once.
  */
 export async function purchasePackage(
   packageId: string,
-  scope?: string
-): Promise<ActionResult & { patientPackageId?: string }> {
+  scope?: string,
+  /** How many sessions — at least the package's minimum. */
+  sessionCount?: number
+): Promise<ActionResult & { patientPackageId?: string; redirectUrl?: string }> {
   const t = await getTranslations("actionErrors");
   const tPackages = await getTranslations("packages");
   const supabase = await createClient();
@@ -259,40 +243,57 @@ export async function purchasePackage(
     .maybeSingle();
   if (!pkg) return { success: false, error: t("packageNotFound") };
 
-  const sessions = sessionsOf(pkg);
-  if (!sessions) return { success: false, error: t("packagePurchaseFailed") };
+  const sessions = chosenSessions(pkg, sessionCount);
+  if (!sessions) {
+    const tPlus = await getTranslations("packagesPlus");
+    return { success: false, error: tPlus("invalidSessionCount", sessionRange(pkg)) };
+  }
 
   const limits = await scopeSnapshot(pkg, scope);
   if (limits === "required") return { success: false, error: tPackages("scopeRequired") };
   if (limits === "invalid") return { success: false, error: tPackages("scopeInvalid") };
 
-  const { data: created, error } = await admin
-    .from("patient_packages")
-    .insert({
-      patient_id: user.id,
-      package_id: pkg.id,
-      package_name: pkg.name,
-      ...limits,
-      total_sessions: sessions,
-      remaining_sessions: sessions,
-      price_per_session: Number(pkg.price_per_treatment),
-      source: "self",
-    })
-    .select("id")
-    .single();
+  const { data: buyer } = await admin
+    .from("users")
+    .select("full_name, email")
+    .eq("id", user.id)
+    .maybeSingle();
+  const purchase: ValidatedPurchase = {
+    buyerId: user.id,
+    buyerEmail: (buyer?.email as string | undefined) ?? user.email ?? null,
+    buyerFullName:
+      (buyer?.full_name as string | undefined) ??
+      (user.user_metadata?.full_name as string | undefined) ??
+      null,
+    pkg,
+    limits,
+    sessions,
+  };
 
-  if (error || !created) {
-    console.error("[purchasePackage] insert failed:", error);
-    return { success: false, error: t("packagePurchaseFailed") };
+  // Client notes 2026-09-17 — with CardCom on, the package is created only once
+  // the charge is confirmed (lib/payments/package-payments.ts).
+  if (isCardcomEnabled()) {
+    const checkout = await startPackageCheckout({
+      checkout: { kind: "self", payload: purchase },
+      amount: purchaseAmount(pkg, sessions),
+      productName: `${pkg.name as string} · ${sessions}`,
+      customer: { fullName: purchase.buyerFullName ?? "", email: purchase.buyerEmail ?? "" },
+    });
+    if ("error" in checkout) return { success: false, error: t("packagePurchaseFailed") };
+    return { success: true, redirectUrl: checkout.url };
   }
 
-  return { success: true, patientPackageId: created.id as string };
+  const createdId = await fulfilPackagePurchase(purchase);
+  if (!createdId) return { success: false, error: t("packagePurchaseFailed") };
+  return { success: true, patientPackageId: createdId };
 }
 
 export interface GiftPackageInput {
   packageId: string;
   /** The field picked at checkout — "customer chooses" packages only. */
   scope?: string;
+  /** How many sessions — at least the package's minimum (2026-09-28 §2). */
+  sessions?: number;
   recipientName: string;
   deliveryMethod: "email" | "sms";
   recipientContact: string;
@@ -316,7 +317,9 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
  * their name and email instead. Only the recipient ever needs an account, and
  * only when they come to use the sessions.
  */
-export async function giftPackage(input: GiftPackageInput): Promise<ActionResult> {
+export async function giftPackage(
+  input: GiftPackageInput
+): Promise<ActionResult & { redirectUrl?: string }> {
   const t = await getTranslations("actionErrors");
   const tPackages = await getTranslations("packages");
   const supabase = await createClient();
@@ -361,70 +364,53 @@ export async function giftPackage(input: GiftPackageInput): Promise<ActionResult
     .maybeSingle();
   if (!pkg) return { success: false, error: t("packageNotFound") };
 
-  const sessions = sessionsOf(pkg);
-  if (!sessions) return { success: false, error: t("giftSendFailed") };
+  const sessions = chosenSessions(pkg, input.sessions);
+  if (!sessions) {
+    const tPlus = await getTranslations("packagesPlus");
+    return { success: false, error: tPlus("invalidSessionCount", sessionRange(pkg)) };
+  }
 
   const limits = await scopeSnapshot(pkg, input.scope);
   if (limits === "required") return { success: false, error: tPackages("scopeRequired") };
   if (limits === "invalid") return { success: false, error: tPackages("scopeInvalid") };
 
-  const { data: gift, error } = await admin
-    .from("package_gifts")
-    .insert({
-      buyer_id: user?.id ?? null,
-      buyer_name: user ? null : buyerName,
-      buyer_email: user ? null : buyerEmail,
-      package_id: pkg.id,
-      package_name: pkg.name,
-      ...limits,
-      sessions,
-      price_per_session: Number(pkg.price_per_treatment),
-      recipient_name: recipientName,
-      delivery_method: input.deliveryMethod,
-      recipient_contact: contact,
-      send_on: input.sendOn,
-      sent_at: input.sendOn ? null : new Date().toISOString(),
-      personal_message: input.personalMessage.trim() || null,
-    })
-    .select("id, claim_token")
-    .single();
+  const { data: buyer } = user
+    ? await admin.from("users").select("full_name, email").eq("id", user.id).maybeSingle()
+    : { data: null };
+  const gift: ValidatedGift = {
+    buyerId: user?.id ?? null,
+    guestName: user ? null : buyerName,
+    guestEmail: user ? null : buyerEmail,
+    buyerEmail: user ? ((buyer?.email as string | undefined) ?? user.email ?? null) : buyerEmail,
+    buyerFullName: user
+      ? ((buyer?.full_name as string | undefined) ??
+        (user.user_metadata?.full_name as string | undefined) ??
+        null)
+      : buyerName,
+    pkg,
+    limits,
+    sessions,
+    recipientName,
+    deliveryMethod: input.deliveryMethod,
+    recipientContact: contact,
+    sendOn: input.sendOn,
+    personalMessage: input.personalMessage.trim(),
+  };
 
-  if (error || !gift) {
-    console.error("[giftPackage] insert failed:", error);
-    return { success: false, error: t("giftSendFailed") };
-  }
-
-  // A scheduled gift stays silent until its date; the daily job mails it.
-  if (!input.sendOn) {
-    const { data: buyer } = user
-      ? await admin.from("users").select("full_name").eq("id", user.id).maybeSingle()
-      : { data: { full_name: buyerName } };
-
-    const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-    // The recipient may have no Heali account at all, which correctly falls
-    // back to Hebrew; an SMS gift has no address to look up in the first place.
-    const recipientLocale =
-      input.deliveryMethod === "email" ? await localeForEmail(contact) : "he";
-    const template = packageGiftEmail({
-      recipientName,
-      buyerName: (buyer?.full_name as string) ?? "",
-      // The stored `package_name` above is the Hebrew snapshot the gift is
-      // recorded under; what the recipient reads follows their own language.
-      packageName: localisedPackage(pkg, recipientLocale).name,
-      sessions,
-      personalMessage: input.personalMessage.trim(),
-      claimLink: `${base}/gift/${gift.claim_token as string}`,
-      locale: recipientLocale,
+  // Client notes 2026-09-17 — with CardCom on, nothing is recorded or sent
+  // until the charge is confirmed (lib/payments/package-payments.ts).
+  if (isCardcomEnabled()) {
+    const checkout = await startPackageCheckout({
+      checkout: { kind: "gift", payload: gift },
+      amount: purchaseAmount(pkg, sessions),
+      productName: `${pkg.name as string} · ${sessions}`,
+      customer: { fullName: gift.buyerFullName ?? "", email: gift.buyerEmail ?? "" },
     });
-
-    if (input.deliveryMethod === "email") {
-      await sendEmail({ to: contact, subject: template.subject, html: template.html });
-    } else {
-      // No SMS provider is configured; the send is recorded so the gift is not
-      // lost, and delivery switches on with the provider.
-      console.warn("[giftPackage] SMS delivery not configured — gift recorded:", gift.id);
-    }
+    if ("error" in checkout) return { success: false, error: t("giftSendFailed") };
+    return { success: true, redirectUrl: checkout.url };
   }
 
+  const giftId = await fulfilGiftPurchase(gift);
+  if (!giftId) return { success: false, error: t("giftSendFailed") };
   return { success: true };
 }

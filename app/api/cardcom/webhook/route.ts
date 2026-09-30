@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getLowProfileResult } from "@/lib/payments/cardcom";
 import { completeOrgSession, isOrgPaymentRef } from "@/lib/payments/org-payments";
+import { completePackageSession, isPackagePaymentRef } from "@/lib/payments/package-payments";
 
 /**
  * CardCom posts here async on payment completion (their "Notify URL").
@@ -41,6 +42,12 @@ export async function POST(request: Request) {
   // same way as on the redirect; whichever arrives second changes nothing.
   if (isOrgPaymentRef(returnValue)) {
     await completeOrgSession(lowProfileId, returnValue);
+    return NextResponse.json({ ok: true });
+  }
+
+  // A package or gift purchase — same verification and single fulfilment.
+  if (isPackagePaymentRef(returnValue)) {
+    await completePackageSession(lowProfileId, returnValue);
     return NextResponse.json({ ok: true });
   }
 

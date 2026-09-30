@@ -6,7 +6,7 @@ import { MapPin, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { searchAddresses, resolveAddressSelection } from "@/lib/maps/actions";
-import { normalizeCityName } from "@/lib/constants/israel-cities";
+import { normalizeCityName, resolveCity } from "@/lib/constants/israel-cities";
 
 /**
  * One clinic address — therapist note #7.
@@ -33,6 +33,12 @@ import { normalizeCityName } from "@/lib/constants/israel-cities";
 export interface ClinicAddressValue {
   city: string;
   street: string;
+  /**
+   * QA 2026-09-28 §4 — the picked place's coordinates, so the clinic can be
+   * pinned on the discovery map. Google mode only; absent in the fallback.
+   */
+  lat?: number;
+  lng?: number;
 }
 
 interface ClinicAddressFieldProps {
@@ -118,7 +124,15 @@ export function ClinicAddressField({
     try {
       const resolved = await resolveAddressSelection(placeId, sessionToken);
       if (resolved) {
-        onChange({ city: resolved.city, street: resolved.street });
+        onChange({
+          // The fixed list's spelling when Google's matches one of its cities
+          // ("קרית" / "קריית"), since that list is what the city is checked
+          // against on submit and what patients filter by.
+          city: resolveCity(resolved.city) ?? resolved.city,
+          street: resolved.street,
+          lat: resolved.location?.lat,
+          lng: resolved.location?.lng,
+        });
         setQuery("");
       }
     } finally {
@@ -129,7 +143,7 @@ export function ClinicAddressField({
   };
 
   const clearSelection = () => {
-    onChange({ city: "", street: "" });
+    onChange({ city: "", street: "", lat: undefined, lng: undefined });
     setQuery("");
   };
 

@@ -65,6 +65,10 @@ export function makeClinicAddressSchema(t: Translator) {
   return z.object({
     city: z.string().min(1, t("selectCity")).refine(isKnownCity, t("selectCityFromList")),
     street: z.string(),
+    // QA 2026-09-28 §4 — coordinates from Google Places, when the address was
+    // picked there; they pin the clinic on the discovery map.
+    lat: z.number().min(-90).max(90).optional(),
+    lng: z.number().min(-180).max(180).optional(),
   });
 }
 export type ClinicAddress = z.infer<ReturnType<typeof makeClinicAddressSchema>>;

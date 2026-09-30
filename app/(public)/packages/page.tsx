@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { Suspense } from "react";
 import { PackageActions } from "./package-actions";
+import { PackagePaymentResult } from "./payment-result";
 import { fetchMyPackages, fetchPackageScopeOptions } from "./actions";
+import { minSessionsOf } from "./constants";
 import {
   TAXONOMY_NAME_COLUMNS,
   localisedNameMap,
@@ -30,13 +33,15 @@ async function fetchPackages() {
 export default async function PackagesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; buy?: string }>;
+  searchParams: Promise<{ tab?: string; buy?: string; sessions?: string }>;
 }) {
   const t = await getTranslations("packages");
+  const tPlus = await getTranslations("packagesPlus");
   const locale = (await getLocale()) as Locale;
   // `buy` — a package card elsewhere (the homepage) links straight into this
-  // package's purchase, which opens on arrival.
-  const { tab, buy } = await searchParams;
+  // package's purchase, which opens on arrival. `sessions` carries the count
+  // the buyer chose across signing in, so they don't have to choose it again.
+  const { tab, buy, sessions: sessionsParam } = await searchParams;
   const activeTab: "all" | "mine" = tab === "mine" ? "mine" : "all";
 
   const supabase = await createClient();
@@ -77,6 +82,10 @@ export default async function PackagesPage({
 
   return (
     <div className="min-h-screen bg-background">
+      {/* Back from CardCom with a package or gift purchase (?payment=). */}
+      <Suspense fallback={null}>
+        <PackagePaymentResult />
+      </Suspense>
       <div className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-6 md:py-10">
         <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-2">{t("title")}</h1>
         <p className="text-[16px] text-muted-foreground mb-8">
@@ -110,7 +119,10 @@ export default async function PackagesPage({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
               {packages.map((pkg) => {
                 const gradient = GRADIENT_MAP[pkg.gradient_theme] ?? GRADIENT_MAP.teal;
-                const totalPrice = pkg.num_treatments * Number(pkg.price_per_treatment);
+                // Client notes 2026-09-28 §2 — the buyer chooses how many
+                // sessions from the admin's minimum, so the card quotes "from".
+                const minSessions = minSessionsOf(pkg);
+                const fromPrice = Number((minSessions * Number(pkg.price_per_treatment)).toFixed(2));
                 const display = localisedPackage(pkg, locale);
 
                 return (
@@ -121,8 +133,10 @@ export default async function PackagesPage({
                       name: display.name,
                       pricePerTreatment: Number(pkg.price_per_treatment),
                       numTreatments: pkg.num_treatments,
+                      minSessions,
                       buyerChoosesScope: Boolean(pkg.buyer_chooses_scope),
                     }}
+                    initialSessions={buy === pkg.id && sessionsParam ? Number(sessionsParam) : undefined}
                     scopeOptions={pkg.buyer_chooses_scope ? scopeOptions : undefined}
                     isLoggedIn={isLoggedIn}
                     autoOpen={buy === pkg.id}
@@ -140,7 +154,8 @@ export default async function PackagesPage({
                       <span className="text-[14px] text-white/70">{t("perTreatment")}</span>
                     </div>
                     <p className="text-[14px] text-white/70">
-                      {pkg.num_treatments} {t("treatments")} · {t("total")} ₪{totalPrice}
+                      {tPlus("fromSessions", { count: minSessions })} ·{" "}
+                      {tPlus("fromTotal", { amount: fromPrice })}
                     </p>
                     {/* P64 — say what the package unlocks, since it decides what
                         the holder can book */}
@@ -214,15 +229,28 @@ export default async function PackagesPage({
                   />
                 </div>
                 <p className="mt-4 text-[13px] text-muted-foreground">
-                  {owned.source === "gift" ? t("receivedAsGift") : t("purchasedByYou")} ·{" "}
+                  {owned.source === "gift"
+                    ? t("receivedAsGift")
+                    : owned.source === "conversion"
+                      ? tPlus("convertedPackage")
+                      : t("purchasedByYou")}{" "}
+                  ·{" "}
                   {new Date(owned.createdAt).toLocaleDateString(locale === "he" ? "he-IL" : "en-GB")}
                 </p>
-                <Link
-                  href="/discovery"
-                  className="mt-4 inline-flex h-[42px] items-center justify-center rounded-[10px] bg-primary px-6 text-[15px] font-medium text-white transition-colors hover:bg-primary/90"
-                >
-                  {t("bookTreatment")}
-                </Link>
+                {/* Terms §9 — a cancelled package stays in the list for the
+                    record, but there is nothing left to book with. */}
+                {owned.canceled ? (
+                  <p className="mt-4 inline-flex rounded-full bg-[#f4f7f7] px-3 py-1 text-[13px] text-muted-foreground">
+                    {tPlus("packageCanceled")}
+                  </p>
+                ) : (
+                  <Link
+                    href="/discovery"
+                    className="mt-4 inline-flex h-[42px] items-center justify-center rounded-[10px] bg-primary px-6 text-[15px] font-medium text-white transition-colors hover:bg-primary/90"
+                  >
+                    {t("bookTreatment")}
+                  </Link>
+                )}
               </div>
             ))}
           </div>

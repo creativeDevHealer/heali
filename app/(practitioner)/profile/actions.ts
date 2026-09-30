@@ -31,6 +31,11 @@ export interface PractitionerProfileData {
   businessNumber: string;
   /** #42 — participation in the package model. */
   packageModelEnabled: boolean;
+  /**
+   * Agreement §3.1 — Heali's approval for the packages track. The switch above
+   * is the therapist's request; they're on the track only with both.
+   */
+  packageTrackApproved: boolean;
 }
 
 export async function fetchProfileData(): Promise<PractitionerProfileData | null> {
@@ -113,6 +118,7 @@ export async function fetchProfileData(): Promise<PractitionerProfileData | null
     vatStatus: bank?.vat_status ?? "",
     businessNumber: bank?.business_number ?? "",
     packageModelEnabled: Boolean(profile.package_model_enabled),
+    packageTrackApproved: Boolean(profile.package_track_approved),
     bankAccountNumber: bank?.bank_account_number ?? "",
     bankBranchNumber: bank?.bank_branch_number ?? "",
     bankNumber: bank?.bank_number ?? "",

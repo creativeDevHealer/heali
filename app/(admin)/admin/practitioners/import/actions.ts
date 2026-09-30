@@ -451,6 +451,8 @@ export async function importPractitioners(
         specialty_ids: plan.specialties.map((s) => s.id),
         price: plan.price,
         package_model_enabled: plan.packageModel,
+        // Agreement §3 — an admin importing a package therapist is approving the track.
+        package_track_approved: plan.packageModel,
         bio: plan.values.bio || null,
         languages: splitList(plan.values.languages),
         verification_status: "approved",

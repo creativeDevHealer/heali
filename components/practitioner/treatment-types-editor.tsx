@@ -7,6 +7,11 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import {
+  DEFAULT_SESSION_MINUTES,
+  MAX_SESSION_MINUTES,
+  MIN_SESSION_MINUTES,
+} from "@/lib/availability/duration";
+import {
   fetchDomains,
   fetchSpecialties,
   fetchMyTreatmentTypes,
@@ -35,6 +40,7 @@ export const emptyBlock = (): BlockDraft => ({
   price: 0,
   certificateUrl: null,
   invoiceUrls: [],
+  durationMinutes: DEFAULT_SESSION_MINUTES,
   typeQuery: "",
   specialtyQuery: "",
 });
@@ -50,6 +56,7 @@ export function toPayload(blocks: BlockDraft[]): TreatmentTypeBlockInput[] {
     price: b.price,
     certificateUrl: b.certificateUrl,
     invoiceUrls: b.invoiceUrls,
+    durationMinutes: b.durationMinutes,
   }));
 }
 
@@ -115,6 +122,7 @@ export function TreatmentTypesEditor({
   showStatus?: boolean;
 }) {
   const t = useTranslations("practitioner.treatmentTypes");
+  const tOptions = useTranslations("bookingOptions");
   const patch = (key: string, changes: Partial<BlockDraft>) =>
     setBlocks((prev) => prev.map((b) => (b.key === key ? { ...b, ...changes } : b)));
 
@@ -211,6 +219,40 @@ export function TreatmentTypesEditor({
             <p className="rounded-[8px] bg-[#FFF4D6] px-3 py-2 text-[13px] text-[#9A6700]">
               {t("priceCapNote")}
             </p>
+          </div>
+
+          {/* Terms §4 / Agreement §9.2 — 55 minutes unless Heali approves
+              another length, which patients then see before booking */}
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor={`duration-${block.key}`}
+              className="text-[14px] font-medium text-foreground"
+            >
+              {tOptions("durationLabel")}
+            </label>
+            <Input
+              id={`duration-${block.key}`}
+              type="number"
+              inputMode="numeric"
+              min={MIN_SESSION_MINUTES}
+              max={MAX_SESSION_MINUTES}
+              step={5}
+              value={block.durationMinutes ?? ""}
+              onChange={(e) =>
+                patch(block.key, {
+                  durationMinutes: e.target.value === "" ? undefined : Number(e.target.value),
+                })
+              }
+              placeholder={String(DEFAULT_SESSION_MINUTES)}
+            />
+            <span className="text-[13px] text-muted-foreground">
+              {tOptions("durationHint", { minutes: DEFAULT_SESSION_MINUTES })}
+            </span>
+            {(block.durationMinutes ?? DEFAULT_SESSION_MINUTES) !== DEFAULT_SESSION_MINUTES && (
+              <p className="rounded-[8px] bg-[#FFF4D6] px-3 py-2 text-[13px] text-[#9A6700]">
+                {tOptions("durationNeedsApproval")}
+              </p>
+            )}
           </div>
 
           {/* #19 — one certificate per type, even when it's the same file */}

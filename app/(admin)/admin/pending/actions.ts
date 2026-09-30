@@ -3,6 +3,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { getTranslations } from "next-intl/server";
+import type { OutcomeReport } from "@/lib/bookings/lifecycle";
 
 /**
  * Admin Pending Approvals — therapist notes #73–#75.
@@ -20,7 +21,10 @@ export type PendingCategory =
   | "profile_change"
   | "article"
   | "monthly_receipt"
-  | "review";
+  | "review"
+  // Terms §6.2 / Agreement §7.2, §8.2 — a therapist's attendance or no-show
+  // report, or a late cancellation, waiting for an admin before it counts.
+  | "outcome_report";
 
 export interface PendingItem {
   id: string;
@@ -54,14 +58,18 @@ const CATEGORY_LABEL_KEYS: Record<PendingCategory, string> = {
   article: "pendingArticle",
   monthly_receipt: "pendingMonthlyReceipt",
   review: "pendingReview",
+  // Lives in `bookingLifecycle.pending`, not `actionLabels`.
+  outcome_report: "categoryOutcomeReport",
 };
 
 export async function fetchPendingQueue(): Promise<PendingQueue> {
   const t = await getTranslations("actionLabels");
+  const tPlus = await getTranslations("adminPlus");
+  const tLife = await getTranslations("bookingLifecycle.pending");
   await requireAdmin();
   const admin = createAdminClient();
 
-  const [therapistsRes, blocksRes, articlesRes, reviewsRes] = await Promise.all([
+  const [therapistsRes, blocksRes, articlesRes, reviewsRes, outcomesRes] = await Promise.all([
     admin
       .from("practitioner_profiles")
       .select("id, display_name, created_at, verification_status")
@@ -85,6 +93,15 @@ export async function fetchPendingQueue(): Promise<PendingQueue> {
       .select("id, booking_id, rating, created_at")
       .eq("status", "submitted")
       .order("created_at", { ascending: true }),
+    admin
+      .from("bookings")
+      .select(`
+        id, practitioner_id, outcome_report, outcome_reported_at, scheduled_date,
+        practitioner_profiles!inner ( display_name ),
+        users!patient_id ( full_name )
+      `)
+      .eq("outcome_review_status", "pending")
+      .order("outcome_reported_at", { ascending: true }),
   ]);
 
   const items: PendingItem[] = [];
@@ -110,8 +127,10 @@ export async function fetchPendingQueue(): Promise<PendingQueue> {
       therapistName: name,
       therapistId: b.practitioner_id as string,
       createdAt: b.created_at as string,
-      href: `/admin/practitioners/${b.practitioner_id}`,
+      // Straight to the block-review panel on the therapist page.
+      href: `/admin/practitioners/${b.practitioner_id}#treatment-types`,
     };
+    const before = items.length;
     if (b.certificate_url) {
       items.push({ ...base, id: `${b.id}:cert`, category: "certification", label: t("pendingNewCertificate") });
     }
@@ -132,6 +151,36 @@ export async function fetchPendingQueue(): Promise<PendingQueue> {
         label: t("pendingNewDomain", { name: b.custom_domain_name as string }),
       });
     }
+    // A block with none of the three (an existing type re-submitted with a new
+    // price, say) still waits on admin, so it must still show up.
+    if (items.length === before) {
+      items.push({
+        ...base,
+        id: `${b.id}:block`,
+        category: "profile_change",
+        label: tPlus("pending.treatmentTypeBlock"),
+      });
+    }
+  }
+
+  // Agreement §3.1 — a therapist asked to join the packages track and Heali
+  // hasn't approved it yet. Read on its own so a database before the tracks
+  // migration just shows none.
+  const { data: trackRequests } = await admin
+    .from("practitioner_profiles")
+    .select("id, display_name, updated_at")
+    .eq("package_model_enabled", true)
+    .eq("package_track_approved", false);
+  for (const p of trackRequests ?? []) {
+    items.push({
+      id: `${p.id}:package-track`,
+      category: "profile_change",
+      label: tPlus("pending.packageTrackRequest"),
+      therapistName: (p.display_name as string) ?? "",
+      therapistId: p.id as string,
+      createdAt: p.updated_at as string,
+      href: `/admin/practitioners/${p.id}`,
+    });
   }
 
   const authorIds = [...new Set((articlesRes.data ?? []).map((a) => a.author_id).filter(Boolean))] as string[];
@@ -164,6 +213,24 @@ export async function fetchPendingQueue(): Promise<PendingQueue> {
     });
   }
 
+  for (const b of outcomesRes.data ?? []) {
+    const profile = b.practitioner_profiles as unknown as { display_name: string | null } | null;
+    const patient = b.users as unknown as { full_name: string | null } | null;
+    items.push({
+      id: `${b.id}:outcome`,
+      category: "outcome_report",
+      label: tLife(`item.${b.outcome_report as OutcomeReport}`, {
+        patient: patient?.full_name ?? "",
+        date: b.scheduled_date as string,
+      }),
+      therapistName: profile?.display_name ?? "",
+      therapistId: b.practitioner_id as string,
+      createdAt: (b.outcome_reported_at as string) ?? "",
+      // Reviewed in the section at the top of this same page.
+      href: "/admin/pending#outcome-reports",
+    });
+  }
+
   // #75 — oldest first, so the longest-waiting item is at the top.
   items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
@@ -175,6 +242,7 @@ export async function fetchPendingQueue(): Promise<PendingQueue> {
     article: 0,
     monthly_receipt: 0,
     review: 0,
+    outcome_report: 0,
   } as Record<PendingCategory, number>;
   for (const item of items) counts[item.category]++;
 

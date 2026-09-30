@@ -1,15 +1,18 @@
 import { inngest } from "./client";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/email/client";
-import {
-  adminBookingAwaitingApprovalEmail,
-  practitionerApprovalReminderEmail,
-  surveyEmail,
-} from "@/lib/email/templates";
+import { surveyEmail } from "@/lib/email/templates";
+import { adminRequestExpiringEmail, approvalReminderEmail } from "@/lib/email/lifecycle-templates";
 import { localeForUser, localesForEmails } from "@/lib/email/locale";
 import { localisedName, type LocalisableName } from "@/lib/taxonomy/localised";
 import { israelWallClockToUtc } from "@/lib/availability/app-time";
 import { publicSiteUrl } from "@/lib/site-url";
+import { AWAITING_APPROVAL_STATUSES, REQUEST_EXPIRY_HOURS } from "@/lib/bookings/lifecycle";
+import {
+  expireBookingRequest,
+  findOverdueRequestIds,
+  israelDateTime,
+} from "@/lib/bookings/request-expiry";
 
 /**
  * Fires ~2 hours after a patient scans the practitioner's QR. Sends them
@@ -115,18 +118,28 @@ export const practitionerApprovalReminder = inngest.createFunction(
 // ── Bookings awaiting the therapist ─────────────────────────────────────────
 
 const HOUR = 60 * 60 * 1000;
-/** Hours after the request at which the therapist is reminded. */
-const REMINDER_HOURS = [3, 24, 48, 72];
-/** From the reminder at this index on, the Heali team is told as well. */
-const ESCALATE_FROM = 1;
+/**
+ * Hours after the request at which the therapist is reminded — all before the
+ * 24-hour deadline, since at 24 hours the request lapses (Terms §5.2).
+ */
+const REMINDER_HOURS = [3, 12, 20];
+/** From the reminder at this index on, the Heali team is told as well — while there's still time to call. */
+const ESCALATE_FROM = 2;
 /** However the reminders fall, one last call goes out this long before the session. */
 const FINAL_CALL_BEFORE_SESSION = 2 * HOUR;
-const AWAITING_STATUSES = ["requested", "pending_practitioner_approval"];
+/**
+ * A reminder running this much later than planned is skipped rather than sent.
+ * It happens when a run resumes late — Inngest was down, or the run started
+ * under the old 3/24/48/72-hour schedule — and a burst of catch-up reminders,
+ * or one naming a deadline already gone, says nothing the expiry notice won't.
+ */
+const REMINDER_MAX_LATENESS = HOUR;
 
 interface ReminderOutcome {
   stop: boolean;
   reason?: string;
   escalated?: boolean;
+  skipped?: string;
 }
 
 async function remindPendingBooking(params: {
@@ -135,6 +148,10 @@ async function remindPendingBooking(params: {
   scheduledTime: string;
   escalate: boolean;
   hoursWaiting: number;
+  /** When this reminder was due, UTC ms. */
+  plannedAt: number;
+  /** When the request lapses, UTC ms. */
+  deadline: number;
 }): Promise<ReminderOutcome> {
   const admin = createAdminClient();
   const { data: booking } = await admin
@@ -148,7 +165,7 @@ async function remindPendingBooking(params: {
   if (!booking) return { stop: true, reason: "booking not found" };
 
   // Approved, declined or cancelled in the meantime — nothing left to chase.
-  if (!AWAITING_STATUSES.includes(booking.status as string)) {
+  if (!(AWAITING_APPROVAL_STATUSES as readonly string[]).includes(booking.status as string)) {
     return { stop: true, reason: `status is ${booking.status}` };
   }
   const time = String(booking.scheduled_time).slice(0, 5);
@@ -156,6 +173,10 @@ async function remindPendingBooking(params: {
   // own for the new time, and two would remind twice.
   if (booking.scheduled_date !== params.scheduledDate || time !== params.scheduledTime.slice(0, 5)) {
     return { stop: true, reason: "rescheduled" };
+  }
+  const now = Date.now();
+  if (now >= params.deadline || now - params.plannedAt > REMINDER_MAX_LATENESS) {
+    return { stop: false, skipped: "running late" };
   }
 
   const profile = booking.practitioner_profiles as unknown as {
@@ -175,12 +196,15 @@ async function remindPendingBooking(params: {
   const siteUrl = publicSiteUrl();
   const patientName = (patient?.full_name as string) ?? "";
   const therapistName = profile.users?.full_name || profile.display_name || "";
+  const deadline = israelDateTime(params.deadline);
   const details = {
     bookingId: params.bookingId,
     patientName,
     scheduledDate: params.scheduledDate,
     scheduledTime: time,
     hoursWaiting: params.hoursWaiting,
+    expiresDate: deadline.date,
+    expiresTime: deadline.time,
   };
 
   // The therapist — in the bell and by email, in their own language.
@@ -191,13 +215,14 @@ async function remindPendingBooking(params: {
   });
   if (profile.users?.email) {
     const locale = await localeForUser(profile.user_id);
-    const { subject, html } = practitionerApprovalReminderEmail({
+    const { subject, html } = await approvalReminderEmail({
       practitionerName: therapistName,
       patientName,
       domain: localisedName(domain as LocalisableName | null, locale),
       date: params.scheduledDate,
       time,
-      hoursWaiting: params.hoursWaiting,
+      deadlineDate: deadline.date,
+      deadlineTime: deadline.time,
       dashboardUrl: `${siteUrl}/dashboard`,
       locale,
     });
@@ -206,7 +231,7 @@ async function remindPendingBooking(params: {
 
   if (!params.escalate) return { stop: false };
 
-  // The Heali team — so someone can call the therapist, or the patient.
+  // The Heali team — so someone can call the therapist before the request lapses.
   const { data: admins } = await admin.from("users").select("id, email").eq("role", "admin");
   if (admins && admins.length > 0) {
     await admin.from("notifications").insert(
@@ -221,15 +246,15 @@ async function remindPendingBooking(params: {
       .filter((email): email is string => Boolean(email));
     const adminLocales = await localesForEmails(adminEmails);
     await Promise.all(
-      adminEmails.map((email) => {
+      adminEmails.map(async (email) => {
         const locale = adminLocales.get(email.trim().toLowerCase()) ?? "he";
-        const { subject, html } = adminBookingAwaitingApprovalEmail({
+        const { subject, html } = await adminRequestExpiringEmail({
           practitionerName: therapistName,
           patientName,
-          domain: localisedName(domain as LocalisableName | null, locale),
           date: params.scheduledDate,
           time,
-          hoursWaiting: params.hoursWaiting,
+          deadlineDate: deadline.date,
+          deadlineTime: deadline.time,
           adminUrl: `${siteUrl}/admin/treatments`,
           locale,
         });
@@ -242,14 +267,20 @@ async function remindPendingBooking(params: {
 
 /**
  * Bookings are never approved on the therapist's behalf (client, 2026-09-11 —
- * this replaces the old 24-hour auto-approval). While one waits, the therapist
- * is reminded 3 hours after the request and then daily; from the 24-hour mark
- * the Heali team is alerted too. A session sooner than that gets one final
- * call two hours before it starts, to both.
+ * this replaced the old 24-hour auto-approval). A request the therapist hasn't
+ * answered within 24 hours lapses instead (Terms §5.2, Agreement §4.3) and is
+ * settled like a decline — see `expireBookingRequest`.
+ *
+ * Until then the therapist is reminded 3, 12 and 20 hours after the request;
+ * the 20-hour reminder alerts the Heali team too, while there is still time to
+ * call. A session sooner than that gets one final call two hours before it
+ * starts, to both, and the request lapses when the session would have begun.
  *
  * Emitted as `booking/awaiting-approval` by a new booking and by a reschedule,
- * with the date and time it was requested for. Every step re-reads the booking
- * and stops as soon as it is answered, cancelled or moved.
+ * with the date and time it was requested for — a reschedule starts the 24
+ * hours over. Every step re-reads the booking and stops as soon as it is
+ * answered, cancelled or moved. `expireStaleBookingRequests` is the safety net
+ * for a run that never reaches its deadline.
  */
 export const bookingApprovalReminders = inngest.createFunction(
   { id: "booking-approval-reminders", name: "Remind therapist of a booking awaiting approval" },
@@ -264,13 +295,19 @@ export const bookingApprovalReminders = inngest.createFunction(
 
     const requestedAt = event.ts ?? Date.now();
     const sessionAt = israelWallClockToUtc(scheduledDate, scheduledTime);
+    // The rule in `requestDeadlineMs`, counted from when the event was sent —
+    // never earlier than the booking row's own timestamp, so by the time this
+    // wakes the booking is past its deadline by the stored rule as well.
+    const lapse = requestedAt + REQUEST_EXPIRY_HOURS * HOUR;
+    const deadline = Number.isFinite(sessionAt) ? Math.min(lapse, sessionAt) : lapse;
     const finalCall = sessionAt - FINAL_CALL_BEFORE_SESSION;
 
     for (let i = 0; i < REMINDER_HOURS.length; i++) {
       const due = requestedAt + REMINDER_HOURS[i] * HOUR;
-      const last = i === REMINDER_HOURS.length - 1 || due >= finalCall;
-      const at = due >= finalCall ? Math.max(requestedAt + HOUR / 2, finalCall) : due;
-      if (at >= sessionAt) return { stopped: "session time reached" };
+      const collapsed = due >= finalCall;
+      const at = collapsed ? Math.max(requestedAt + HOUR / 2, finalCall) : due;
+      // No time left for this reminder before the request lapses.
+      if (at >= deadline) break;
 
       await step.sleepUntil(`wait-${i}`, new Date(at));
       const outcome = await step.run(`remind-${i}`, () =>
@@ -278,12 +315,42 @@ export const bookingApprovalReminders = inngest.createFunction(
           bookingId,
           scheduledDate,
           scheduledTime,
-          escalate: i >= ESCALATE_FROM || last,
+          escalate: i >= ESCALATE_FROM || collapsed,
           hoursWaiting: Math.max(1, Math.round((at - requestedAt) / HOUR)),
+          plannedAt: at,
+          deadline,
         })
       );
-      if (outcome.stop || last) return outcome;
+      if (outcome.stop) return outcome;
+      if (collapsed) break;
     }
-    return { done: true };
+
+    await step.sleepUntil("wait-deadline", new Date(deadline));
+    return await step.run("expire", () =>
+      expireBookingRequest({ bookingId, expect: { scheduledDate, scheduledTime } })
+    );
+  }
+);
+
+/**
+ * The safety net for `bookingApprovalReminders`: every half hour, expire any
+ * request past its deadline that its own run didn't — the run was lost, or the
+ * booking was made while Inngest wasn't wired up. One step per booking, so a
+ * failure retries alone; the claim inside `expireBookingRequest` makes a run
+ * and the sweep reaching the same booking harmless.
+ */
+export const expireStaleBookingRequests = inngest.createFunction(
+  { id: "expire-stale-booking-requests", name: "Expire booking requests unanswered for 24h" },
+  { cron: "*/30 * * * *" },
+  async ({ step }) => {
+    const ids = await step.run("find-overdue", () => findOverdueRequestIds());
+    let expired = 0;
+    for (const bookingId of ids) {
+      const outcome = await step.run(`expire-${bookingId}`, () =>
+        expireBookingRequest({ bookingId })
+      );
+      if (outcome.expired) expired++;
+    }
+    return { checked: ids.length, expired };
   }
 );

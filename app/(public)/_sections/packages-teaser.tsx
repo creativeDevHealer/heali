@@ -81,6 +81,7 @@ function PackageIcon() {
 function PackageCard({ pkg }: { pkg: CataloguePackage }) {
   const t = useTranslations("landing");
   const tPackages = useTranslations("packages");
+  const tPkg = useTranslations("packagesPlus");
   const theme = THEMES[pkg.gradientTheme] ?? THEMES.teal;
 
   return (
@@ -118,7 +119,8 @@ function PackageCard({ pkg }: { pkg: CataloguePackage }) {
         <p className="text-[20px] font-bold leading-normal line-clamp-1">{pkg.name}</p>
         <p className="text-[14px] font-light leading-[19.17px] line-clamp-2">{pkg.description}</p>
         <p className="text-[13px] font-medium tabular-nums">
-          {pkg.numTreatments} {tPackages("treatments")} · ₪{pkg.pricePerTreatment} {tPackages("perTreatment")}
+          {/* Client notes 2026-09-28 — the buyer chooses the count, from this minimum. */}
+          {tPkg("fromSessions", { count: pkg.minSessions })} · ₪{pkg.pricePerTreatment} {tPackages("perTreatment")}
         </p>
       </div>
 

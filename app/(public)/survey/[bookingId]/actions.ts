@@ -18,6 +18,13 @@ export interface SurveyBookingInfo {
   practitionerName: string;
   domain: string;
   scheduledDate: string;
+  /** Pre-fills the testimonial's display name — the patient can change it. */
+  patientFirstName: string;
+  /**
+   * Client notes 2026-09-28 §3 — offer the testimonial prompt at the end.
+   * False once this patient has shared one, or while the table doesn't exist.
+   */
+  canShareTestimonial: boolean;
 }
 
 export async function fetchSurveyBooking(bookingId: string): Promise<SurveyBookingInfo | null> {
@@ -33,6 +40,7 @@ export async function fetchSurveyBooking(bookingId: string): Promise<SurveyBooki
       patient_id,
       scheduled_date,
       status,
+      outcome_report,
       domain_id,
       practitioner_profiles!inner (
         users!inner (full_name)
@@ -43,7 +51,9 @@ export async function fetchSurveyBooking(bookingId: string): Promise<SurveyBooki
 
   if (!booking) return null;
   if (booking.patient_id !== user.id) return null;
-  if (booking.status !== "completed") return null;
+  // A session the patient didn't come to (an approved no-show report) is
+  // "completed" too, but there is nothing to review.
+  if (booking.status !== "completed" || booking.outcome_report === "no_show") return null;
 
   // Check if already reviewed
   const { data: existing } = await supabase
@@ -55,6 +65,11 @@ export async function fetchSurveyBooking(bookingId: string): Promise<SurveyBooki
   if (existing && existing.length > 0) return null;
 
   const profile = booking.practitioner_profiles as unknown as { users: { full_name: string } };
+
+  const [{ data: me }, { data: shared, error: testimonialError }] = await Promise.all([
+    supabase.from("users").select("full_name").eq("id", user.id).maybeSingle(),
+    admin.from("site_testimonials").select("id").eq("user_id", user.id).limit(1),
+  ]);
 
   // Get domain name — shown to the patient filling in the survey, so it reads
   // in their UI language.
@@ -73,7 +88,75 @@ export async function fetchSurveyBooking(bookingId: string): Promise<SurveyBooki
     practitionerName: profile.users.full_name,
     domain: domainName,
     scheduledDate: booking.scheduled_date,
+    patientFirstName: (me?.full_name as string | undefined)?.trim().split(/\s+/)[0] ?? "",
+    canShareTestimonial: !testimonialError && (shared ?? []).length === 0,
   };
+}
+
+const TESTIMONIAL_MIN = 10;
+const TESTIMONIAL_MAX = 600;
+const DISPLAY_NAME_MAX = 40;
+
+/**
+ * Client notes 2026-09-28 §3 — "the system did not ask to add testimonials".
+ * The survey's thank-you screen now asks for a short testimonial about Heali
+ * for the website. It is stored as pending; nothing is published until an
+ * admin approves it in /admin/reviews → Testimonials, and never without the
+ * patient's explicit consent, which is recorded with the text.
+ */
+export async function submitTestimonial(
+  bookingId: string,
+  body: string,
+  displayName: string,
+  consentToPublish: boolean
+): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  const tPlus = await getTranslations("sitePlus.testimonialPrompt");
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { success: false, error: t("notSignedIn") };
+
+  const text = body.trim();
+  const name = displayName.trim();
+  if (!consentToPublish) return { success: false, error: tPlus("errorConsent") };
+  if (!name || name.length > DISPLAY_NAME_MAX) {
+    return { success: false, error: tPlus("errorName", { max: DISPLAY_NAME_MAX }) };
+  }
+  if (text.length < TESTIMONIAL_MIN || text.length > TESTIMONIAL_MAX) {
+    return { success: false, error: tPlus("errorLength", { min: TESTIMONIAL_MIN, max: TESTIMONIAL_MAX }) };
+  }
+
+  // Same ownership rule as the review itself: the patient's own, completed session.
+  const { data: booking } = await supabase
+    .from("bookings")
+    .select("id, patient_id, status, outcome_report")
+    .eq("id", bookingId)
+    .single();
+  if (!booking || booking.patient_id !== user.id) {
+    return { success: false, error: t("bookingNotFound") };
+  }
+  if (booking.status !== "completed" || booking.outcome_report === "no_show") {
+    return { success: false, error: t("reviewOnlyCompletedSessions") };
+  }
+
+  const { error } = await createAdminClient().from("site_testimonials").insert({
+    user_id: user.id,
+    booking_id: bookingId,
+    display_name: name,
+    body: text,
+    locale: await getLocale(),
+    consent_to_publish: true,
+    consented_at: new Date().toISOString(),
+    status: "pending",
+  });
+  if (error) {
+    // 23505 — one testimonial per booking; a double submit lands here.
+    if (error.code === "23505") return { success: false, error: tPlus("errorAlreadyShared") };
+    console.error("[submitTestimonial] insert failed:", error);
+    return { success: false, error: tPlus("errorSubmit") };
+  }
+
+  return { success: true };
 }
 
 export async function submitReview(
@@ -114,14 +197,14 @@ export async function submitReview(
   // Validate booking belongs to user and is completed
   const { data: booking } = await supabase
     .from("bookings")
-    .select("id, patient_id, status")
+    .select("id, patient_id, status, outcome_report")
     .eq("id", bookingId)
     .single();
 
   if (!booking || booking.patient_id !== user.id) {
     return { success: false, error: t("bookingNotFound") };
   }
-  if (booking.status !== "completed") {
+  if (booking.status !== "completed" || booking.outcome_report === "no_show") {
     return { success: false, error: t("reviewOnlyCompletedSessions") };
   }
 

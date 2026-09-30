@@ -22,6 +22,7 @@ import {
 
 export default function PractitionerArticlesPage() {
   const t = useTranslations("practitioner");
+  const tCommon = useTranslations("common");
   const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
 
@@ -161,8 +162,8 @@ export default function PractitionerArticlesPage() {
           <div className="w-full max-w-[636px] rounded-[20px] bg-white p-6 md:p-8 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-[26px] md:text-[30px] font-bold text-black">{t("articles.createTitle")}</h2>
-              <button onClick={() => setShowCreate(false)}>
-                <X className="size-6 text-muted-foreground" />
+              <button type="button" onClick={() => setShowCreate(false)} aria-label={tCommon("close")}>
+                <X className="size-6 text-muted-foreground" aria-hidden />
               </button>
             </div>
 

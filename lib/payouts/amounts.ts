@@ -4,8 +4,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
  * What Heali owes a therapist for a session, and when — the one place the
- * payout rule lives. Every payout screen (admin finance, payouts, invoices, and
- * the therapist's own income page) goes through here, so they always agree.
+ * payout amount rule lives. Every payout screen (admin finance, payouts,
+ * invoices, and the therapist's own income page) goes through here, so they
+ * always agree. Which sessions are owed at all is ./eligibility.ts.
  *
  * The rule, as the client set it (2026-09-11):
  *  - An individual session: Heali keeps a commission of 25% of the price, and
@@ -46,10 +47,9 @@ const KEYS: Record<keyof PayoutSettings, string> = {
   payoutTermsDays: "payout_terms_days",
 };
 
-/** A session owes the therapist once it happened and its money came in. */
-export const PAYABLE_BOOKING_STATUS = "completed";
-/** "charged" — paid by card; "paid" — a session drawn from a package. */
-export const PAYABLE_PAYMENT_STATUSES = ["charged", "paid"] as const;
+// WHETHER a session is owed at all is not decided here — see
+// lib/payouts/eligibility.ts (QR scan or an admin-approved report, never a
+// therapist cancellation or an expired request, and not while on hold).
 
 export type VatStatus = "exempt" | "registered" | "unknown";
 

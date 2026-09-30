@@ -13,6 +13,13 @@ import {
   type LocalisableName,
 } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
+import {
+  DEFAULT_SESSION_MINUTES,
+  MAX_SESSION_MINUTES,
+  MIN_SESSION_MINUTES,
+  isValidSessionMinutes,
+  sessionMinutes,
+} from "@/lib/availability/duration";
 
 interface ActionResult {
   success: boolean;
@@ -658,6 +665,11 @@ export interface TreatmentTypeBlockInput {
   price: number;
   certificateUrl?: string | null;
   invoiceUrls: string[];
+  /**
+   * Terms §4 / Agreement §9.2 — session length in minutes. 55 unless Heali
+   * approves another; omitted means 55.
+   */
+  durationMinutes?: number;
 }
 
 export interface TreatmentTypeBlockRow extends TreatmentTypeBlockInput {
@@ -696,6 +708,7 @@ export async function fetchMyTreatmentTypes(): Promise<TreatmentTypeBlockRow[]> 
     price: Number(r.price) || 0,
     certificateUrl: (r.certificate_url as string) ?? null,
     invoiceUrls: (r.invoice_urls as string[]) ?? [],
+    durationMinutes: sessionMinutes(r.duration_minutes),
     status: (r.status as string) ?? "pending",
   }));
 }
@@ -707,9 +720,12 @@ export async function fetchMyTreatmentTypes(): Promise<TreatmentTypeBlockRow[]> 
  * type or specialty) goes to admin together, so a block is saved as a unit and
  * lands as `pending`. Blocks the therapist removed are deleted.
  *
- * Editing an approved block resets it to pending (#44): the previously
- * approved values stay live on the public profile until the new ones clear,
- * because the public read filters on status.
+ * Editing an approved block resets it to pending (#44), which takes it off the
+ * public profile until an admin approves it again — the public read filters on
+ * status and there is no separate approved copy. So only blocks whose content
+ * actually changed are written: the profile page saves every block along with
+ * bank details and the package toggle, and an untouched approved block must
+ * stay live.
  */
 export async function saveTreatmentTypes(
   blocks: TreatmentTypeBlockInput[]
@@ -743,6 +759,15 @@ export async function saveTreatmentTypes(
     if ((b.invoiceUrls ?? []).filter(Boolean).length < 5) {
       return { success: false, error: "יש להעלות 5 חשבוניות לכל תחום טיפול" };
     }
+    // Terms §4 — any length within bounds is stored; admin approves it with
+    // the rest of the block.
+    if (!isValidSessionMinutes(b.durationMinutes ?? DEFAULT_SESSION_MINUTES)) {
+      const tOptions = await getTranslations("bookingOptions");
+      return {
+        success: false,
+        error: tOptions("invalidDuration", { min: MIN_SESSION_MINUTES, max: MAX_SESSION_MINUTES }),
+      };
+    }
   }
 
   const admin = createAdminClient();
@@ -755,9 +780,12 @@ export async function saveTreatmentTypes(
 
   const { data: existing } = await admin
     .from("practitioner_treatment_types")
-    .select("id")
+    .select("*")
     .eq("practitioner_id", profile.id);
-  const existingIds = new Set((existing ?? []).map((r: { id: string }) => r.id));
+  const existingById = new Map(
+    (existing ?? []).map((r: Record<string, unknown>) => [r.id as string, r])
+  );
+  const existingIds = new Set(existingById.keys());
   const keptIds = new Set(blocks.map((b) => b.id).filter(Boolean) as string[]);
 
   for (const id of existingIds) {
@@ -776,11 +804,13 @@ export async function saveTreatmentTypes(
       price: b.price,
       certificate_url: b.certificateUrl ?? null,
       invoice_urls: b.invoiceUrls,
+      duration_minutes: b.durationMinutes ?? DEFAULT_SESSION_MINUTES,
       // Any edit goes back through review (#44).
       status: "pending",
       updated_at: new Date().toISOString(),
     };
     if (b.id && existingIds.has(b.id)) {
+      if (sameBlockContent(existingById.get(b.id)!, row)) continue;
       await admin.from("practitioner_treatment_types").update(row).eq("id", b.id);
     } else {
       await admin.from("practitioner_treatment_types").insert(row);
@@ -788,6 +818,37 @@ export async function saveTreatmentTypes(
   }
 
   return { success: true };
+}
+
+/** Whether a stored block already holds exactly what is about to be saved. */
+function sameBlockContent(
+  stored: Record<string, unknown>,
+  next: {
+    domain_id: string | null;
+    custom_domain_name: string | null;
+    specialty_ids: string[];
+    custom_specialty_names: string[];
+    price: number;
+    certificate_url: string | null;
+    invoice_urls: string[];
+    duration_minutes: number;
+  }
+): boolean {
+  const sameList = (a: unknown, b: string[]) => {
+    const left = Array.isArray(a) ? [...(a as string[])].sort() : [];
+    const right = [...b].sort();
+    return left.length === right.length && left.every((v, i) => v === right[i]);
+  };
+  return (
+    ((stored.domain_id as string | null) ?? null) === next.domain_id &&
+    ((stored.custom_domain_name as string | null) ?? null) === next.custom_domain_name &&
+    sameList(stored.specialty_ids, next.specialty_ids) &&
+    sameList(stored.custom_specialty_names, next.custom_specialty_names) &&
+    Number(stored.price) === Number(next.price) &&
+    ((stored.certificate_url as string | null) ?? null) === next.certificate_url &&
+    sameList(stored.invoice_urls, next.invoice_urls) &&
+    sessionMinutes(stored.duration_minutes) === next.duration_minutes
+  );
 }
 
 /** #15 — one package-model switch for the whole therapist. */

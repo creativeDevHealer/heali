@@ -1,108 +1,172 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import {
+  OPEN_PREFERENCES_EVENT,
+  openCookiePreferences,
+  readConsent,
+  readConsentRaw,
+  subscribeToConsent,
+  writeConsent,
+  type ConsentChoice,
+} from "@/lib/analytics/consent";
 
-const STORAGE_KEY = "heali_cookie_notice";
-/** A year: long enough that a returning visitor is not asked again. */
-const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+/** Any non-null value: the server renders the bar hidden. */
+const SERVER_SNAPSHOT = "ssr";
 
 /**
- * The choice lives in a cookie first and localStorage second.
+ * The cookie banner — client request 2026-09-16, Privacy Policy §15.
  *
- * QA, 2026-09-28: the bar came back on every navigation. localStorage alone is
- * not enough — a browser that blocks it (private mode, strict tracking
- * settings, an embedded webview) throws on write, so the acknowledgement was
- * never remembered and the bar reappeared on the next mount.
- */
-function readChoice(): string | null {
-  if (typeof document === "undefined") return null;
-  const fromCookie = document.cookie
-    .split("; ")
-    .find((row) => row.startsWith(`${STORAGE_KEY}=`));
-  if (fromCookie) return decodeURIComponent(fromCookie.slice(STORAGE_KEY.length + 1));
-  try {
-    return localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function writeChoice(choice: "accepted" | "declined") {
-  const secure = window.location.protocol === "https:" ? "; secure" : "";
-  document.cookie = `${STORAGE_KEY}=${choice}; path=/; max-age=${COOKIE_MAX_AGE}; samesite=lax${secure}`;
-  try {
-    localStorage.setItem(STORAGE_KEY, choice);
-  } catch {
-    // The cookie above is the one that matters; this is only a fallback.
-  }
-  // The storage event never fires in the tab that wrote it, so tell this one.
-  window.dispatchEvent(new Event(CHOICE_EVENT));
-}
-
-const CHOICE_EVENT = "heali:cookie-choice";
-
-function subscribe(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  window.addEventListener(CHOICE_EVENT, onChange);
-  return () => {
-    window.removeEventListener("storage", onChange);
-    window.removeEventListener(CHOICE_EVENT, onChange);
-  };
-}
-
-/**
- * The cookie notice (client request, 2026-09-16): visitors are told the site
- * uses cookies to understand how it is used, with a link to the privacy
- * policy, and choose whether to allow the analytics ones.
+ * Accept all / decline / manage preferences, with two optional categories
+ * (analytics, marketing) next to the essential cookies that are always on.
+ * The choice is stored and honoured on every load: GA reads it in its own
+ * init script, the pixels only load once marketing is granted, and the bar
+ * stays away until the visitor reopens it through openCookiePreferences().
  *
  * A bar at the bottom rather than a blocking dialog: it never traps keyboard
  * focus or hides the page, which a screen-reader user would have to fight.
- * The choice stays in this browser — nothing is sent anywhere.
  */
 export function CookieConsent() {
   const t = useTranslations("legal.cookies");
+  const tPlus = useTranslations("sitePlus.cookies");
   // The server can't know what this browser stored; it renders nothing, and
   // the first client render decides — so the bar never flashes at someone who
   // has already answered.
-  const choice = useSyncExternalStore(subscribe, readChoice, () => "accepted");
+  const stored = useSyncExternalStore(subscribeToConsent, readConsentRaw, () => SERVER_SNAPSHOT);
+  const [reopened, setReopened] = useState(false);
+  const [showPreferences, setShowPreferences] = useState(false);
+  const [draft, setDraft] = useState<ConsentChoice>({ analytics: false, marketing: false });
+  const regionRef = useRef<HTMLDivElement>(null);
 
-  const decide = (next: "accepted" | "declined") => {
-    writeChoice(next);
-    // Google Consent Mode (components/analytics/google-analytics.tsx) starts
-    // with ads storage denied; this records what the visitor chose.
-    const gtag = (window as unknown as { gtag?: (...args: unknown[]) => void }).gtag;
-    if (typeof gtag === "function") {
-      gtag("consent", "update", {
-        analytics_storage: next === "accepted" ? "granted" : "denied",
-      });
-    }
+  // A "cookie settings" link anywhere on the site reopens the bar on its
+  // preferences, showing what is stored now.
+  useEffect(() => {
+    const open = () => {
+      setDraft(readConsent() ?? { analytics: false, marketing: false });
+      setShowPreferences(true);
+      setReopened(true);
+    };
+    window.addEventListener(OPEN_PREFERENCES_EVENT, open);
+    return () => window.removeEventListener(OPEN_PREFERENCES_EVENT, open);
+  }, []);
+
+  // Reopened on request: move focus to the bar so a keyboard user lands on it.
+  useEffect(() => {
+    if (reopened) regionRef.current?.focus();
+  }, [reopened]);
+
+  const decide = (choice: ConsentChoice) => {
+    writeConsent(choice);
+    setReopened(false);
+    setShowPreferences(false);
   };
 
-  if (choice) return null;
+  const openPreferences = () => {
+    setDraft(readConsent() ?? { analytics: false, marketing: false });
+    setShowPreferences(true);
+  };
+
+  if (stored && !reopened) return null;
 
   return (
     <div
+      ref={regionRef}
       role="region"
       aria-label={t("ariaLabel")}
-      className="fixed inset-x-0 bottom-0 z-[60] border-t border-border bg-white/95 p-4 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] backdrop-blur"
+      tabIndex={-1}
+      className="fixed inset-x-0 bottom-0 z-[60] max-h-[85vh] overflow-y-auto border-t border-border bg-white/95 p-4 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] backdrop-blur focus:outline-none"
     >
-      <div className="mx-auto flex max-w-[1100px] flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-[14px] leading-6 text-foreground">
-          {t("message")}{" "}
-          <Link href="/privacy" className="text-primary underline">
-            {t("privacyLink")}
-          </Link>
-        </p>
-        <div className="flex shrink-0 gap-2">
-          <Button onClick={() => decide("accepted")}>{t("accept")}</Button>
-          <Button variant="outline" onClick={() => decide("declined")}>
-            {t("decline")}
-          </Button>
+      <div className="mx-auto flex max-w-[1100px] flex-col gap-3">
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-[14px] leading-6 text-foreground">
+            {tPlus("message")}{" "}
+            <Link href="/privacy" className="text-primary underline">
+              {t("privacyLink")}
+            </Link>
+          </p>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <Button onClick={() => decide({ analytics: true, marketing: true })}>
+              {tPlus("acceptAll")}
+            </Button>
+            <Button variant="outline" onClick={() => decide({ analytics: false, marketing: false })}>
+              {tPlus("decline")}
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={showPreferences ? () => setShowPreferences(false) : openPreferences}
+              aria-expanded={showPreferences}
+              aria-controls="cookie-preferences"
+            >
+              {tPlus("manage")}
+            </Button>
+          </div>
         </div>
+
+        {showPreferences && (
+          <fieldset
+            id="cookie-preferences"
+            className="flex flex-col gap-3 rounded-[12px] border border-border bg-white p-4"
+          >
+            <legend className="px-1 text-[15px] font-semibold text-foreground">
+              {tPlus("preferencesTitle")}
+            </legend>
+
+            <label className="flex items-start gap-3">
+              <input type="checkbox" checked disabled className="mt-1 size-4 accent-primary" />
+              <span className="flex flex-col">
+                <span className="text-[14px] font-medium text-foreground">{tPlus("essentialLabel")}</span>
+                <span className="text-[13px] text-muted-foreground">{tPlus("essentialDescription")}</span>
+              </span>
+            </label>
+
+            <label className="flex cursor-pointer items-start gap-3">
+              <input
+                type="checkbox"
+                checked={draft.analytics}
+                onChange={(e) => setDraft((d) => ({ ...d, analytics: e.target.checked }))}
+                className="mt-1 size-4 accent-primary"
+              />
+              <span className="flex flex-col">
+                <span className="text-[14px] font-medium text-foreground">{tPlus("analyticsLabel")}</span>
+                <span className="text-[13px] text-muted-foreground">{tPlus("analyticsDescription")}</span>
+              </span>
+            </label>
+
+            <label className="flex cursor-pointer items-start gap-3">
+              <input
+                type="checkbox"
+                checked={draft.marketing}
+                onChange={(e) => setDraft((d) => ({ ...d, marketing: e.target.checked }))}
+                className="mt-1 size-4 accent-primary"
+              />
+              <span className="flex flex-col">
+                <span className="text-[14px] font-medium text-foreground">{tPlus("marketingLabel")}</span>
+                <span className="text-[13px] text-muted-foreground">{tPlus("marketingDescription")}</span>
+              </span>
+            </label>
+
+            <div className="flex justify-end">
+              <Button onClick={() => decide(draft)}>{tPlus("savePreferences")}</Button>
+            </div>
+          </fieldset>
+        )}
       </div>
     </div>
+  );
+}
+
+/**
+ * "Cookie settings" — reopens the banner on its preferences (Privacy Policy
+ * §15.3: the visitor can change their choice). Meant for the site footer.
+ */
+export function CookieSettingsButton({ className }: { className?: string }) {
+  const tPlus = useTranslations("sitePlus.cookies");
+  return (
+    <button type="button" onClick={openCookiePreferences} className={className}>
+      {tPlus("settingsLink")}
+    </button>
   );
 }

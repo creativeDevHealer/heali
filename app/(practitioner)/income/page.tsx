@@ -34,6 +34,7 @@ const INVOICE_STATUS: Record<InvoiceStatus, { labelKey: string; className: strin
 
 export default function IncomePage() {
   const t = useTranslations("practitioner.income");
+  const tp = useTranslations("adminPlus");
   const tCommon = useTranslations("common");
   const locale = useLocale();
   const queryClient = useQueryClient();
@@ -88,9 +89,11 @@ export default function IncomePage() {
   const numberValue = businessNumber ?? data.businessNumber;
   const hasBusinessNumber = data.businessNumber.length > 0;
   const status = INVOICE_STATUS[data.invoiceStatus];
+  // Held sessions are listed but not invoiced (Agreement §7.4).
   const canSubmit =
-    hasBusinessNumber && data.bankComplete && data.sessions.length > 0 &&
+    hasBusinessNumber && data.bankComplete && data.payableCount > 0 &&
     data.invoiceStatus === "draft";
+  const openOffsets = data.offsets.filter((o) => !o.appliedAt && !o.releasedAt);
 
   return (
     <div className="flex flex-col gap-6">
@@ -98,6 +101,8 @@ export default function IncomePage() {
         <h1 className="text-[28px] font-semibold text-foreground md:text-[34px]">{t("title")}</h1>
         {/* T58 — say what the page is for and what makes a session payable */}
         <p className="mt-1 max-w-[70ch] text-[15px] text-muted-foreground">{t("intro")}</p>
+        {/* Agreement §7.2 / §8.2 — approved reports pay too, not only QR scans. */}
+        <p className="mt-1 max-w-[70ch] text-[14px] text-muted-foreground">{tp("income.eligibilityNote")}</p>
       </div>
 
       {/* T59 — persistent inline settings row, not a modal */}
@@ -159,9 +164,9 @@ export default function IncomePage() {
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="rounded-[14px] border border-border bg-white p-5">
           <p className="text-[32px] font-semibold tabular-nums text-foreground">
-            {data.sessions.length}
+            {data.payableCount}
           </p>
-          <p className="mt-1 text-[14px] text-muted-foreground">{t("qrVerifiedSessions")}</p>
+          <p className="mt-1 text-[14px] text-muted-foreground">{tp("income.payableSessions")}</p>
         </div>
         <div className="rounded-[14px] border border-border bg-white p-5">
           <p className="text-[32px] font-semibold tabular-nums text-foreground">
@@ -170,6 +175,23 @@ export default function IncomePage() {
           <p className="mt-1 text-[14px] text-muted-foreground">{t("totalDue")}</p>
         </div>
       </div>
+      {/* Agreement §7.4–7.5 — what is withheld, and what the next payment loses. */}
+      {(data.heldAmount > 0 || data.openOffsetTotal > 0) && (
+        <div className="-mt-2 flex flex-col gap-2">
+          {data.heldAmount > 0 && (
+            <p className="flex items-center gap-2 rounded-[10px] bg-[#fff6e5] p-3 text-[14px] text-[#7a5200]">
+              <AlertCircle className="size-4 shrink-0" />
+              {tp("income.heldNote", { amount: `₪${data.heldAmount}` })}
+            </p>
+          )}
+          {data.openOffsetTotal > 0 && (
+            <p className="flex items-center gap-2 rounded-[10px] bg-[#fff6e5] p-3 text-[14px] text-[#7a5200]">
+              <AlertCircle className="size-4 shrink-0" />
+              {tp("income.offsetNote", { amount: `₪${data.openOffsetTotal}` })}
+            </p>
+          )}
+        </div>
+      )}
       <p className="-mt-2 text-[13px] text-muted-foreground">
         {t("payoutRuleNote", { percent: data.commissionPercent, amount: data.packageSessionPayout })}
       </p>
@@ -177,7 +199,7 @@ export default function IncomePage() {
       {/* T62 */}
       <section className="rounded-[14px] border border-border bg-white">
         <h2 className="border-b border-border px-5 py-4 text-[18px] font-medium text-foreground">
-          {t("qrVerifiedSessions")}
+          {tp("income.sessionsTitle")}
         </h2>
         {data.sessions.length === 0 ? (
           <p className="px-5 py-10 text-center text-[14px] text-muted-foreground">
@@ -210,11 +232,31 @@ export default function IncomePage() {
                       )}
                     </td>
                     <td className="px-5 py-3 tabular-nums text-muted-foreground">₪{session.price}</td>
-                    <td className="px-5 py-3 tabular-nums text-foreground">₪{session.amount}</td>
+                    <td
+                      className={cn(
+                        "px-5 py-3 tabular-nums",
+                        session.onHold ? "text-muted-foreground line-through" : "text-foreground"
+                      )}
+                    >
+                      ₪{session.amount}
+                    </td>
                     <td className="px-5 py-3">
-                      <span className="rounded-full bg-[#e0ffed] px-2.5 py-0.5 text-[12px] font-medium text-[#0d8a27]">
-                        {t("qrVerified")}
-                      </span>
+                      {session.onHold ? (
+                        <span className="flex flex-col items-start gap-1">
+                          <span className="rounded-full bg-[#fff4d6] px-2.5 py-0.5 text-[12px] font-medium text-[#8a5d00]">
+                            {tp("payoutState.held")}
+                          </span>
+                          {session.holdReason && (
+                            <span className="max-w-[260px] text-[12px] text-muted-foreground">
+                              {session.holdReason}
+                            </span>
+                          )}
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-[#e0ffed] px-2.5 py-0.5 text-[12px] font-medium text-[#0d8a27]">
+                          {session.basis === "qr" ? t("qrVerified") : tp(`basis.${session.basis}`)}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -244,7 +286,7 @@ export default function IncomePage() {
             label={t("colPeriod")}
             value={`${formatIsoDate(data.period.start)} – ${formatIsoDate(data.period.end)}`}
           />
-          <Field label={t("sessionCount")} value={String(data.sessions.length)} />
+          <Field label={t("sessionCount")} value={String(data.payableCount)} />
           <Field label={t("colAmount")} value={`₪${data.totalAmount}`} />
         </dl>
 
@@ -290,6 +332,53 @@ export default function IncomePage() {
           )}
         </div>
       </section>
+
+      {/* Agreement §7.5 — offsets: what Heali deducts, why, and when. */}
+      {data.offsets.length > 0 && (
+        <section className="rounded-[14px] border border-border bg-white">
+          <div className="border-b border-border px-5 py-4">
+            <h2 className="text-[18px] font-medium text-foreground">{tp("income.offsetsTitle")}</h2>
+            <p className="text-[13px] text-muted-foreground">
+              {openOffsets.length > 0 ? tp("income.offsetsHint") : tp("income.offsetsHintNoneOpen")}
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] text-[15px]">
+              <thead>
+                <tr className="border-b border-border text-[14px] text-muted-foreground">
+                  <th className="px-5 py-3 text-start font-normal">{tp("offsets.colAdded")}</th>
+                  <th className="px-5 py-3 text-start font-normal">{tp("offsets.colAmount")}</th>
+                  <th className="px-5 py-3 text-start font-normal">{tp("offsets.colReason")}</th>
+                  <th className="px-5 py-3 text-start font-normal">{tp("offsets.colStatus")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.offsets.map((o) => (
+                  <tr key={o.id} className="border-b border-border/50 last:border-0">
+                    <td className="px-5 py-3 tabular-nums text-muted-foreground">{formatIsoDate(o.createdAt)}</td>
+                    <td className="px-5 py-3 tabular-nums text-foreground">−₪{o.amount}</td>
+                    <td className="px-5 py-3 text-muted-foreground">{o.reason}</td>
+                    <td className="px-5 py-3">
+                      <span
+                        className={cn(
+                          "rounded-full px-2.5 py-0.5 text-[12px] font-medium",
+                          o.releasedAt || o.appliedAt ? "bg-[#f1f5f4] text-[#4a6260]" : "bg-[#fff4d6] text-[#8a5d00]"
+                        )}
+                      >
+                        {o.releasedAt
+                          ? tp("offsets.releasedOn", { date: formatIsoDate(o.releasedAt) })
+                          : o.appliedAt
+                            ? tp("offsets.appliedOn", { date: formatIsoDate(o.appliedAt) })
+                            : tp("offsetState.open")}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* T69 */}
       <section className="rounded-[14px] border border-border bg-white">

@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/email/client";
 import { emailDirection, localesForEmails } from "@/lib/email/locale";
 import type { Locale } from "@/i18n/request";
+import { whereEarned } from "@/lib/payouts/eligibility";
 import { formatPeriodLabel, periodFor, type BillingPeriod } from "@/lib/income/period";
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -42,7 +43,7 @@ interface Recipient {
 }
 
 /**
- * Therapists who had QR-verified sessions in the period and have not yet
+ * Therapists who had earned sessions in the period and have not yet
  * submitted — T71 addresses "all therapists who had meetings during the month",
  * and nobody who already submitted should be chased.
  */
@@ -51,12 +52,15 @@ async function pendingSubmitters(
   period: BillingPeriod,
   includeSubmitted: boolean
 ): Promise<Recipient[]> {
-  const { data: bookings } = await admin
-    .from("bookings")
-    .select("practitioner_id")
-    .not("qr_scanned_at", "is", null)
-    .gte("scheduled_date", period.start)
-    .lte("scheduled_date", period.end);
+  // Earned sessions — QR-verified or an approved report (Agreement §7.2, §8.2).
+  // A held session still counts: the therapist had the meeting and invoices it.
+  const { data: bookings } = await whereEarned(
+    admin
+      .from("bookings")
+      .select("practitioner_id")
+      .gte("scheduled_date", period.start)
+      .lte("scheduled_date", period.end)
+  );
 
   const practitionerIds = [...new Set((bookings ?? []).map((b) => b.practitioner_id as string))];
   if (practitionerIds.length === 0) return [];

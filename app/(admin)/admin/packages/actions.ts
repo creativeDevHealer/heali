@@ -2,6 +2,11 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/require-admin";
+import { getTranslations } from "next-intl/server";
+import {
+  fetchPackageCancellationFee,
+  writePackageCancellationFee,
+} from "@/lib/packages/settings";
 
 /**
  * Package analytics — admin requirements, 2026-09 (section 5): which package is
@@ -54,4 +59,24 @@ export async function fetchPackageSales(): Promise<PackageSales[]> {
   }
 
   return [...byPackage.values()];
+}
+
+/**
+ * The package cancellation fee (Terms §9.5) — a platform setting edited on
+ * /admin/finance beside the payout rules, and deducted from every package
+ * refund. Lives with the package actions so the finance screen only mounts it.
+ */
+export async function fetchPackageCancellationFeeSetting(): Promise<number> {
+  await requireAdmin();
+  return fetchPackageCancellationFee();
+}
+
+export async function savePackageCancellationFee(
+  fee: number
+): Promise<{ success: boolean; error?: string }> {
+  await requireAdmin();
+  const t = await getTranslations("packagesPlus");
+  if (!Number.isFinite(fee) || fee < 0) return { success: false, error: t("feeSettingError") };
+  const ok = await writePackageCancellationFee(Number(fee.toFixed(2)));
+  return ok ? { success: true } : { success: false, error: t("feeSettingSaveFailed") };
 }

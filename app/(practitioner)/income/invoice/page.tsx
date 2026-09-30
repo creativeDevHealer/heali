@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatIsoDate, formatPeriodLabel, resolveCurrentPeriod } from "@/lib/income/period";
 import { fetchPayoutSettings, payoutForBooking, vatStatusOf } from "@/lib/payouts/amounts";
+import { wherePayable } from "@/lib/payouts/eligibility";
 import { PrintButton } from "./print-button";
 
 /**
@@ -52,11 +53,13 @@ export default async function InvoiceDocumentPage() {
       .select("business_number, vat_status, bank_name, bank_account_number, bank_branch_number, bank_number")
       .eq("practitioner_id", profile.id)
       .maybeSingle(),
-    admin
-      .from("bookings")
-      .select("id, price_at_booking, patient_package_id")
-      .eq("practitioner_id", profile.id)
-      .not("qr_scanned_at", "is", null)
+    // The payout eligibility rule — the same sessions My Income totals.
+    wherePayable(
+      admin
+        .from("bookings")
+        .select("id, price_at_booking, patient_package_id")
+        .eq("practitioner_id", profile.id)
+    )
       .gte("scheduled_date", period.start)
       .lte("scheduled_date", period.end),
     admin

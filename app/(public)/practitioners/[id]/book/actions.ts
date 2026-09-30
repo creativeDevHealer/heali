@@ -9,9 +9,19 @@ import { publicSiteUrl } from "@/lib/site-url";
 import { localisedName, localisedSnapshotName } from "@/lib/taxonomy/localised";
 import { isCardcomEnabled, createLowProfile } from "@/lib/payments/cardcom";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { isSlotBusy, type BusyWindow } from "@/lib/availability/busy";
-import { appNow, isPastSlot } from "@/lib/availability/app-time";
+import { type BusyWindow } from "@/lib/availability/busy";
+import { isPastSlot } from "@/lib/availability/app-time";
+import {
+  availableSessionStarts,
+  checkSessionSlot,
+  lostOverlapRace,
+  patientHasOverlap,
+} from "@/lib/availability/schedule";
+import { isPractitionerOnTrack, trackForBooking } from "@/lib/tracks";
+import { DEFAULT_SESSION_MINUTES, sessionMinutes } from "@/lib/availability/duration";
+import { minorInputProblem, type MinorBookingInput } from "@/lib/bookings/minor";
 import { inngest } from "@/lib/inngest/client";
+import { fetchSharedPackages, isAuthorisedFamilyMember } from "@/lib/packages/family";
 import { getLocale, getTranslations } from "next-intl/server";
 import type { Locale } from "@/i18n/request";
 
@@ -32,6 +42,20 @@ export interface DayAvailability {
   date: string;
   weekday: number;
   hasSlots: boolean;
+}
+
+export interface DaySlots {
+  slots: AvailableSlot[];
+  /** Terms §4 — the session length the slots were computed for. */
+  durationMinutes: number;
+}
+
+/** What the patient adds to a booking beyond the slot and the price. */
+export interface BookingOptionsInput {
+  /** Terms §11.1 — ticked "I've read and accept the venue's terms"; required at a spa. */
+  spaTermsAccepted?: boolean;
+  /** Terms §4 — present when the treatment is for a minor. */
+  minor?: MinorBookingInput | null;
 }
 
 
@@ -98,100 +122,85 @@ export async function fetchPractitionerAvailability(practitionerId: string, star
   };
 }
 
-export async function getTimeSlotsForDate(
+/**
+ * The session length a slot request is for — Terms §4. The chosen treatment
+ * type's approved length; a booking being moved keeps its own snapshot (and
+ * doesn't collide with itself); with neither, the 55-minute default. Resolved
+ * here, never taken from the client.
+ */
+async function resolveSession(
   practitionerId: string,
-  date: string,
-  weekday: number
-): Promise<AvailableSlot[]> {
-  const supabase = await createClient();
+  { treatmentTypeId, rescheduleBookingId }: SlotRequestOptions
+): Promise<{ minutes: number; excludeBookingId: string | null }> {
   const admin = createAdminClient();
 
-  // Get weekly slots for this weekday
-  const { data: slots } = await supabase
-    .from("practitioner_availability")
-    .select("start_time, end_time")
-    .eq("practitioner_id", practitionerId)
-    .eq("weekday", weekday);
-
-  if (!slots || slots.length === 0) return [];
-
-  // Check if date is blocked
-  const { data: blocked } = await supabase
-    .from("availability_blocks")
-    .select("id")
-    .eq("practitioner_id", practitionerId)
-    .eq("blocked_date", date)
-    .limit(1);
-
-  if (blocked && blocked.length > 0) return [];
-
-  // Get existing bookings for this date
-  const { data: existingBookings } = await admin
-    .from("bookings")
-    .select("scheduled_time")
-    .eq("practitioner_id", practitionerId)
-    .eq("scheduled_date", date)
-    .in("status", ["requested", "pending_practitioner_approval", "confirmed"]);
-
-  const bookedTimes = new Set(
-    (existingBookings ?? []).map((b: { scheduled_time: string }) => b.scheduled_time)
-  );
-
-  // #35 — half-hours the therapist's own Google Calendar reports as busy. A
-  // therapist who books a dentist in their personal calendar stops being
-  // offered for that hour here, without touching their weekly schedule.
-  const { data: busyRows } = await supabase
-    .from("practitioner_busy_windows")
-    .select("start_time, end_time")
-    .eq("practitioner_id", practitionerId)
-    .eq("busy_date", date);
-
-  const busyWindows: BusyWindow[] = (busyRows ?? []).map(
-    (w: { start_time: string; end_time: string }) => ({
-      startTime: w.start_time,
-      endTime: w.end_time,
-    })
-  );
-
-  // Generate 30-minute slots from availability ranges.
-  //
-  // #33 — a slot that has already passed must be blocked. When the requested
-  // date is today we compute a cutoff in minutes-since-midnight and drop
-  // anything at or before it; other days are unaffected.
-  const timeSlots: AvailableSlot[] = [];
-
-  // In Israel time — the server clock is UTC.
-  const now = appNow();
-  if (date < now.date) return [];
-  const isToday = date === now.date;
-  const minutesNow = now.minutes;
-
-  for (const slot of slots) {
-    const [startH, startM] = slot.start_time.split(":").map(Number);
-    const [endH, endM] = slot.end_time.split(":").map(Number);
-    let current = startH * 60 + startM;
-    const end = endH * 60 + endM;
-
-    while (current < end) {
-      const h = Math.floor(current / 60);
-      const m = current % 60;
-      const timeStr = `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}`;
-
-      const isPast = isToday && current <= minutesNow;
-
-      if (!bookedTimes.has(timeStr) && !isPast && !isSlotBusy(busyWindows, timeStr)) {
-        let period: "morning" | "afternoon" | "evening" = "morning";
-        if (h >= 17) period = "evening";
-        else if (h >= 12) period = "afternoon";
-
-        timeSlots.push({ time: timeStr, period });
-      }
-
-      current += 30;
+  if (rescheduleBookingId) {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    const { data: booking } = await admin
+      .from("bookings")
+      .select("patient_id, practitioner_id, duration_minutes")
+      .eq("id", rescheduleBookingId)
+      .maybeSingle();
+    if (user && booking?.patient_id === user.id && booking.practitioner_id === practitionerId) {
+      return {
+        minutes: sessionMinutes(booking.duration_minutes),
+        excludeBookingId: rescheduleBookingId,
+      };
     }
   }
 
-  return timeSlots.sort((a, b) => a.time.localeCompare(b.time));
+  if (treatmentTypeId) {
+    const { data: block } = await admin
+      .from("practitioner_treatment_types")
+      .select("practitioner_id, status, duration_minutes")
+      .eq("id", treatmentTypeId)
+      .maybeSingle();
+    if (block?.practitioner_id === practitionerId && block.status === "approved") {
+      return { minutes: sessionMinutes(block.duration_minutes), excludeBookingId: null };
+    }
+  }
+
+  return { minutes: DEFAULT_SESSION_MINUTES, excludeBookingId: null };
+}
+
+interface SlotRequestOptions {
+  /** The offering the patient picked — its length decides which slots fit. */
+  treatmentTypeId?: string | null;
+  /** #50 — the booking being moved, when the page came from "change time". */
+  rescheduleBookingId?: string | null;
+}
+
+function periodOf(time: string): AvailableSlot["period"] {
+  const hour = Number(time.slice(0, 2));
+  if (hour >= 17) return "evening";
+  if (hour >= 12) return "afternoon";
+  return "morning";
+}
+
+/**
+ * Bookable start times on one date, grouped by part of day.
+ *
+ * #33 (nothing already past, in Israel time), #35 (Google Calendar busy time)
+ * and blocked dates as before; Terms §4 adds real session lengths, so a slot is
+ * offered only when the whole session fits the therapist's hours and overlaps
+ * no other active booking. The same rules are enforced again in createBooking.
+ */
+export async function getTimeSlotsForDate(
+  practitionerId: string,
+  date: string,
+  options: SlotRequestOptions = {}
+): Promise<DaySlots> {
+  const session = await resolveSession(practitionerId, options);
+  const starts = await availableSessionStarts(practitionerId, date, session.minutes, {
+    excludeBookingId: session.excludeBookingId,
+  });
+  return {
+    durationMinutes: session.minutes,
+    slots: starts.map((time) => ({ time, period: periodOf(time) })),
+  };
 }
 
 // Returns the patient's currently-active credit balance. Used by the booking
@@ -219,6 +228,11 @@ export interface UsablePackage {
   /** A type-2 package restricted to specific treatment types. */
   isSpecific: boolean;
   createdAt: string;
+  /**
+   * Terms §8.5 — set when a family member shared this package with the patient:
+   * the holder's name. The session comes out of the holder's package.
+   */
+  sharedBy?: string;
 }
 
 /**
@@ -274,7 +288,7 @@ export async function fetchUsablePackages(
   if (!user) return [];
 
   const admin = createAdminClient();
-  const [{ data }, { data: catalogue }] = await Promise.all([
+  const [{ data }, { data: catalogue }, shared] = await Promise.all([
     // `*` so the specialty limit is read once its migration has run, without
     // naming a column that might not exist yet.
     admin
@@ -285,45 +299,72 @@ export async function fetchUsablePackages(
     // English names for packages not renamed since purchase — the stored name
     // stays the source of truth; see localisedSnapshotName.
     admin.from("treatment_packages").select("id, name, name_en"),
+    // Terms §8.5 — packages a family member shared with this account.
+    fetchSharedPackages(user),
   ]);
   const catalogueById = new Map((catalogue ?? []).map((c) => [c.id as string, c]));
+  const tPlus = shared.length > 0 ? await getTranslations("packagesPlus") : null;
+
+  // The patient's own packages, then the ones shared with them (null holder =
+  // their own). A cancelled package (Terms §9) stays for history but can't be
+  // booked with.
+  const candidates: { row: Record<string, unknown>; sharedBy: string | null }[] = [
+    ...(data ?? []).map((row: Record<string, unknown>) => ({ row, sharedBy: null })),
+    ...shared
+      .filter((s) => Number(s.pkg.remaining_sessions) > 0)
+      .map((s) => ({ row: s.pkg, sharedBy: s.holderName })),
+  ].filter(({ row }) => !row.canceled_at);
 
   // Only looked up when some package actually carries a specialty limit.
-  const needsSpecialties = (data ?? []).some(
-    (p: Record<string, unknown>) => Array.isArray(p.specialty_ids) && p.specialty_ids.length > 0
+  const needsSpecialties = candidates.some(
+    ({ row: p }) => Array.isArray(p.specialty_ids) && p.specialty_ids.length > 0
   );
   const specialties =
     needsSpecialties && practitionerId
       ? await bookingSpecialtyIds(practitionerId, treatmentTypeId)
       : [];
 
-  return (data ?? [])
+  return candidates
     .filter(
-      (p: Record<string, unknown>) =>
+      ({ row: p }) =>
         !needsSpecialties || !practitionerId || specialtiesAllowed(p.specialty_ids, specialties)
     )
-    .map((p: Record<string, unknown>) => {
+    .map(({ row: p, sharedBy }) => {
       const covered = (p.domain_ids as string[]) ?? [];
+      const name = localisedSnapshotName(
+        p.package_name as string,
+        catalogueById.get(p.package_id as string),
+        locale
+      );
       return {
         id: p.id as string,
-        packageName: localisedSnapshotName(
-          p.package_name as string,
-          catalogueById.get(p.package_id as string),
-          locale
-        ),
+        // A shared package says whose it is wherever the name is shown.
+        packageName:
+          sharedBy !== null && tPlus
+            ? tPlus("sharedPackageName", {
+                name,
+                holder: sharedBy || tPlus("familyMemberFallback"),
+              })
+            : name,
         remainingSessions: Number(p.remaining_sessions) || 0,
         isSpecific: covered.length > 0,
         covered,
         createdAt: p.created_at as string,
+        sharedBy,
       };
     })
     .filter((p) => !p.isSpecific || p.covered.includes(domainId))
+    // P64.1's precedence first; between equals the patient's own package goes
+    // before a shared one, then the most recent.
     .sort(
       (a, b) =>
         Number(b.isSpecific) - Number(a.isSpecific) ||
+        Number(a.sharedBy !== null) - Number(b.sharedBy !== null) ||
         b.createdAt.localeCompare(a.createdAt)
     )
-    .map(({ covered: _covered, ...rest }) => rest);
+    .map(({ covered: _covered, sharedBy, ...rest }) =>
+      sharedBy === null ? rest : { ...rest, sharedBy }
+    );
 }
 
 export async function createBooking(
@@ -350,10 +391,13 @@ export async function createBooking(
    * charged; the package must cover this treatment type, which is validated
    * server-side below.
    */
-  patientPackageId?: string
+  patientPackageId?: string,
+  /** Terms §4 / §11.1 — a spa venue's terms acceptance and minor details. */
+  options: BookingOptionsInput = {}
 ): Promise<ActionResult> {
   const t = await getTranslations("actionErrors");
   const tBooking = await getTranslations("booking");
+  const tOptions = await getTranslations("bookingOptions");
   const supabase = await createClient();
   const admin = createAdminClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -388,11 +432,13 @@ export async function createBooking(
   // the client sent (prevents tampering).
   let listedPrice: number;
   let resolvedDomainId = domainId;
+  // Terms §4 — the chosen type's approved length, snapshotted on the booking.
+  let durationMinutes = DEFAULT_SESSION_MINUTES;
 
   if (treatmentTypeId) {
     const { data: block } = await supabase
       .from("practitioner_treatment_types")
-      .select("id, price, domain_id, practitioner_id, status")
+      .select("id, price, domain_id, practitioner_id, status, duration_minutes")
       .eq("id", treatmentTypeId)
       .single();
     // Must belong to this practitioner and be approved — otherwise a patient
@@ -402,6 +448,7 @@ export async function createBooking(
     }
     listedPrice = Number(block.price);
     resolvedDomainId = (block.domain_id as string) ?? domainId;
+    durationMinutes = sessionMinutes(block.duration_minutes);
   } else {
     const { data: prac } = await supabase
       .from("practitioner_profiles")
@@ -421,18 +468,34 @@ export async function createBooking(
     );
   }
 
-  // #32 — the patient already has something booked at this exact date/time,
-  // possibly with a different practitioner. Block it rather than let them
-  // double-book themselves.
-  const { data: ownClash } = await admin
-    .from("bookings")
-    .select("id")
-    .eq("patient_id", user.id)
-    .eq("scheduled_date", scheduledDate)
-    .eq("scheduled_time", scheduledTime)
-    .in("status", ["requested", "pending_practitioner_approval", "confirmed"])
-    .limit(1);
-  if (ownClash && ownClash.length > 0) {
+  // Terms §4 — booking for a minor. The account holder is the parent/guardian;
+  // the child's details and the guardian's consent are all required, whatever
+  // the form let through.
+  const minor = options.minor ?? null;
+  if (minor) {
+    const problem = minorInputProblem(minor);
+    if (problem) return { success: false, error: tOptions(`${problem}Required`) };
+  }
+
+  // Terms §11.1 — a spa venue's own terms have to be accepted to book there.
+  const { data: venue } = await admin
+    .from("practitioner_profiles")
+    .select("is_spa")
+    .eq("id", practitionerId)
+    .maybeSingle();
+  const isSpa = Boolean(venue?.is_spa);
+  if (isSpa && options.spaTermsAccepted !== true) {
+    return { success: false, error: tOptions("spaTermsRequired") };
+  }
+
+  // #32 — the patient already has a session overlapping this one, possibly
+  // with a different practitioner. Block it rather than let them double-book
+  // themselves. With real durations (Terms §4) that's an overlap, not an
+  // exact-time match; a minor's sessions are checked against that minor's.
+  const ownClash = await patientHasOverlap(user.id, scheduledDate, scheduledTime, durationMinutes, {
+    minorName: minor?.name ?? null,
+  });
+  if (ownClash) {
     return {
       success: false,
       error: t("patientSlotClash"),
@@ -444,18 +507,38 @@ export async function createBooking(
     return { success: false, error: t("invalidSelectedSlot") };
   }
 
-  // Validate the slot is still available
-  const { data: existing } = await admin
-    .from("bookings")
-    .select("id")
-    .eq("practitioner_id", practitionerId)
-    .eq("scheduled_date", scheduledDate)
-    .eq("scheduled_time", scheduledTime)
-    .in("status", ["requested", "pending_practitioner_approval", "confirmed"])
-    .limit(1);
+  // Terms §4 — the start has to be one the booking page would offer: inside
+  // the therapist's hours with room for the whole session, not on a blocked
+  // day, clear of their Google Calendar and of every other active booking.
+  // The page filters the same way, but that's only the UI.
+  const slotProblem = await checkSessionSlot(
+    practitionerId,
+    scheduledDate,
+    scheduledTime,
+    durationMinutes
+  );
+  if (slotProblem) {
+    return {
+      success: false,
+      error:
+        slotProblem === "overlap"
+          ? t("slotTaken")
+          : slotProblem === "past" || slotProblem === "invalid"
+            ? t("invalidSelectedSlot")
+            : tOptions("slotUnavailable"),
+    };
+  }
 
-  if (existing && existing.length > 0) {
-    return { success: false, error: t("slotTaken") };
+  // Therapist Agreement §3 — Heali decides which tracks a therapist works on.
+  // Paying with a package needs the packages track; paying money, the private
+  // one.
+  const track = trackForBooking(patientPackageId);
+  if (!(await isPractitionerOnTrack(practitionerId, track))) {
+    const tTracks = await getTranslations("adminPlus");
+    return {
+      success: false,
+      error: tTracks(track === "package" ? "errors.notOnPackageTrack" : "errors.notOnPrivateTrack"),
+    };
   }
 
   // Credit application — server-authoritative. The client passes a boolean
@@ -480,7 +563,16 @@ export async function createBooking(
       .eq("id", patientPackageId)
       .maybeSingle();
 
-    if (!owned || owned.patient_id !== user.id) {
+    // The holder, or a family member they authorised (Terms §8.5). A member's
+    // session still comes out of the holder's package below, while the booking
+    // stays in the member's name. A cancelled package (Terms §9) is closed to
+    // both.
+    const mayUsePackage =
+      !!owned &&
+      !owned.canceled_at &&
+      (owned.patient_id === user.id ||
+        (await isAuthorisedFamilyMember(owned.id as string, user)));
+    if (!owned || !mayUsePackage) {
       return { success: false, error: t("packageNotFound") };
     }
     if (Number(owned.remaining_sessions) <= 0) {
@@ -569,6 +661,15 @@ export async function createBooking(
       domain_id: resolvedDomainId,
       scheduled_date: scheduledDate,
       scheduled_time: scheduledTime,
+      // Terms §4 — fixed at booking time, whatever the type says later.
+      duration_minutes: durationMinutes,
+      // Terms §11.1 — only reached at a spa once the terms were accepted.
+      spa_terms_accepted_at: isSpa ? new Date().toISOString() : null,
+      for_minor: Boolean(minor),
+      minor_name: minor ? minor.name.trim() : null,
+      minor_age: minor ? minor.age : null,
+      guardian_name: minor ? minor.guardianName.trim() : null,
+      guardian_consent_at: minor ? new Date().toISOString() : null,
       // A package-paid session still records the list price: that is what the
       // therapist is paid for it, and what My Income invoices on.
       price_at_booking: packageToCharge ? listedPrice : priceAfterCredit,
@@ -588,6 +689,15 @@ export async function createBooking(
     }
     console.error("Create booking error:", error);
     return { success: false, error: t("bookingCreateFailed") };
+  }
+
+  // The unique index above only compares exact start times, so with real
+  // durations a concurrent request at an overlapping start can pass every
+  // check too. The newer of the two backs out here, before anything is
+  // charged or deducted.
+  if (await lostOverlapRace(practitionerId, scheduledDate, data.id)) {
+    await admin.from("bookings").delete().eq("id", data.id);
+    return { success: false, error: t("slotJustTaken") };
   }
 
   // Now that the booking row exists, consume the credits. If any of these
@@ -630,6 +740,14 @@ export async function createBooking(
       });
       if (splitErr) console.error("[createBooking] split-credit insert failed:", splitErr);
     }
+    // price_at_booking is stored after credit, so this is the only record of
+    // what a cancellation, decline or expiry has to give back. Service role:
+    // the lifecycle guard trigger keeps the column out of the patient's reach.
+    const { error: appliedErr } = await admin
+      .from("bookings")
+      .update({ applied_credit_amount: Number(appliedCreditAmount.toFixed(2)) })
+      .eq("id", data.id);
+    if (appliedErr) console.error("[createBooking] applied-credit record failed:", appliedErr);
   }
 
   // If CardCom is on, open a hosted Low Profile session so the patient
@@ -665,6 +783,16 @@ export async function createBooking(
     });
     if (!lp.success) {
       // Roll the booking back so the slot reopens and the patient can retry.
+      // The wallet credit it used was already spent above — hand it back first.
+      if (appliedCreditAmount > 0) {
+        const { error: restoreErr } = await admin.from("credits").insert({
+          patient_id: user.id,
+          amount: Number(appliedCreditAmount.toFixed(2)),
+          source_booking_id: null,
+          status: "active",
+        });
+        if (restoreErr) console.error("[createBooking] credit restore failed:", restoreErr);
+      }
       await supabase.from("bookings").delete().eq("id", data.id);
       return { success: false, error: lp.error };
     }

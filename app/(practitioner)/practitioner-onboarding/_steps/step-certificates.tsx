@@ -21,6 +21,7 @@ interface StepCertificatesProps {
 
 export function StepCertificates({ initialFiles, onNext, onBack, onRemove }: StepCertificatesProps) {
   const t = useTranslations("onboarding.practitioner");
+  const tAria = useTranslations("sitePlus.ariaLabels");
   const [files, setFiles] = useState<UploadedFile[]>(initialFiles);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState("");
@@ -129,8 +130,13 @@ export function StepCertificates({ initialFiles, onNext, onBack, onRemove }: Ste
                 <span className="text-[14px] font-medium text-primary">{file.name}</span>
                 <span className="text-[14px] text-[#666]">{file.size}</span>
               </div>
-              <button type="button" onClick={() => removeFile(i)} className="text-destructive hover:text-destructive/80">
-                <Trash2 className="h-4 w-4" />
+              <button
+                type="button"
+                onClick={() => removeFile(i)}
+                aria-label={tAria("removeFile", { name: file.name })}
+                className="text-destructive hover:text-destructive/80"
+              >
+                <Trash2 className="h-4 w-4" aria-hidden />
               </button>
             </div>
           ))}

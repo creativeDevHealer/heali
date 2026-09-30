@@ -36,6 +36,12 @@ export interface AddressSuggestion {
 export interface ResolvedAddress {
   city: string;
   street: string;
+  /**
+   * The place's coordinates — QA 2026-09-28 §4 (map view). Comes from the same
+   * details call as the address components (same billing tier), so pinning the
+   * clinic on the map costs nothing extra.
+   */
+  location?: { lat: number; lng: number };
 }
 
 export function isPlacesEnabled(): boolean {
@@ -143,8 +149,9 @@ export async function resolveAddress(
       headers: {
         "X-Goog-Api-Key": apiKey(),
         // Field mask is required by the API, and keeps the call in the cheapest
-        // billing tier by asking for nothing we do not use.
-        "X-Goog-FieldMask": "addressComponents",
+        // billing tier by asking for nothing we do not use. `location` sits in
+        // the same tier as the address components.
+        "X-Goog-FieldMask": "addressComponents,location",
       },
       cache: "no-store",
     });
@@ -154,7 +161,10 @@ export async function resolveAddress(
       return null;
     }
 
-    const json = (await res.json()) as { addressComponents?: AddressComponent[] };
+    const json = (await res.json()) as {
+      addressComponents?: AddressComponent[];
+      location?: { latitude?: number; longitude?: number };
+    };
     const components = json.addressComponents ?? [];
     const pick = (type: string) =>
       components.find((c) => c.types?.includes(type))?.longText ?? "";
@@ -165,7 +175,11 @@ export async function resolveAddress(
     const street = [route, streetNumber].filter(Boolean).join(" ");
 
     if (!city) return null;
-    return { city, street };
+    const lat = json.location?.latitude;
+    const lng = json.location?.longitude;
+    const location =
+      typeof lat === "number" && typeof lng === "number" ? { lat, lng } : undefined;
+    return { city, street, ...(location ? { location } : {}) };
   } catch (err) {
     console.error("[places] details threw:", err);
     return null;

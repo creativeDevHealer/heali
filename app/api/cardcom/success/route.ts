@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getLowProfileResult } from "@/lib/payments/cardcom";
 import { completeOrgSession, failOrgSession, isOrgPaymentRef } from "@/lib/payments/org-payments";
+import {
+  completePackageSession,
+  failPackageSession,
+  isPackagePaymentRef,
+} from "@/lib/payments/package-payments";
 
 /**
  * CardCom redirects the payer here after a successful Low Profile session.
@@ -19,6 +24,14 @@ export async function GET(request: Request) {
 
   if (isOrgPaymentRef(ref)) {
     const target = lowProfileId ? await completeOrgSession(lowProfileId, ref) : await failOrgSession(ref);
+    return NextResponse.redirect(new URL(target, request.url));
+  }
+
+  // A package or gift purchase (lib/payments/package-payments.ts).
+  if (isPackagePaymentRef(ref)) {
+    const target = lowProfileId
+      ? await completePackageSession(lowProfileId, ref)
+      : await failPackageSession(ref);
     return NextResponse.redirect(new URL(target, request.url));
   }
 

@@ -13,6 +13,8 @@ import { isKnownCity } from "@/lib/constants/israel-cities";
 import { sendPasswordResetEmail, sendVerificationCode } from "@/lib/auth/auth-email";
 import { LOCALE_COOKIE, LOCALES, type Locale } from "@/i18n/request";
 import { getLocale, getTranslations } from "next-intl/server";
+import { saveClinicLocations } from "@/lib/maps/clinic-locations";
+import { syncLeadToCrm } from "@/lib/crm/gohighlevel";
 
 interface ActionResult {
   success: boolean;
@@ -307,6 +309,9 @@ export async function signUpPatient(
             return { success: false, error: `DB error: ${detailsError}` };
           }
           await sendVerificationCode(email, chosenLocale ?? ((await getLocale()) as Locale));
+          // Privacy Policy §12.2 — the new contact goes to the CRM. Queued
+          // after the response; never affects the sign-up.
+          syncLeadToCrm("patient_signup", { email, fullName, phone: details.phone, city: details.city });
         }
         return { success: true, needsVerification: true };
       }
@@ -348,6 +353,9 @@ export async function signUpPatient(
     // Best-effort: a failed send doesn't fail the signup — the account exists
     // and the code screen can send a fresh one.
     await sendVerificationCode(email, chosenLocale ?? ((await getLocale()) as Locale));
+    // Privacy Policy §12.2 — the new contact goes to the CRM. Queued after the
+    // response; never affects the sign-up.
+    syncLeadToCrm("patient_signup", { email, fullName, phone: details.phone, city: details.city });
   }
 
   return { success: true, needsVerification: true };
@@ -358,7 +366,8 @@ export async function signUpPractitioner(
   email: string,
   password: string,
   phone: string,
-  clinicAddresses: { city: string; street: string }[],
+  /** lat/lng are present when the address was picked from Google Places. */
+  clinicAddresses: { city: string; street: string; lat?: number; lng?: number }[],
   homeVisits: boolean,
   gender: string
 ): Promise<ActionResult> {
@@ -493,11 +502,19 @@ export async function signUpPractitioner(
       return { success: false, error: `DB profile error: ${profileError.message}` };
     }
 
+    // QA 2026-09-28 §4 — keep the Places coordinates so the clinics can be
+    // pinned on the discovery map. Best-effort; never fails the sign-up.
+    await saveClinicLocations(authData.user.id, clinicAddresses);
+
     // Best-effort verification email (same pattern as patient). A send failure
     // must NOT fail the signup — the account exists and the user can request a
     // fresh code on the verify screen.
     const sent = await sendVerificationCode(email, chosenLocale ?? ((await getLocale()) as Locale));
     if (!sent.success) console.error("[signUpPractitioner] verification email send failed");
+
+    // Privacy Policy §12.2 — the new therapist goes to the CRM. Queued after
+    // the response; never affects the sign-up.
+    syncLeadToCrm("therapist_signup", { email, fullName, phone, city: cities[0] ?? null }, { gender });
   }
 
   return { success: true, needsVerification: true };

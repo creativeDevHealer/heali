@@ -12,6 +12,7 @@ import {
   approveRefundRequest,
   rejectRefundRequest,
 } from "./actions";
+import { PackageCancellations } from "./package-cancellations";
 
 const TABS = [
   { key: "pending" as const, labelKey: "tabPending" },
@@ -186,6 +187,9 @@ export default function AdminRefundRequestsPage() {
           ))}
         </div>
       )}
+
+      {/* Terms §8.6, §9 — package cancellation and refund requests. */}
+      <PackageCancellations />
     </div>
   );
 }

@@ -35,6 +35,7 @@ export default function PractitionerProfilePage() {
   const t = useTranslations("practitioner.profile");
   const tPractitioner = useTranslations("practitioner");
   const tErrors = useTranslations("errors");
+  const tPlus = useTranslations("adminPlus");
   const [activeTab, setActiveTab] = useState<"business" | "personal">("business");
   // #43-46 — shared block editor state.
   const {
@@ -286,6 +287,23 @@ export default function PractitionerProfilePage() {
                       </span>
                     </span>
                   </label>
+                  {/* Agreement §3.1 — the switch is a request; Heali approves
+                      the packages track. Say where the request stands. */}
+                  {packageEnabled && (
+                    <p
+                      className={`mt-3 rounded-[8px] px-3 py-2 text-[13px] ${
+                        profile.packageTrackApproved
+                          ? "bg-[#e0ffed] text-[#0d8a27]"
+                          : "bg-[#FFF4D6] text-[#9A6700]"
+                      }`}
+                    >
+                      {profile.packageTrackApproved
+                        ? tPlus("tracks.profileApproved")
+                        : profile.packageModelEnabled
+                          ? tPlus("tracks.profileAwaiting")
+                          : tPlus("tracks.profileNeedsApproval")}
+                    </p>
+                  )}
                 </div>
 
                 {/* Certification section */}

@@ -135,7 +135,13 @@ export async function fetchAdminTransactions(
       .limit(100);
 
     if (filters.status) q = q.eq("status", filters.status);
-    if (filters.paymentStatus) q = q.eq("payment_status", filters.paymentStatus);
+    // A session taken out of a package is `paid`, not `charged`; both read
+    // as "paid" to an admin looking at the list.
+    if (filters.paymentStatus === "charged") {
+      q = q.in("payment_status", ["charged", "paid"]);
+    } else if (filters.paymentStatus) {
+      q = q.eq("payment_status", filters.paymentStatus);
+    }
     if (filters.domainId) q = q.eq("domain_id", filters.domainId);
     if (filters.dateFrom) q = q.gte("scheduled_date", filters.dateFrom);
     if (filters.dateTo) q = q.lte("scheduled_date", filters.dateTo);

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "sonner";
 import { fetchSurveyBooking, submitReview, type SurveyBookingInfo } from "./actions";
+import { TestimonialPrompt } from "./testimonial-prompt";
 
 const RATING_LABEL_KEYS = [
   "ratingVeryBad",
@@ -154,8 +155,8 @@ export default function SurveyPage() {
 
   if (submitted) {
     return (
-      <div className="flex min-h-screen items-center justify-center px-4">
-        <div className="flex flex-col items-center text-center max-w-[400px]">
+      <div className="flex min-h-screen items-center justify-center px-4 py-10">
+        <div className="flex w-full flex-col items-center text-center max-w-[520px]">
           <div className="size-[120px] rounded-full bg-[#e0ffed] flex items-center justify-center mb-6">
             <div className="size-[70px] rounded-full bg-accent flex items-center justify-center">
               <Check className="size-8 text-white" strokeWidth={3} />
@@ -163,6 +164,10 @@ export default function SurveyPage() {
           </div>
           <h1 className="text-[24px] font-bold text-black mb-3">{t("thanksTitle")}</h1>
           <p className="text-[16px] text-muted-foreground">{t("thanksDescription")}</p>
+          {/* Client notes 2026-09-28 §3 — ask for a testimonial for the site */}
+          {bookingInfo?.canShareTestimonial && (
+            <TestimonialPrompt bookingId={bookingId} defaultName={bookingInfo.patientFirstName} />
+          )}
         </div>
       </div>
     );

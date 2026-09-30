@@ -6,8 +6,6 @@ import { requireAdmin } from "@/lib/auth/require-admin";
 import { localisedName } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
 import {
-  PAYABLE_BOOKING_STATUS,
-  PAYABLE_PAYMENT_STATUSES,
   fetchPayoutSettings,
   fetchVatStatuses,
   payoutDueDate,
@@ -15,6 +13,7 @@ import {
   writePayoutSettings,
   type PayoutSettings,
 } from "@/lib/payouts/amounts";
+import { PAYOUT_ELIGIBILITY_COLUMNS, isPayable } from "@/lib/payouts/eligibility";
 
 /**
  * The financial dashboard — admin requirements, 2026-09 (section 3).
@@ -114,7 +113,7 @@ export async function fetchFinanceOverview(params: {
   ] = await Promise.all([
     admin
       .from("bookings")
-      .select("id, status, payment_status, price_at_booking, patient_package_id, scheduled_date, paid_out_at, practitioner_id, domain_id"),
+      .select(`id, status, payment_status, price_at_booking, patient_package_id, scheduled_date, paid_out_at, practitioner_id, domain_id, ${PAYOUT_ELIGIBILITY_COLUMNS}`),
     admin
       .from("practitioner_profiles")
       .select("id, city, clinic_cities, display_name, verification_status, users!inner ( full_name )"),
@@ -127,9 +126,10 @@ export async function fetchFinanceOverview(params: {
   ]);
 
   const allBookings = (bookings ?? []) as Record<string, unknown>[];
-  const payable = (b: Record<string, unknown>) =>
-    b.status === PAYABLE_BOOKING_STATUS &&
-    (PAYABLE_PAYMENT_STATUSES as readonly string[]).includes(b.payment_status as string);
+  // What a therapist is owed follows the payout eligibility rule
+  // (lib/payouts/eligibility.ts): QR-verified or an approved report, never a
+  // therapist cancellation or an expired request, and not while on hold.
+  const payable = (b: Record<string, unknown>) => isPayable(b);
 
   // ── Revenue over the range ───────────────────────────────────────────
   const rangeBookings = allBookings.filter((b) => inRange(b.scheduled_date as string, from, to));

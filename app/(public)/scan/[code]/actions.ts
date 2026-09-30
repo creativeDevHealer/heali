@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { inngest } from "@/lib/inngest/client";
 import { getTranslations } from "next-intl/server";
+import { appNow } from "@/lib/availability/app-time";
 
 interface AttendanceResult {
   success: boolean;
@@ -31,8 +32,9 @@ export async function confirmAttendance(qrCode: string): Promise<AttendanceResul
 
   // Only allow completing a booking on/after its scheduled date — never a
   // future appointment (prevents a patient self-completing early to unlock the
-  // review flow). Pick the most recent eligible confirmed booking.
-  const today = new Date().toISOString().split("T")[0];
+  // review flow). Pick the most recent eligible confirmed booking. "Today" is
+  // Israel's: the UTC date is still yesterday for the first hours of the day.
+  const today = appNow().date;
 
   const { data: booking } = await supabase
     .from("bookings")
@@ -40,6 +42,10 @@ export async function confirmAttendance(qrCode: string): Promise<AttendanceResul
     .eq("patient_id", user.id)
     .eq("practitioner_id", practitioner.id)
     .eq("status", "confirmed")
+    // Agreement §8.2 — the therapist has reported that the patient never came.
+    // The QR is a fixed code a patient can keep a photo of, so a scan after
+    // that report proves nothing; the admin reviewing the report decides.
+    .or("outcome_report.is.null,outcome_report.neq.no_show")
     .lte("scheduled_date", today)
     .order("scheduled_date", { ascending: false })
     .order("scheduled_time", { ascending: false })

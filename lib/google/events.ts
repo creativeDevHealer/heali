@@ -3,6 +3,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { APP_TIME_ZONE, isGoogleCalendarEnabled } from "./calendar";
 import { usableAccessToken, type ConnectionRow } from "./sync";
+import { sessionMinutes } from "@/lib/availability/duration";
 
 /**
  * The second direction of Google Calendar sync (client request, 2026-09 —
@@ -18,9 +19,6 @@ import { usableAccessToken, type ConnectionRow } from "./sync";
  */
 
 const EVENTS_URL = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
-
-/** Bookings carry no length yet — the same default the confirmation email uses. */
-const SESSION_MINUTES = 60;
 
 /** Wall-clock arithmetic on the app's local date + HH:MM, never through instants. */
 function localEnd(date: string, time: string, minutes: number): { date: string; time: string } {
@@ -51,7 +49,7 @@ export async function addBookingToTherapistCalendar(bookingId: string): Promise<
     const admin = createAdminClient();
     const { data: booking } = await admin
       .from("bookings")
-      .select("id, practitioner_id, patient_id, scheduled_date, scheduled_time, domain_id, google_event_id")
+      .select("id, practitioner_id, patient_id, scheduled_date, scheduled_time, domain_id, google_event_id, duration_minutes, for_minor, minor_name")
       .eq("id", bookingId)
       .maybeSingle();
     // Already on the calendar — approving twice mustn't create two events.
@@ -69,10 +67,18 @@ export async function addBookingToTherapistCalendar(bookingId: string): Promise<
 
     const date = booking.scheduled_date as string;
     const time = (booking.scheduled_time as string).slice(0, 5);
-    const end = localEnd(date, time, SESSION_MINUTES);
+    // Terms §4 — the event lasts as long as the session that was booked.
+    const end = localEnd(date, time, sessionMinutes(booking.duration_minutes));
     // The therapist's own calendar, so the summary is what they need at a
-    // glance: which treatment, and with whom.
-    const summary = ["Heali", domain?.name, patient?.full_name].filter(Boolean).join(" · ");
+    // glance: which treatment, and with whom. For a minor that's the child,
+    // with the parent who booked beside them.
+    const who =
+      booking.for_minor && booking.minor_name
+        ? [booking.minor_name, patient?.full_name && `(${patient.full_name})`]
+            .filter(Boolean)
+            .join(" ")
+        : patient?.full_name;
+    const summary = ["Heali", domain?.name, who].filter(Boolean).join(" · ");
 
     const response = await fetch(EVENTS_URL, {
       method: "POST",

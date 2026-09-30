@@ -281,6 +281,8 @@ export const dispatchScheduledPackageGifts = inngest.createFunction(
         .from("package_gifts")
         .select("id, buyer_id, buyer_name, package_name, sessions, recipient_name, delivery_method, recipient_contact, personal_message, claim_token, send_on")
         .is("sent_at", null)
+        // Terms §9 — a gift cancelled and refunded before its send date stays unsent.
+        .is("canceled_at", null)
         // Catches anything missed while the job was down, not just today.
         .lte("send_on", today);
       return data ?? [];

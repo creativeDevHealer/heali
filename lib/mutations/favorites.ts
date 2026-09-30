@@ -130,7 +130,7 @@ export async function fetchFavoritePractitioners() {
       reviews: (p.total_reviews as number) ?? 0,
       availability: availabilityMap.get(p.id as string) ?? null,
       bio: (p.bio as string) ?? "",
-      image: (p.profile_photo_url as string) ?? "/images/practitioners/practitioner-1.jpg",
+      image: (p.profile_photo_url as string) ?? "",
       isFavorite: true,
     };
   });

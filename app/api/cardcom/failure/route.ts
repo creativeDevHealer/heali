@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { failOrgSession, isOrgPaymentRef } from "@/lib/payments/org-payments";
+import { settleCanceledBooking } from "@/lib/payments/settle-cancellation";
+import { failPackageSession, isPackagePaymentRef } from "@/lib/payments/package-payments";
 
 /**
  * CardCom redirects the payer here when the Low Profile session fails or they
@@ -16,6 +18,10 @@ export async function GET(request: Request) {
     return NextResponse.redirect(new URL(await failOrgSession(ref), request.url));
   }
 
+  if (isPackagePaymentRef(ref)) {
+    return NextResponse.redirect(new URL(await failPackageSession(ref), request.url));
+  }
+
   const bookingId = url.searchParams.get("ReturnValue");
   // Deliberately NOT translated. This is diagnostic data written to
   // bookings.payment_failure_reason and never rendered — nothing in the app
@@ -27,7 +33,7 @@ export async function GET(request: Request) {
 
   if (bookingId) {
     const admin = createAdminClient();
-    await admin
+    const { data: failed } = await admin
       .from("bookings")
       .update({
         payment_status: "failed",
@@ -39,7 +45,23 @@ export async function GET(request: Request) {
       // Only a still-pending (never-tokenized) booking may be failed here.
       // Prevents an unauthenticated GET from canceling a charged/confirmed
       // booking by guessing its id.
-      .eq("payment_status", "pending");
+      .eq("payment_status", "pending")
+      .select("id, patient_id");
+
+    // Wallet credit put towards the booking was spent when it was made; give
+    // it back. Nothing was charged, so that is the only thing to settle.
+    const row = failed?.[0];
+    if (row) {
+      await settleCanceledBooking({
+        bookingId: row.id as string,
+        patientId: row.patient_id as string,
+        priceAtBooking: 0,
+        amount: 0,
+        transactionId: null,
+        wasCharged: false,
+        currentPaymentStatus: "failed",
+      });
+    }
   }
 
   return NextResponse.redirect(new URL(`/my-treatments?payment=failed`, request.url));

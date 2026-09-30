@@ -13,6 +13,7 @@ import {
   requestRefund,
   type WalletCredit,
 } from "./actions";
+import { WalletPackages } from "./wallet-packages";
 
 /** Every date in this page follows the active UI language, not the app default. */
 function formatDate(iso: string, locale: string) {
@@ -221,6 +222,11 @@ export default function WalletPage() {
           </div>
         )}
       </div>
+
+      {/* 2026-10 — each package with what can be done with it: share it with
+          family (Terms §8.5), convert it (client notes 2026-09-28 §3), or ask
+          to cancel it (Terms §9). Also packages shared with this patient. */}
+      <WalletPackages />
 
       {/* The line-by-line history (#56) is still here, folded away: it's where
           a refund is requested, but it's no longer the first thing shown. */}

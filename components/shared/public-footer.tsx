@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Logo } from "@/components/shared/logo";
+import { CookieSettingsButton } from "@/components/shared/cookie-consent";
 import { Youtube, Instagram, Facebook } from "lucide-react";
 import { useTranslations } from "next-intl";
 
@@ -106,6 +107,8 @@ export function PublicFooter() {
             <Link href="/accessibility" className="hover:text-white transition-colors">{t("accessibility")}</Link>
             <Link href="/privacy" className="hover:text-white transition-colors">{t("privacy")}</Link>
             <Link href="/terms" className="hover:text-white transition-colors">{t("terms")}</Link>
+            {/* Privacy Policy §15.3 — the cookie choice can be changed at any time. */}
+            <CookieSettingsButton className="hover:text-white transition-colors" />
             <span>© 2025 Heali</span>
           </div>
         </div>

@@ -11,6 +11,7 @@ import { FormField } from "@/components/ui/form-field";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { fetchFinanceOverview, saveFinanceSettings } from "./actions";
+import { PackageCancellationFeeSetting } from "./package-fee-setting";
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -257,6 +258,9 @@ export default function AdminFinancePage() {
             )}
             <p className="mt-3 text-[12px] text-muted-foreground">{t("settingsNote")}</p>
           </Card>
+
+          {/* Terms §9.5 — deducted from package refunds. */}
+          <PackageCancellationFeeSetting />
         </div>
       )}
     </div>

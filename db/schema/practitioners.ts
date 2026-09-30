@@ -43,6 +43,22 @@ export const practitionerProfiles = pgTable("practitioner_profiles", {
   hasProtectedSpace: boolean("has_protected_space").notNull().default(false),
   /** #15 — one toggle for the whole therapist, not per treatment type. */
   packageModelEnabled: boolean("package_model_enabled").notNull().default(false),
+  /**
+   * Therapist Agreement §3.1–3.2 — Heali approves each therapist for the
+   * packages track, the private track, or both. `packageModelEnabled` above is
+   * the therapist's request; they are on the packages track only when both are
+   * true. See lib/tracks.ts.
+   */
+  packageTrackApproved: boolean("package_track_approved").notNull().default(false),
+  privateTrackApproved: boolean("private_track_approved").notNull().default(true),
+  /**
+   * Terms §11.1 — admin marks a venue as a spa and enters its own terms, which
+   * the patient must accept when booking there. `spaTermsEn` is optional; the
+   * Hebrew text is shown when it's empty.
+   */
+  isSpa: boolean("is_spa").notNull().default(false),
+  spaTerms: text("spa_terms"),
+  spaTermsEn: text("spa_terms_en"),
   profilePhotoUrl: text("profile_photo_url"),
   qrCodeUrl: text("qr_code_url"),
   verificationStatus: practitionerStatusEnum("verification_status").notNull().default("draft"),
@@ -157,6 +173,11 @@ export const practitionerTreatmentTypes = pgTable("practitioner_treatment_types"
   invoiceUrls: text("invoice_urls").array().notNull().default([]),
   /** "approved" | "pending" — #23: nothing is public until admin approves. */
   status: text("status").notNull().default("pending"),
+  /**
+   * Terms §4 / Agreement §9.2 — session length. 55 unless Heali approves
+   * another, which it does as part of approving the block.
+   */
+  durationMinutes: integer("duration_minutes").notNull().default(55),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

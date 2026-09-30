@@ -30,15 +30,19 @@ export interface ClaimResult {
  */
 export async function fetchGiftPreview(token: string): Promise<PackageGiftPreview | null> {
   const admin = createAdminClient();
+  // `*` so `canceled_at` is read once the 2026-10 migration has run, without
+  // naming a column that might not exist yet.
   const { data } = await admin
     .from("package_gifts")
-    .select("recipient_name, package_name, package_id, sessions, personal_message, domain_ids, sent_at, claimed_at, buyer_id, buyer_name")
+    .select("*")
     .eq("claim_token", token)
     .maybeSingle();
 
   if (!data) return null;
   // A scheduled gift isn't claimable until its send date arrives.
   if (!data.sent_at) return null;
+  // Terms §8.6 — the buyer cancelled it before it was claimed, and was refunded.
+  if (data.canceled_at && !data.claimed_at) return null;
 
   // The recipient is reading this page, so the treatment types it lists follow
   // their UI language.
@@ -94,6 +98,8 @@ export async function claimPackageGift(token: string): Promise<ClaimResult> {
     .maybeSingle();
 
   if (!gift) return { success: false, error: t("invalidLink") };
+  // Cancelled and refunded to the buyer (Terms §8.6) — nothing left to claim.
+  if (gift.canceled_at) return { success: false, error: t("invalidLink") };
   if (!gift.sent_at) return { success: false, error: t("giftNotSentYet") };
   if (gift.claimed_at) return { success: false, error: t("giftAlreadyClaimed") };
 

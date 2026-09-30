@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Search, ChevronDown, Star, X, MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LocationPicker } from "@/components/shared/location-picker";
 import { useTranslations } from "next-intl";
+import { ISRAEL_CITIES } from "@/lib/constants/israel-cities";
+import { NEAR_ME_DEFAULT_RADIUS_KM, RADIUS_OPTIONS_KM } from "@/lib/maps/radius";
 
 interface FilterDomain {
   id: string;
@@ -28,6 +30,11 @@ interface DiscoveryFiltersProps {
   initialValues?: Partial<FilterValues>;
   isMobile?: boolean;
   onClose?: () => void;
+  /**
+   * QA 2026-09-28 §4 — the server has the Maps key, so a city can be widened
+   * to a radius. Off: the area filter is exactly what it was.
+   */
+  geoEnabled?: boolean;
 }
 
 export interface FilterValues {
@@ -42,6 +49,8 @@ export interface FilterValues {
   minRating: number;
   sortBy: string;
   nearMe: boolean;
+  /** 0 = the city itself only; otherwise km from the city's centre. */
+  radiusKm: number;
 }
 
 // The stored `value` stays Hebrew — it is written to practitioner_profiles.languages
@@ -71,8 +80,11 @@ export function DiscoveryFilters({
   initialValues,
   isMobile,
   onClose,
+  geoEnabled = false,
 }: DiscoveryFiltersProps) {
   const t = useTranslations("discovery");
+  const tPlus = useTranslations("sitePlus.discovery");
+  const tCommon = useTranslations("common");
   const tShared = useTranslations("sharedUi");
   const tLang = useTranslations("sharedUi.languages");
   const priceFloor = priceRange?.min ?? 0;
@@ -95,6 +107,19 @@ export function DiscoveryFilters({
   const maxPrice = maxPriceOverride ?? priceCeiling;
   const [minRating, setMinRating] = useState(initialValues?.minRating ?? 0);
   const [nearMe, setNearMe] = useState(initialValues?.nearMe ?? false);
+  const [radiusKm, setRadiusKm] = useState(initialValues?.radiusKm ?? 0);
+  // The sidebar and the mobile sheet can both be mounted, so no fixed id.
+  const radiusId = useId();
+
+  // With a radius, the city is only the centre of a circle, so any listed
+  // city is a sensible choice — not just the ones a therapist lives in.
+  const cityOptions = useMemo(
+    () =>
+      geoEnabled
+        ? [...new Set([...cities, ...ISRAEL_CITIES])].sort((a, b) => a.localeCompare(b, "he"))
+        : cities,
+    [geoEnabled, cities]
+  );
 
   // #22 — "near my location" opens the location picker, which resolves a
   // geolocation fix to the nearest cities and sets the one the patient picks.
@@ -106,6 +131,7 @@ export function DiscoveryFilters({
       // Tapping an active filter clears it, city included.
       setNearMe(false);
       setCity("");
+      setRadiusKm(0);
       return;
     }
     setShowLocationPicker(true);
@@ -124,6 +150,7 @@ export function DiscoveryFilters({
       minRating,
       sortBy: "",
       nearMe,
+      radiusKm: city ? radiusKm : 0,
     });
     onClose?.();
   };
@@ -138,6 +165,7 @@ export function DiscoveryFilters({
     setMaxPrice(null);
     setMinRating(0);
     setNearMe(false);
+    setRadiusKm(0);
     onApply({
       search: "",
       domainId: "",
@@ -150,6 +178,7 @@ export function DiscoveryFilters({
       minRating: 0,
       sortBy: "",
       nearMe: false,
+      radiusKm: 0,
     });
   };
 
@@ -159,8 +188,8 @@ export function DiscoveryFilters({
       <div className="flex items-center justify-between">
         <h3 className="text-[20px] font-semibold text-black">{t("filters")}</h3>
         {isMobile && onClose && (
-          <button type="button" onClick={onClose}>
-            <X className="size-5 text-muted-foreground" />
+          <button type="button" onClick={onClose} aria-label={tCommon("close")}>
+            <X className="size-5 text-muted-foreground" aria-hidden />
           </button>
         )}
       </div>
@@ -226,16 +255,42 @@ export function DiscoveryFilters({
         <div className="relative">
           <select
             value={city}
-            onChange={(e) => setCity(e.target.value)}
+            onChange={(e) => {
+              setCity(e.target.value);
+              if (!e.target.value) setRadiusKm(0);
+            }}
             className="w-full h-[50px] rounded-[10px] border border-border-input bg-white px-3 pe-8 text-[14px] appearance-none"
           >
             <option value="">{t("all")}</option>
-            {cities.map((c) => (
+            {cityOptions.map((c) => (
               <option key={c} value={c}>{c}</option>
             ))}
           </select>
           <ChevronDown className="absolute top-1/2 left-3 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
         </div>
+        {/* QA 2026-09-28 §4 — how far from the chosen city. Only with the Maps
+            key and once a city is picked; "this city only" is the old filter. */}
+        {geoEnabled && city && (
+          <div className="relative">
+            <label htmlFor={radiusId} className="sr-only">
+              {tPlus("radiusLabel")}
+            </label>
+            <select
+              id={radiusId}
+              value={radiusKm}
+              onChange={(e) => setRadiusKm(Number(e.target.value))}
+              className="w-full h-[44px] rounded-[10px] border border-border-input bg-white px-3 pe-8 text-[14px] appearance-none"
+            >
+              <option value={0}>{tPlus("radiusCityOnly")}</option>
+              {RADIUS_OPTIONS_KM.map((km) => (
+                <option key={km} value={km}>
+                  {tPlus("radiusWithin", { km })}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="absolute top-1/2 end-3 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+          </div>
+        )}
         <button
           type="button"
           onClick={handleNearMe}
@@ -258,6 +313,8 @@ export function DiscoveryFilters({
         onSelect={(picked) => {
           setCity(picked);
           setNearMe(true);
+          // "Near me" means around here, not strictly inside one city's limits.
+          if (geoEnabled && radiusKm === 0) setRadiusKm(NEAR_ME_DEFAULT_RADIUS_KM);
         }}
       />
 

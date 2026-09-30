@@ -10,10 +10,12 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { EmptyState } from "@/components/shared/empty-state";
 import { fetchPendingQueue, type PendingCategory } from "./actions";
+import { OutcomeReportsSection } from "./outcome-reports-section";
 
 // Category labels live in `admin.pending`, keyed here so the queue reads in the
-// viewer's language rather than the server action's hardcoded Hebrew.
-const CATEGORY_KEYS: Record<PendingCategory, string> = {
+// viewer's language rather than the server action's hardcoded Hebrew. The
+// outcome-report category's label is in `bookingLifecycle.pending` instead.
+const CATEGORY_KEYS: Record<Exclude<PendingCategory, "outcome_report">, string> = {
   new_therapist: "categoryNewTherapist",
   certification: "categoryCertification",
   client_invoice: "categoryClientInvoice",
@@ -31,6 +33,7 @@ const CATEGORY_ORDER: PendingCategory[] = [
   "article",
   "monthly_receipt",
   "review",
+  "outcome_report",
 ];
 
 // Each type gets its own badge colour so the table is scannable by category
@@ -43,6 +46,7 @@ const CATEGORY_STYLE: Record<PendingCategory, string> = {
   article: "bg-[#ffe8d6] text-[#9a4a00] border-[#ffd0aa]",
   monthly_receipt: "bg-[#f1f5f4] text-[#4a6260] border-[#cddbdb]",
   review: "bg-[#e0ffed] text-[#0d8a27] border-[#b6f0c9]",
+  outcome_report: "bg-[#ffe0e2] text-[#b0141c] border-[#ffc2c6]",
 };
 
 /** BCP-47 tag for the active UI language, so dates follow the chosen locale. */
@@ -56,10 +60,13 @@ function formatDate(iso: string, locale: string) {
 
 export default function AdminPendingPage() {
   const t = useTranslations("admin.pending");
+  const tLife = useTranslations("bookingLifecycle.pending");
   const tCommon = useTranslations("common");
   const locale = useLocale();
   const [filter, setFilter] = useState<PendingCategory | "all">("all");
   const [search, setSearch] = useState("");
+  const categoryLabel = (key: PendingCategory) =>
+    key === "outcome_report" ? tLife("categoryOutcomeReport") : t(CATEGORY_KEYS[key]);
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin-pending"],
@@ -106,7 +113,7 @@ export default function AdminPendingPage() {
 
       {/* #75 — one card per type. A count of 0 still shows, so the admin
           always sees the full set of categories. */}
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
         {CATEGORY_ORDER.map((key) => (
           <button
             key={key}
@@ -122,11 +129,15 @@ export default function AdminPendingPage() {
               {data.counts[key]}
             </span>
             <span className="block text-[12px] leading-tight text-muted-foreground">
-              {t(CATEGORY_KEYS[key])}
+              {categoryLabel(key)}
             </span>
           </button>
         ))}
       </div>
+
+      {/* Terms §6.2 / Agreement §7.2, §8.2 — reviewed right here rather than
+          on another screen. */}
+      {(filter === "all" || filter === "outcome_report") && <OutcomeReportsSection />}
 
       {/* Filter pills + name search */}
       <div className="mb-5 flex flex-wrap items-center gap-2">
@@ -152,7 +163,7 @@ export default function AdminPendingPage() {
                 : "border border-border bg-white text-black hover:bg-muted/5"
             }`}
           >
-            {t(CATEGORY_KEYS[key])}
+            {categoryLabel(key)}
           </button>
         ))}
 
@@ -193,7 +204,7 @@ export default function AdminPendingPage() {
                     <span
                       className={`inline-flex rounded-full border px-2.5 py-1 text-[12px] font-medium ${CATEGORY_STYLE[item.category]}`}
                     >
-                      {t(CATEGORY_KEYS[item.category])}
+                      {categoryLabel(item.category)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-black">{item.label}</td>

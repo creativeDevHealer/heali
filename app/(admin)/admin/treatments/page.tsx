@@ -1,28 +1,20 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
-import { Search } from "lucide-react";
+import { Check, Lock, Search, Unlock } from "lucide-react";
+import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { StatusBadge } from "@/components/shared/status-badge";
-import { createClient } from "@/lib/supabase/client";
-import { TAXONOMY_NAME_COLUMNS, localisedNameMap } from "@/lib/taxonomy/localised";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { cn } from "@/lib/utils";
 import type { Locale } from "@/i18n/request";
-import { deriveBookingStatus, type DisplayBookingStatus } from "@/lib/bookings/derive-status";
-
-interface Booking {
-  id: string;
-  patientName: string;
-  practitionerName: string;
-  domain: string;
-  domainId: string;
-  scheduledDate: string;
-  status: DisplayBookingStatus;
-  price: number;
-}
+import { fetchAdminTreatments, type AdminTreatmentRow, type TreatmentPayoutState } from "./actions";
+import { releasePayoutHold, setPayoutHold, setSessionsPaid } from "../payouts/actions";
+import { ReasonDialog } from "../payouts/payout-dialogs";
 
 // #76 — the statuses admin must be able to filter by. Keys match what
 // deriveBookingStatus() returns, so "pending_approval" (not the raw
@@ -38,59 +30,46 @@ const STATUS_TAB_KEYS = [
 ] as const;
 type StatusTabKey = (typeof STATUS_TAB_KEYS)[number];
 
+const PAYOUT_FILTERS: ("" | TreatmentPayoutState)[] = ["", "owed", "held", "paid", "none"];
+
+const PAYOUT_BADGE: Record<TreatmentPayoutState, string> = {
+  paid: "bg-[#e0ffed] text-[#0d8a27]",
+  owed: "bg-[#e0ecff] text-[#1e40af]",
+  held: "bg-[#FFF4D6] text-[#9A6700]",
+  none: "bg-[#f4f7f7] text-muted-foreground",
+};
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
 export default function AdminTreatmentsPage() {
   const t = useTranslations("admin");
+  const tp = useTranslations("adminPlus");
   const tc = useTranslations("common");
   const locale = useLocale() as Locale;
+  const numberLocale = locale === "he" ? "he-IL" : "en-GB";
+  const money = (n: number) => `₪${n.toLocaleString(numberLocale, { maximumFractionDigits: 2 })}`;
+  const monthLabel = (ym: string) =>
+    new Date(`${ym}-01T00:00:00Z`).toLocaleDateString(numberLocale, { month: "long", year: "numeric", timeZone: "UTC" });
+  const queryClient = useQueryClient();
+
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [domainFilter, setDomainFilter] = useState<string>("");
   const [dateFrom, setDateFrom] = useState<string>("");
   const [dateTo, setDateTo] = useState<string>("");
+  const [monthFilter, setMonthFilter] = useState<string>("");
+  const [payoutFilter, setPayoutFilter] = useState<"" | TreatmentPayoutState>("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [confirmIds, setConfirmIds] = useState<string[] | null>(null);
+  const [holdTarget, setHoldTarget] = useState<AdminTreatmentRow | null>(null);
+  const [releaseTarget, setReleaseTarget] = useState<AdminTreatmentRow | null>(null);
 
+  // The treatment-type column is resolved per locale, so the cache entry
+  // belongs to the locale it was fetched in.
+  const queryKey = ["admin-treatments", locale];
   const { data: bookings = [], isLoading, isError, refetch } = useQuery({
-    // The treatment-type column is resolved per locale, so the cache entry
-    // belongs to the locale it was fetched in.
-    queryKey: ["admin-treatments", locale],
-    queryFn: async (): Promise<Booking[]> => {
-      const supabase = createClient();
-      const { data } = await supabase
-        .from("bookings")
-        .select(`
-          id, scheduled_date, status, qr_scanned_at, price_at_booking, domain_id,
-          patient:users!patient_id(full_name),
-          practitioner_profiles!inner(users!inner(full_name))
-        `)
-        .order("scheduled_date", { ascending: false })
-        .limit(500);
-
-      const domainIds = [...new Set((data ?? []).map((b: Record<string, unknown>) => b.domain_id as string).filter(Boolean))];
-      let domainMap = new Map<string, string>();
-      if (domainIds.length > 0) {
-        const { data: doms } = await supabase.from("treatment_domains").select(TAXONOMY_NAME_COLUMNS).in("id", domainIds);
-        domainMap = localisedNameMap(doms ?? [], locale);
-      }
-
-      return (data ?? []).map((b: Record<string, unknown>) => {
-        const patient = b.patient as { full_name: string } | null;
-        const profile = b.practitioner_profiles as unknown as { users: { full_name: string } };
-        return {
-          id: b.id as string,
-          patientName: patient?.full_name ?? "",
-          practitionerName: profile?.users?.full_name ?? "",
-          domain: domainMap.get(b.domain_id as string) ?? "",
-          domainId: (b.domain_id as string) ?? "",
-          scheduledDate: b.scheduled_date as string,
-          // #76 — admin sees the same five statuses the therapist does,
-          // including "Verified" once the patient has scanned the QR.
-          status: deriveBookingStatus({
-            status: b.status as string,
-            qrScannedAt: b.qr_scanned_at as string | null,
-          }),
-          price: Number(b.price_at_booking || 0),
-        };
-      });
-    },
+    queryKey,
+    queryFn: fetchAdminTreatments,
   });
 
   // Distinct domains for the dropdown — derived from the loaded set so it
@@ -100,6 +79,11 @@ export default function AdminTreatmentsPage() {
     for (const b of bookings) if (b.domainId && b.domain) seen.set(b.domainId, b.domain);
     return Array.from(seen.entries()).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   }, [bookings]);
+
+  const monthOptions = useMemo(
+    () => [...new Set(bookings.map((b) => b.scheduledDate.slice(0, 7)))].sort((a, b) => b.localeCompare(a)),
+    [bookings]
+  );
 
   const filtered = useMemo(() => {
     return bookings.filter((b) => {
@@ -111,9 +95,11 @@ export default function AdminTreatmentsPage() {
       if (domainFilter && b.domainId !== domainFilter) return false;
       if (dateFrom && b.scheduledDate < dateFrom) return false;
       if (dateTo && b.scheduledDate > dateTo) return false;
+      if (monthFilter && !b.scheduledDate.startsWith(monthFilter)) return false;
+      if (payoutFilter && b.payoutState !== payoutFilter) return false;
       return true;
     });
-  }, [bookings, search, statusFilter, domainFilter, dateFrom, dateTo]);
+  }, [bookings, search, statusFilter, domainFilter, dateFrom, dateTo, monthFilter, payoutFilter]);
 
   const clearFilters = () => {
     setSearch("");
@@ -121,14 +107,126 @@ export default function AdminTreatmentsPage() {
     setDomainFilter("");
     setDateFrom("");
     setDateTo("");
+    setMonthFilter("");
+    setPayoutFilter("");
+    setSelected([]);
   };
 
   const hasActiveFilters =
-    !!search || statusFilter !== "all" || !!domainFilter || !!dateFrom || !!dateTo;
+    !!search || statusFilter !== "all" || !!domainFilter || !!dateFrom || !!dateTo || !!monthFilter || !!payoutFilter;
 
   // Live totals across the filtered set
   const total = filtered.length;
   const totalRevenue = filtered.reduce((s, b) => s + b.price, 0);
+
+  // Client notes 2026-09-28 §1 — payment is approved for many sessions at once.
+  const payableVisible = filtered.filter((b) => b.payoutState === "owed").map((b) => b.id);
+  const allVisibleSelected = payableVisible.length > 0 && payableVisible.every((id) => selected.includes(id));
+  const toggle = (id: string) =>
+    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggleVisible = () =>
+    setSelected((prev) =>
+      allVisibleSelected ? prev.filter((id) => !payableVisible.includes(id)) : [...new Set([...prev, ...payableVisible])]
+    );
+  const sumOf = (ids: string[]) =>
+    round2(bookings.filter((b) => ids.includes(b.id) && b.payoutState === "owed").reduce((s, b) => s + b.payout, 0));
+
+  const patchRows = (ids: Set<string>, patch: (row: AdminTreatmentRow) => AdminTreatmentRow) =>
+    queryClient.setQueryData<AdminTreatmentRow[]>(queryKey, (rows) =>
+      rows?.map((r) => (ids.has(r.id) ? patch(r) : r))
+    );
+  const snapshot = async () => {
+    await queryClient.cancelQueries({ queryKey });
+    return { previous: queryClient.getQueryData<AdminTreatmentRow[]>(queryKey) };
+  };
+  const rollback = (ctx?: { previous?: AdminTreatmentRow[] }) => {
+    if (ctx?.previous) queryClient.setQueryData(queryKey, ctx.previous);
+  };
+  /** The payouts screen shows the same sessions; this list is already current. */
+  const touchOtherViews = () => {
+    queryClient.invalidateQueries({ queryKey: ["admin-payouts"] });
+    queryClient.invalidateQueries({ queryKey: ["admin-finance"] });
+  };
+
+  const { mutate: approve, isPending: isApproving } = useMutation({
+    mutationFn: (ids: string[]) => setSessionsPaid(ids, true),
+    onMutate: async (ids) => {
+      const ctx = await snapshot();
+      const at = new Date().toISOString();
+      patchRows(new Set(ids), (r) => (r.payoutState === "owed" ? { ...r, payoutState: "paid", paidOutAt: at } : r));
+      setSelected([]);
+      setConfirmIds(null);
+      return ctx;
+    },
+    onSuccess: (result, ids, ctx) => {
+      if (!result.success) {
+        rollback(ctx);
+        toast.error(result.error ?? tc("error"));
+        return;
+      }
+      const count = result.updated ?? ids.length;
+      toast.success(
+        result.deducted
+          ? tp("payouts.markedPaidWithOffsets", { count, amount: money(result.deducted) })
+          : tp("treatments.approvedToast", { count })
+      );
+      if (result.skipped) toast.message(tp("payouts.skipped", { count: result.skipped }));
+      touchOtherViews();
+    },
+    onError: (_err, _ids, ctx) => {
+      rollback(ctx);
+      toast.error(tc("error"));
+    },
+  });
+
+  const { mutate: hold, isPending: isHolding } = useMutation({
+    mutationFn: (args: { id: string; reason: string }) => setPayoutHold(args.id, args.reason),
+    onMutate: async (args) => {
+      const ctx = await snapshot();
+      patchRows(new Set([args.id]), (r) => ({ ...r, payoutState: "held", holdReason: args.reason }));
+      setSelected((prev) => prev.filter((id) => id !== args.id));
+      setHoldTarget(null);
+      return ctx;
+    },
+    onSuccess: (result, _args, ctx) => {
+      if (!result.success) {
+        rollback(ctx);
+        toast.error(result.error ?? tc("error"));
+        return;
+      }
+      toast.success(tp("holds.heldToast"));
+      touchOtherViews();
+    },
+    onError: (_err, _args, ctx) => {
+      rollback(ctx);
+      toast.error(tc("error"));
+    },
+  });
+
+  const { mutate: release, isPending: isReleasing } = useMutation({
+    mutationFn: (row: AdminTreatmentRow) => releasePayoutHold(row.id),
+    onMutate: async (row) => {
+      const ctx = await snapshot();
+      // Whether it becomes payable depends on the eligibility rule; the payout
+      // amount is only non-zero for a session that is earned.
+      patchRows(new Set([row.id]), (r) => ({ ...r, payoutState: r.payout > 0 ? "owed" : "none", holdReason: null }));
+      setReleaseTarget(null);
+      return ctx;
+    },
+    onSuccess: (result, _row, ctx) => {
+      if (!result.success) {
+        rollback(ctx);
+        toast.error(result.error ?? tc("error"));
+        return;
+      }
+      toast.success(tp("holds.releasedToast"));
+      touchOtherViews();
+    },
+    onError: (_err, _row, ctx) => {
+      rollback(ctx);
+      toast.error(tc("error"));
+    },
+  });
 
   const statusTabLabels: Record<StatusTabKey, string> = {
     all: tc("all"),
@@ -195,6 +293,35 @@ export default function AdminTreatmentsPage() {
         </div>
 
         <div className="flex flex-col gap-1">
+          <label className="text-[12px] text-muted-foreground">{tp("treatments.monthLabel")}</label>
+          <select
+            value={monthFilter}
+            onChange={(e) => { setMonthFilter(e.target.value); setSelected([]); }}
+            className="h-[44px] rounded-[10px] border border-border-input bg-white px-3 text-[14px] min-w-[150px]"
+          >
+            <option value="">{tp("treatments.allMonths")}</option>
+            {monthOptions.map((m) => (
+              <option key={m} value={m}>{monthLabel(m)}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label className="text-[12px] text-muted-foreground">{tp("treatments.payoutLabel")}</label>
+          <select
+            value={payoutFilter}
+            onChange={(e) => setPayoutFilter(e.target.value as "" | TreatmentPayoutState)}
+            className="h-[44px] rounded-[10px] border border-border-input bg-white px-3 text-[14px] min-w-[140px]"
+          >
+            {PAYOUT_FILTERS.map((value) => (
+              <option key={value || "all"} value={value}>
+                {value ? tp(`payoutState.${value}`) : tc("all")}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-col gap-1">
           <label className="text-[12px] text-muted-foreground">{t("treatments.dateFrom")}</label>
           <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="h-[44px]" />
         </div>
@@ -223,8 +350,30 @@ export default function AdminTreatmentsPage() {
           </div>
           <div className="rounded-[12px] border border-border bg-white p-4">
             <p className="text-[13px] text-muted-foreground">{t("treatments.totalRevenue")}</p>
-            <p className="text-[22px] font-bold text-black">₪{totalRevenue.toLocaleString(locale === "he" ? "he-IL" : "en-GB")}</p>
+            <p className="text-[22px] font-bold text-black">₪{totalRevenue.toLocaleString(numberLocale)}</p>
           </div>
+          <div className="rounded-[12px] border border-border bg-white p-4">
+            <p className="text-[13px] text-muted-foreground">{tp("treatments.payableTotal")}</p>
+            <p className="text-[22px] font-bold text-primary">{money(sumOf(payableVisible))}</p>
+          </div>
+        </div>
+      )}
+
+      {/* Client notes 2026-09-28 §1 — select, then approve in one click. */}
+      {!isLoading && payableVisible.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-[12px] border border-border bg-white p-3">
+          <label className="flex items-center gap-2 text-[14px]">
+            <input type="checkbox" className="size-4 accent-primary" checked={allVisibleSelected} onChange={toggleVisible} />
+            {monthFilter
+              ? tp("payouts.selectMonth", { month: monthLabel(monthFilter), count: payableVisible.length })
+              : tp("treatments.selectVisible", { count: payableVisible.length })}
+          </label>
+          {selected.length > 0 && (
+            <Button disabled={isApproving} onClick={() => setConfirmIds(selected)} className="gap-2">
+              <Check className="size-4" />
+              {tp("payouts.approveSelected", { count: selected.length, total: money(sumOf(selected)) })}
+            </Button>
+          )}
         </div>
       )}
 
@@ -238,28 +387,118 @@ export default function AdminTreatmentsPage() {
         <div className="rounded-[12px] border border-border bg-white overflow-x-auto">
           <table className="w-full text-[14px]">
             <thead><tr className="border-b border-border text-[13px] text-muted-foreground">
+              <th className="w-10 py-3 ps-4" />
               <th className="text-right py-3 px-4 font-medium">{t("treatments.colPatient")}</th>
               <th className="text-right py-3 px-4 font-medium">{t("treatments.colPractitioner")}</th>
               <th className="text-right py-3 px-4 font-medium">{t("treatments.colType")}</th>
               <th className="text-right py-3 px-4 font-medium">{t("treatments.colDate")}</th>
               <th className="text-right py-3 px-4 font-medium">{t("treatments.colStatus")}</th>
               <th className="text-right py-3 px-4 font-medium">{t("treatments.colAmount")}</th>
+              <th className="text-right py-3 px-4 font-medium">{tp("treatments.colPayout")}</th>
             </tr></thead>
             <tbody>
               {filtered.map((b) => (
                 <tr key={b.id} className="border-b border-border/50 last:border-0">
+                  <td className="py-3 ps-4">
+                    {b.payoutState === "owed" && (
+                      <input
+                        type="checkbox"
+                        aria-label={`${b.patientName} ${b.scheduledDate}`}
+                        className="size-4 accent-primary"
+                        checked={selected.includes(b.id)}
+                        onChange={() => toggle(b.id)}
+                      />
+                    )}
+                  </td>
                   <td className="py-3 px-4 text-black">{b.patientName}</td>
                   <td className="py-3 px-4 text-black">{b.practitionerName}</td>
                   <td className="py-3 px-4 text-muted-foreground">{b.domain}</td>
                   <td className="py-3 px-4 text-muted-foreground">{b.scheduledDate}</td>
                   <td className="py-3 px-4"><StatusBadge status={b.status as "requested" | "confirmed" | "completed" | "canceled" | "declined"} /></td>
                   <td className="py-3 px-4 text-black">₪{b.price}</td>
+                  <td className="py-3 px-4">
+                    <div className="flex flex-col items-start gap-1">
+                      <span className="inline-flex flex-wrap items-center gap-2">
+                        <span className={cn("rounded-full px-2.5 py-0.5 text-[12px]", PAYOUT_BADGE[b.payoutState])}>
+                          {b.payoutState === "paid" && b.paidOutAt
+                            ? tp("treatments.paidOn", { date: b.paidOutAt.slice(0, 10) })
+                            : tp(`payoutState.${b.payoutState}`)}
+                        </span>
+                        {b.payoutState === "owed" && (
+                          <span className="tabular-nums text-[12px] text-muted-foreground">{money(b.payout)}</span>
+                        )}
+                        {b.payoutState === "held" ? (
+                          <button
+                            type="button"
+                            disabled={isReleasing}
+                            onClick={() => setReleaseTarget(b)}
+                            className="inline-flex items-center gap-1 text-[12px] text-muted-foreground hover:text-foreground"
+                          >
+                            <Unlock className="size-3" />
+                            {tp("holds.release")}
+                          </button>
+                        ) : b.payoutState !== "paid" ? (
+                          <button
+                            type="button"
+                            disabled={isHolding}
+                            onClick={() => setHoldTarget(b)}
+                            className="inline-flex items-center gap-1 text-[12px] text-muted-foreground hover:text-foreground"
+                          >
+                            <Lock className="size-3" />
+                            {tp("holds.hold")}
+                          </button>
+                        ) : null}
+                      </span>
+                      {b.payoutState === "held" && b.holdReason && (
+                        <span className="max-w-[220px] text-[12px] text-muted-foreground">{b.holdReason}</span>
+                      )}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+
+      <ConfirmDialog
+        open={!!confirmIds}
+        onOpenChange={(next) => !next && setConfirmIds(null)}
+        title={tp("payouts.confirmTitle")}
+        description={
+          confirmIds
+            ? `${tp("payouts.confirmBody", {
+                count: bookings.filter((b) => confirmIds.includes(b.id) && b.payoutState === "owed").length,
+                total: money(sumOf(confirmIds)),
+              })} ${tp("treatments.offsetsNote")}`
+            : ""
+        }
+        confirmLabel={tp("payouts.confirmAction")}
+        onConfirm={() => confirmIds && approve(confirmIds)}
+      />
+
+      <ReasonDialog
+        open={!!holdTarget}
+        onOpenChange={(next) => !next && setHoldTarget(null)}
+        title={tp("holds.dialogTitle")}
+        description={
+          holdTarget ? tp("holds.dialogBody", { patient: holdTarget.patientName, date: holdTarget.scheduledDate }) : undefined
+        }
+        label={tp("holds.reasonLabel")}
+        placeholder={tp("holds.reasonPlaceholder")}
+        confirmLabel={tp("holds.confirm")}
+        isPending={isHolding}
+        onConfirm={(reason) => holdTarget && hold({ id: holdTarget.id, reason })}
+      />
+
+      <ConfirmDialog
+        open={!!releaseTarget}
+        onOpenChange={(next) => !next && setReleaseTarget(null)}
+        title={tp("holds.releaseTitle")}
+        description={releaseTarget ? tp("holds.releaseBody", { date: releaseTarget.scheduledDate }) : ""}
+        confirmLabel={tp("holds.release")}
+        onConfirm={() => releaseTarget && release(releaseTarget)}
+      />
     </div>
   );
 }
