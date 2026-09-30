@@ -44,7 +44,7 @@ export default function ScanPage() {
         <div className="flex flex-col items-center text-center max-w-[400px]">
           <div className="size-[120px] rounded-full bg-[#e0ffed] flex items-center justify-center mb-6">
             <div className="size-[70px] rounded-full bg-accent flex items-center justify-center">
-              <Check className="size-8 text-white" strokeWidth={3} />
+              <Check className="size-8 text-white" strokeWidth={3} aria-hidden="true" />
             </div>
           </div>
           <h1 className="text-[24px] font-bold text-black mb-3">
@@ -66,7 +66,7 @@ export default function ScanPage() {
       <div className="flex min-h-screen items-center justify-center bg-background px-4">
         <div className="flex flex-col items-center text-center max-w-[400px]">
           <div className="size-[120px] rounded-full bg-[#ffe0e2] flex items-center justify-center mb-6">
-            <AlertCircle className="size-12 text-destructive" />
+            <AlertCircle className="size-12 text-destructive" aria-hidden="true" />
           </div>
           <h1 className="text-[24px] font-bold text-black mb-3">{t("scanErrorTitle")}</h1>
           <p className="text-[16px] text-[#9f9f9f]">{errorMsg}</p>

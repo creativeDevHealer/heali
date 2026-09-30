@@ -52,6 +52,7 @@ export default async function HomePage() {
           reviews: p.reviews,
           availability: p.availability,
           isRecommended: p.isRecommended,
+          isSpa: p.isSpa,
           bio: p.bio,
           image: p.image,
         }))}

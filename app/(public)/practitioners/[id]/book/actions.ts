@@ -6,7 +6,12 @@ import { sendEmail } from "@/lib/email/client";
 import { practitionerNewBookingEmail } from "@/lib/email/templates";
 import { localeForUser } from "@/lib/email/locale";
 import { publicSiteUrl } from "@/lib/site-url";
-import { localisedName, localisedSnapshotName } from "@/lib/taxonomy/localised";
+import {
+  TAXONOMY_NAME_COLUMNS,
+  localisedName,
+  localisedNameMap,
+  localisedSnapshotName,
+} from "@/lib/taxonomy/localised";
 import { isCardcomEnabled, createLowProfile } from "@/lib/payments/cardcom";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { type BusyWindow } from "@/lib/availability/busy";
@@ -201,6 +206,40 @@ export async function getTimeSlotsForDate(
     durationMinutes: session.minutes,
     slots: starts.map((time) => ({ time, period: periodOf(time) })),
   };
+}
+
+export interface BookableDomain {
+  id: string;
+  name: string;
+}
+
+/**
+ * The therapist's treatment types as id + name, in the viewer's language —
+ * the choice offered by a therapist who has no priced offerings yet (their
+ * booking falls back to the profile price). fetchPractitionerById's name list
+ * comes back in database order, not in domain_ids order, so a picked name
+ * can't be mapped back to its id from it; the booking went to the first id
+ * whatever was picked.
+ */
+export async function fetchBookableDomains(practitionerId: string): Promise<BookableDomain[]> {
+  const supabase = await createClient();
+  const locale = (await getLocale()) as Locale;
+  const { data: prac } = await supabase
+    .from("practitioner_profiles")
+    .select("domain_ids")
+    .eq("id", practitionerId)
+    .maybeSingle();
+  const ids = (prac?.domain_ids as string[] | null) ?? [];
+  if (ids.length === 0) return [];
+  const { data: domains } = await supabase
+    .from("treatment_domains")
+    .select(TAXONOMY_NAME_COLUMNS)
+    .in("id", ids);
+  const names = localisedNameMap(domains, locale);
+  return ids.flatMap((id) => {
+    const name = names.get(id);
+    return name ? [{ id, name }] : [];
+  });
 }
 
 // Returns the patient's currently-active credit balance. Used by the booking
@@ -421,11 +460,36 @@ export async function createBooking(
   // Reject blocked patients up front so they can't book a treatment.
   const { data: caller } = await supabase
     .from("users")
-    .select("is_blocked")
+    .select("is_blocked, onboarding_completed")
     .eq("id", user.id)
     .single();
   if (caller?.is_blocked) {
     return { success: false, error: t("accountBlocked") };
+  }
+  const tGuard = await getTranslations("bookingPlus.guard");
+  // PRD §5.2 / §6.1 — a Google sign-up that hasn't given consent and its
+  // details yet. Middleware keeps them off the booking page; this covers a
+  // direct call to the action.
+  if (caller && caller.onboarding_completed === false) {
+    return { success: false, error: tGuard("completeRegistration") };
+  }
+
+  // The page returns not-found for a therapist the public can't see, but the
+  // action can be called directly: only an approved, published therapist who
+  // isn't suspended (Agreement §18.2) takes bookings. `*` so this reads before
+  // the content migration adds suspended_at.
+  const { data: bookable } = await admin
+    .from("practitioner_profiles")
+    .select("*")
+    .eq("id", practitionerId)
+    .maybeSingle();
+  if (
+    !bookable ||
+    bookable.verification_status !== "approved" ||
+    bookable.is_publicly_visible !== true ||
+    bookable.suspended_at
+  ) {
+    return { success: false, error: tGuard("practitionerUnavailable") };
   }
 
   // Price is server-authoritative: resolve it from the DB and ignore whatever
@@ -541,14 +605,6 @@ export async function createBooking(
     };
   }
 
-  // Credit application — server-authoritative. The client passes a boolean
-  // intent flag; we fetch active credits oldest-first, apply up to the
-  // listed price, and store the post-credit amount as price_at_booking.
-  // Credits deduct from the listed (pre-VAT) price to stay consistent with
-  // how price_at_booking is used elsewhere in the codebase (CardCom charge,
-  // confirmation email, etc.). The last partially-consumed credit is split:
-  // its existing row is marked spent at the used amount, and a new active
-  // credit row is inserted with the leftover.
   // P64.1 — package checkout validation, before anything is written.
   //
   // A type-2 package lists the treatment types it covers; booking outside them
@@ -614,6 +670,15 @@ export async function createBooking(
     packageToCharge = { id: owned.id as string, remaining: Number(owned.remaining_sessions) };
   }
 
+  // Credit application — server-authoritative. The client passes a boolean
+  // intent flag; we fetch active credits oldest-first, apply up to the
+  // listed price, and store the post-credit amount as price_at_booking.
+  // The listed price is the whole price: nothing is added on top of it (P34,
+  // QA 2026-09-28 — the summary used to add 17% VAT the patient never saw
+  // explained), so what the summary shows, what is stored and what CardCom
+  // charges are the same number. The last partially-consumed credit is split:
+  // its existing row is marked spent at the used amount, and a new active
+  // credit row is inserted with the leftover.
   let priceAfterCredit = listedPrice;
   const creditsToConsumeFully: string[] = [];
   let partialCredit:
@@ -653,7 +718,12 @@ export async function createBooking(
   }
 
   // Create the booking (payment is mocked — goes straight to pending approval)
-  const { data, error } = await supabase
+  //
+  // Through the service role: status, price and payment columns are the
+  // server's to set, so signed-in users can no longer insert bookings
+  // themselves (db/migrations/2026-10-security.sql). Everything below was
+  // resolved and checked above for this signed-in patient.
+  const { data, error } = await admin
     .from("bookings")
     .insert({
       patient_id: user.id,
@@ -674,6 +744,9 @@ export async function createBooking(
       // therapist is paid for it, and what My Income invoices on.
       price_at_booking: packageToCharge ? listedPrice : priceAfterCredit,
       status: "pending_practitioner_approval",
+      // QA 2026-09-28 — every package-paid booking failed here with
+      // bookingCreateFailed until 'paid' was added to the payment_status enum
+      // (db/migrations/2026-09-payment-status-paid.sql, now applied).
       payment_status: packageToCharge ? "paid" : "pending",
       patient_package_id: packageToCharge?.id ?? null,
     })
@@ -793,14 +866,17 @@ export async function createBooking(
         });
         if (restoreErr) console.error("[createBooking] credit restore failed:", restoreErr);
       }
-      await supabase.from("bookings").delete().eq("id", data.id);
+      // Service role: RLS gives patients no DELETE on bookings, so this used
+      // to leave the slot taken.
+      await admin.from("bookings").delete().eq("id", data.id).eq("patient_id", user.id);
       return { success: false, error: lp.error };
     }
     redirectUrl = lp.data.url;
-    await supabase
+    await admin
       .from("bookings")
       .update({ payment_low_profile_id: lp.data.lowProfileId })
-      .eq("id", data.id);
+      .eq("id", data.id)
+      .eq("patient_id", user.id);
   }
 
   // Best-effort: notify the practitioner that a new booking is waiting for
@@ -842,6 +918,12 @@ export async function createBooking(
           domain: localisedName(domain, pracLocale),
           date: scheduledDate,
           time: scheduledTime,
+          // Terms §4 / §11.1 — what the therapist needs before approving.
+          durationMinutes,
+          minor: minor
+            ? { name: minor.name.trim(), age: minor.age, guardianName: minor.guardianName.trim() }
+            : null,
+          atSpa: isSpa,
           locale: pracLocale,
         });
         await sendEmail({ to: pracUser.email, subject, html });

@@ -16,6 +16,13 @@ import {
 import { useTranslations } from "next-intl";
 
 interface StepTreatmentPricingProps {
+  /**
+   * What the therapist chose last time. The switch used to start unticked on
+   * every visit, so coming back to this step and pressing Continue quietly
+   * took a therapist out of the package model.
+   */
+  initialPackageEnabled: boolean;
+  onPackageEnabledSaved: (enabled: boolean) => void;
   onNext: () => void;
   onBack: () => void;
 }
@@ -30,10 +37,15 @@ interface StepTreatmentPricingProps {
  * The block editor itself is shared with the business profile (#39), so a
  * therapist edits the same fields in both places.
  */
-export function StepTreatmentPricing({ onNext, onBack }: StepTreatmentPricingProps) {
+export function StepTreatmentPricing({
+  initialPackageEnabled,
+  onPackageEnabledSaved,
+  onNext,
+  onBack,
+}: StepTreatmentPricingProps) {
   const t = useTranslations("onboarding.practitioner");
   const { blocks, setBlocks, domains, specialties, isLoading } = useTreatmentTypeData();
-  const [packageEnabled, setPackageEnabled] = useState(false);
+  const [packageEnabled, setPackageEnabled] = useState(initialPackageEnabled);
   const [packagePayout, setPackagePayout] = useState(150);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
@@ -45,7 +57,8 @@ export function StepTreatmentPricing({ onNext, onBack }: StepTreatmentPricingPro
   const handleSave = async () => {
     setIsSaving(true);
     setError("");
-    await savePackageModel(packageEnabled);
+    const packageResult = await savePackageModel(packageEnabled);
+    if (packageResult.success) onPackageEnabledSaved(packageEnabled);
     const result = await saveTreatmentTypes(toPayload(blocks));
     setIsSaving(false);
     if (result.success) onNext();

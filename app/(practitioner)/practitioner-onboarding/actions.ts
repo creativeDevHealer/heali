@@ -5,7 +5,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { publicSiteUrl } from "@/lib/site-url";
 import { sendEmail } from "@/lib/email/client";
 import { practitionerAgreementCopyEmail } from "@/lib/email/templates";
+import { practitionerUnderReviewEmail } from "@/lib/email/practitioner-templates";
+import { isMissingColumnError } from "@/lib/supabase/schema-errors";
 import { localeForUser } from "@/lib/email/locale";
+import { checkUploadBase64, uploadProblemMessage } from "@/lib/storage/upload-validation";
 import { getLocale, getTranslations } from "next-intl/server";
 import {
   TAXONOMY_NAME_COLUMNS,
@@ -33,10 +36,32 @@ async function getAuthUserId(): Promise<string | null> {
   return user?.id ?? null;
 }
 
+/**
+ * PRD §7.3 — once approved, profile fields are locked: the price changes
+ * through treatment-type approval (saveTreatmentTypes), and everything else is
+ * a request to admin from the profile page. The wizard redirects an approved
+ * therapist away, but these actions are callable on their own, and they write
+ * straight to the live profile with the service-role client — so each one
+ * checks here too. Returns the error to hand back, or null when editing is
+ * allowed (draft, rejected, and while under review).
+ */
+async function lockedAfterApprovalError(userId: string): Promise<string | null> {
+  const { data } = await createAdminClient()
+    .from("practitioner_profiles")
+    .select("verification_status")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (data?.verification_status !== "approved") return null;
+  const t = await getTranslations("practitionerPlus.onboarding");
+  return t("lockedAfterApproval");
+}
+
 export async function saveDomains(domainIds: string[]): Promise<ActionResult> {
   const t = await getTranslations("actionErrors");
   const userId = await getAuthUserId();
   if (!userId) return { success: false, error: t("notSignedIn") };
+  const locked = await lockedAfterApprovalError(userId);
+  if (locked) return { success: false, error: locked };
 
   const admin = createAdminClient();
   const { error } = await admin
@@ -52,6 +77,8 @@ export async function saveSpecialties(specialtyIds: string[]): Promise<ActionRes
   const t = await getTranslations("actionErrors");
   const userId = await getAuthUserId();
   if (!userId) return { success: false, error: t("notSignedIn") };
+  const locked = await lockedAfterApprovalError(userId);
+  if (locked) return { success: false, error: locked };
 
   const admin = createAdminClient();
   const { error } = await admin
@@ -75,6 +102,9 @@ export async function savePricing(
   if (!Number.isFinite(priceNum) || priceNum < 0) {
     return { success: false, error: t("invalidPrice") };
   }
+  // After approval the price moves only through treatment-type approval.
+  const locked = await lockedAfterApprovalError(userId);
+  if (locked) return { success: false, error: locked };
 
   const admin = createAdminClient();
   const { error } = await admin
@@ -99,6 +129,8 @@ export async function saveClientInvoices(
   const t = await getTranslations("actionErrors");
   const userId = await getAuthUserId();
   if (!userId) return { success: false, error: t("notSignedIn") };
+  const locked = await lockedAfterApprovalError(userId);
+  if (locked) return { success: false, error: locked };
 
   const admin = createAdminClient();
 
@@ -151,6 +183,8 @@ export async function saveClientReferences(
   const t = await getTranslations("actionErrors");
   const userId = await getAuthUserId();
   if (!userId) return { success: false, error: t("notSignedIn") };
+  const locked = await lockedAfterApprovalError(userId);
+  if (locked) return { success: false, error: locked };
 
   const admin = createAdminClient();
 
@@ -245,6 +279,10 @@ export async function saveLanguages(languages: string[]): Promise<ActionResult> 
   const t = await getTranslations("actionErrors");
   const userId = await getAuthUserId();
   if (!userId) return { success: false, error: t("notSignedIn") };
+  // PRD §7.3 — languages are on the live profile; after approval they change
+  // through admin only.
+  const locked = await lockedAfterApprovalError(userId);
+  if (locked) return { success: false, error: locked };
 
   const admin = createAdminClient();
   // No onboarding_step write: the wizard now resumes from what is actually
@@ -266,6 +304,9 @@ export async function saveBio(
   const t = await getTranslations("actionErrors");
   const userId = await getAuthUserId();
   if (!userId) return { success: false, error: t("notSignedIn") };
+  // PRD §7.3 — the bio is the live public text; see saveLanguages.
+  const locked = await lockedAfterApprovalError(userId);
+  if (locked) return { success: false, error: locked };
 
   const admin = createAdminClient();
   // No onboarding_step write — see saveLanguages.
@@ -286,6 +327,9 @@ export async function saveAgreement(): Promise<ActionResult> {
   const t = await getTranslations("actionErrors");
   const userId = await getAuthUserId();
   if (!userId) return { success: false, error: t("notSignedIn") };
+  // The signature an approval was based on stays as it was signed.
+  const locked = await lockedAfterApprovalError(userId);
+  if (locked) return { success: false, error: locked };
 
   const admin = createAdminClient();
   const signedAt = new Date();
@@ -346,7 +390,7 @@ export async function submitForApproval(): Promise<ActionResult> {
   // Verify completeness + a valid status transition before submitting.
   const { data: prof } = await admin
     .from("practitioner_profiles")
-    .select("id, bio, verification_status")
+    .select("id, bio, languages, profile_photo_url, agreement_signed_at, verification_status")
     .eq("user_id", user.id)
     .single();
   if (!prof) return { success: false, error: t("profileNotFound") };
@@ -366,6 +410,15 @@ export async function submitForApproval(): Promise<ActionResult> {
   if (!blocks?.length || !(prof.bio as string | null)?.trim()) {
     return { success: false, error: t("completeProfileBeforeSubmit") };
   }
+  // The rest of what the review screen lists, each with its own message so the
+  // therapist knows which step to go back to. PRD §8.4 / note #53 — the photo is
+  // required: a therapist without one is never published.
+  const tSubmit = await getTranslations("practitionerPlus.onboarding");
+  if (!prof.profile_photo_url) return { success: false, error: tSubmit("photoRequired") };
+  if (!((prof.languages as string[] | null)?.length)) {
+    return { success: false, error: tSubmit("languagesRequired") };
+  }
+  if (!prof.agreement_signed_at) return { success: false, error: tSubmit("agreementRequired") };
 
   // The price shown on cards and used by the price filter is the cheapest
   // block. Treatment types reach the profile's domain_ids as admin approves
@@ -373,13 +426,25 @@ export async function submitForApproval(): Promise<ActionResult> {
   // searchable.
   const prices = blocks.map((b: { price: unknown }) => Number(b.price)).filter((n) => n > 0);
 
-  const { error: profileError } = await admin
+  const now = new Date().toISOString();
+  const submission = {
+    verification_status: "submitted",
+    ...(prices.length > 0 ? { price: Math.min(...prices) } : {}),
+    updated_at: now,
+  };
+  // `submitted_at` is what the admin reminder measures the wait from. It comes
+  // with db/migrations/2026-10-practitioner.sql; until that has run the column
+  // doesn't exist, so the submission goes through without it rather than fail.
+  let { error: profileError } = await admin
     .from("practitioner_profiles")
-    .update({
-      verification_status: "submitted",
-      ...(prices.length > 0 ? { price: Math.min(...prices) } : {}),
-    })
+    .update({ ...submission, submitted_at: now })
     .eq("user_id", user.id);
+  if (profileError && isMissingColumnError(profileError)) {
+    ({ error: profileError } = await admin
+      .from("practitioner_profiles")
+      .update(submission)
+      .eq("user_id", user.id));
+  }
 
   if (profileError) return { success: false, error: t("profileSubmitFailed") };
 
@@ -390,6 +455,14 @@ export async function submitForApproval(): Promise<ActionResult> {
     .eq("id", user.id);
 
   if (userError) return { success: false, error: t("registrationCompleteFailed") };
+
+  const { data: userRow } = await admin
+    .from("users")
+    .select("full_name, email")
+    .eq("id", user.id)
+    .maybeSingle();
+  const practitionerName =
+    (userRow?.full_name as string | null) ?? user.user_metadata?.full_name ?? "";
 
   // Create admin notification — send to all admin users
   const { data: admins } = await admin
@@ -402,9 +475,29 @@ export async function submitForApproval(): Promise<ActionResult> {
       admins.map((a: { id: string }) => ({
         user_id: a.id,
         type: "new_practitioner",
-        payload: { practitionerName: user.user_metadata?.full_name ?? "", userId: user.id },
+        payload: { practitionerName, userId: user.id },
       }))
     );
+  }
+
+  // PRD §7.2 — the therapist hears that the profile is under review, in the
+  // app and by email. Best-effort: the submission itself has gone through.
+  try {
+    await admin.from("notifications").insert({
+      user_id: user.id,
+      type: "profile_under_review",
+      payload: { actionUrl: "/profile" },
+    });
+    if (userRow?.email) {
+      const { subject, html } = practitionerUnderReviewEmail({
+        practitionerName,
+        profileUrl: `${publicSiteUrl()}/profile`,
+        locale: await localeForUser(user.id),
+      });
+      await sendEmail({ to: userRow.email as string, subject, html });
+    }
+  } catch (err) {
+    console.error("[submitForApproval] under-review notice failed:", err);
   }
 
   return { success: true };
@@ -605,6 +698,10 @@ export async function deleteCertificate(fileUrl: string): Promise<ActionResult> 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { success: false, error: t("notSignedIn") };
+  // The documents an approval rested on. After approval a certificate comes
+  // off a treatment type instead (profile page), which sends it back to review.
+  const locked = await lockedAfterApprovalError(user.id);
+  if (locked) return { success: false, error: locked };
 
   const admin = createAdminClient();
   const { data: profile } = await admin
@@ -635,14 +732,23 @@ export async function uploadCertificate(
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { success: false, error: t("notSignedIn") };
 
+  // PRD §12.1 — the certificates bucket is public, and `fileExt` / `mimeType`
+  // are whatever the browser sent. The file is checked from its own bytes (a
+  // PDF or a photo, up to 10 MB) and stored under what it really is.
+  void fileExt;
+  void mimeType;
+  const upload = checkUploadBase64(base64Data, "document");
+  if (!upload.ok) {
+    return { success: false, error: await uploadProblemMessage(upload.problem, "document") };
+  }
+
   // Use admin client for storage upload to bypass RLS
   const admin = createAdminClient();
-  const path = `${user.id}/${Date.now()}.${fileExt}`;
-  const buffer = Buffer.from(base64Data, "base64");
+  const path = `${user.id}/${Date.now()}.${upload.extension}`;
 
   const { error: uploadError } = await admin.storage
     .from("certificates")
-    .upload(path, buffer, { contentType: mimeType });
+    .upload(path, upload.buffer, { contentType: upload.contentType });
 
   if (uploadError) {
     console.error("Certificate upload error:", uploadError);
@@ -860,7 +966,9 @@ export async function savePackageModel(enabled: boolean): Promise<ActionResult> 
   } = await supabase.auth.getUser();
   if (!user) return { success: false, error: t("notSignedIn") };
 
-  const { error } = await supabase
+  // Service role, scoped to the caller's own profile: practitioner_profiles
+  // is written only by the server (db/migrations/2026-10-security.sql).
+  const { error } = await createAdminClient()
     .from("practitioner_profiles")
     .update({ package_model_enabled: enabled, updated_at: new Date().toISOString() })
     .eq("user_id", user.id);

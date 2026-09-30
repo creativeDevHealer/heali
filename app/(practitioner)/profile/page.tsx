@@ -3,9 +3,10 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { Link2, Trash2, Upload } from "lucide-react";
+import { Link2, Lock, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -16,26 +17,48 @@ import {
   TreatmentTypesEditor,
   useTreatmentTypeData,
   toPayload,
+  emptyBlock,
+  type BlockDraft,
 } from "@/components/practitioner/treatment-types-editor";
 import {
   saveTreatmentTypes,
   savePackageModel,
   fetchPackageSessionPayout,
+  fetchMyTreatmentTypes,
 } from "@/app/(practitioner)/practitioner-onboarding/actions";
+import { ProfilePhotoField } from "@/app/(practitioner)/practitioner-onboarding/_steps/profile-photo-field";
+import { useLanguageLabel } from "@/app/(practitioner)/practitioner-onboarding/_steps/step-languages";
 import {
   fetchProfileData,
-  updatePrice,
   updatePassword,
-  uploadAvatar,
   joinHealiPackages,
   updateBankDetails,
+  type PractitionerProfileData,
 } from "./actions";
+import { removeTreatmentTypeCertificate } from "./change-actions";
+import { RequestChangeDialog } from "./request-change-dialog";
+
+const PROFILE_QUERY_KEY = ["practitioner-profile"];
+
+/** The last path segment of a storage URL, for certificates saved without a name. */
+function fileNameFromUrl(url: string): string {
+  const last = url.split("?")[0].split("/").pop() ?? "";
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+}
 
 export default function PractitionerProfilePage() {
   const t = useTranslations("practitioner.profile");
   const tPractitioner = useTranslations("practitioner");
+  const tOnboarding = useTranslations("onboarding.practitioner");
+  const tProfile = useTranslations("practitionerPlus.profile");
   const tErrors = useTranslations("errors");
   const tPlus = useTranslations("adminPlus");
+  const languageLabel = useLanguageLabel();
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"business" | "personal">("business");
   // #43-46 — shared block editor state.
   const {
@@ -50,14 +73,16 @@ export default function PractitionerProfilePage() {
   const [vatStatus, setVatStatus] = useState("");
   const [businessNumber, setBusinessNumber] = useState("");
   const [isSavingBusiness, setIsSavingBusiness] = useState(false);
-  const [price, setPrice] = useState("");
-  const [isSaving, setIsSaving] = useState(false);
   const [showJoinPackagesDialog, setShowJoinPackagesDialog] = useState(false);
   const [isJoiningPackages, setIsJoiningPackages] = useState(false);
+  const [certificateToRemove, setCertificateToRemove] = useState<{
+    blockId: string;
+    typeName: string;
+  } | null>(null);
+  const [showChangeRequest, setShowChangeRequest] = useState(false);
 
   // Avatar
   const [avatarUrl, setAvatarUrl] = useState("");
-  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
 
   // Bank details
   const [bankName, setBankName] = useState("");
@@ -72,7 +97,7 @@ export default function PractitionerProfilePage() {
   const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   const { data: profile, isLoading, isError, refetch } = useQuery({
-    queryKey: ["practitioner-profile"],
+    queryKey: PROFILE_QUERY_KEY,
     queryFn: fetchProfileData,
   });
 
@@ -80,7 +105,6 @@ export default function PractitionerProfilePage() {
   // e.g. once the practitioner joins Heali packages).
   useEffect(() => {
     if (profile) {
-      setPrice(String(profile.price));
       setAvatarUrl(profile.profilePhotoUrl);
       setBankName(profile.bankName);
       setBankAccountNumber(profile.bankAccountNumber);
@@ -96,20 +120,39 @@ export default function PractitionerProfilePage() {
     void fetchPackageSessionPayout().then(setPackagePayout);
   }, []);
 
+  /** Reload the blocks as saved — after a save (statuses move) or a cancel. */
+  const reloadBlocks = async () => {
+    const saved = await fetchMyTreatmentTypes();
+    setBlocks(
+      saved.length > 0
+        ? saved.map((b) => ({ ...b, key: b.id, typeQuery: "", specialtyQuery: "" }))
+        : [emptyBlock()]
+    );
+  };
+
+  const patchProfileCache = (patch: Partial<PractitionerProfileData>) =>
+    queryClient.setQueryData<PractitionerProfileData | null>(PROFILE_QUERY_KEY, (old) =>
+      old ? { ...old, ...patch } : old
+    );
+
   /**
    * #49 — one save commits everything on the page: treatment-type edits, bank
    * details, VAT status and the package toggle. Anything needing approval is
-   * submitted as part of it.
+   * submitted as part of it. Both "save" buttons on the business tab run it.
+   * (The one under the treatment types used to save a profile-level price that
+   * had no input on the page, so edits made right above it were never saved.)
    */
   const handleSaveBusiness = async () => {
     setIsSavingBusiness(true);
-    await savePackageModel(packageEnabled);
+    const packageResult = await savePackageModel(packageEnabled);
     const blocksResult = await saveTreatmentTypes(toPayload(blocks));
     if (!blocksResult.success) {
       setIsSavingBusiness(false);
       toast.error(blocksResult.error ?? t("saveError"));
       return;
     }
+    // Edited blocks are pending again (#44) — show it.
+    await reloadBlocks();
     const bankResult = await updateBankDetails({
       bankName,
       bankAccountNumber,
@@ -119,10 +162,27 @@ export default function PractitionerProfilePage() {
       businessNumber,
     });
     setIsSavingBusiness(false);
-    if (bankResult.success) toast.success(t("savedPendingApproval"));
-    else toast.error(bankResult.error ?? t("saveError"));
+    if (bankResult.success) {
+      // What's saved is now what "cancel" goes back to.
+      patchProfileCache({
+        bankName,
+        bankAccountNumber,
+        bankBranchNumber,
+        bankNumber,
+        vatStatus,
+        businessNumber,
+        ...(packageResult.success ? { packageModelEnabled: packageEnabled } : {}),
+      });
+      toast.success(t("savedPendingApproval"));
+    } else {
+      toast.error(bankResult.error ?? t("saveError"));
+    }
   };
 
+  const handleResetTreatments = () => {
+    if (profile) setPackageEnabled(profile.packageModelEnabled);
+    void reloadBlocks();
+  };
 
   const handleResetBank = () => {
     if (!profile) return;
@@ -132,39 +192,44 @@ export default function PractitionerProfilePage() {
     setBankNumber(profile.bankNumber);
   };
 
-  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setIsUploadingAvatar(true);
-    try {
-      const reader = new FileReader();
-      reader.onload = async () => {
-        const result = reader.result as string;
-        const base64 = result.split(",")[1];
-        const ext = file.name.split(".").pop() ?? "jpg";
-        const res = await uploadAvatar(base64, ext, file.type);
-        if (res.success && res.url) {
-          setAvatarUrl(res.url);
-          toast.success(t("avatarUpdated"));
-        } else {
-          toast.error(res.error ?? t("avatarUploadError"));
-        }
-        setIsUploadingAvatar(false);
-      };
-      reader.readAsDataURL(file);
-    } catch {
-      toast.error(t("avatarUploadError"));
-      setIsUploadingAvatar(false);
-    }
-  };
+  /**
+   * The certificate trash icon — it had no handler. Removing a certificate
+   * sends its treatment type back to review, so it asks first, and the list
+   * updates at once (rolled back if the server refuses).
+   */
+  const removeCertificate = useMutation({
+    mutationFn: (blockId: string) => removeTreatmentTypeCertificate(blockId),
+    onMutate: (blockId) => {
+      const before = blocks.find((b) => b.id === blockId);
+      setBlocks((prev) =>
+        prev.map((b) => (b.id === blockId ? { ...b, certificateUrl: null, status: "pending" } : b))
+      );
+      setCertificateToRemove(null);
+      return { blockId, before };
+    },
+    onError: (err, _blockId, context) => {
+      console.error("[removeTreatmentTypeCertificate]", err);
+      restoreCertificate(context);
+      toast.error(t("saveError"));
+    },
+    onSuccess: (result, _blockId, context) => {
+      if (!result.success) {
+        restoreCertificate(context);
+        toast.error(result.error ?? t("saveError"));
+        return;
+      }
+      toast.success(tProfile("certificateRemoved"));
+    },
+  });
 
-  const handleSavePrice = async () => {
-    setIsSaving(true);
-    const result = await updatePrice(price);
-    if (result.success) toast.success(t("priceUpdated"));
-    else toast.error(result.error);
-    setIsSaving(false);
-  };
+  /** Put back only what the removal changed, keeping any other edits since. */
+  function restoreCertificate(context?: { blockId: string; before?: BlockDraft }) {
+    if (!context?.before) return;
+    const { certificateUrl, status } = context.before;
+    setBlocks((prev) =>
+      prev.map((b) => (b.id === context.blockId ? { ...b, certificateUrl, status } : b))
+    );
+  }
 
   const handleJoinPackages = async () => {
     setIsJoiningPackages(true);
@@ -214,6 +279,30 @@ export default function PractitionerProfilePage() {
     return <div className="flex min-h-[60vh] items-center justify-center text-muted-foreground">{t("notFound")}</div>;
   }
 
+  // PRD §7.3 — after approval only the price is the therapist's to change
+  // (through treatment-type approval); bio, languages and the rest go through
+  // admin. Before approval they are edited in the registration flow.
+  const isApproved = profile.verificationStatus === "approved";
+  // #53 — approved, but not on the site because there is no photo yet.
+  const waitingForPhoto = isApproved && !profile.isPubliclyVisible && !avatarUrl;
+
+  // Each treatment type carries its own certificate (#19); list them from the
+  // blocks, which is what admin approves, rather than the storage folder.
+  const certificateRows = blocks
+    .filter((b): b is BlockDraft & { id: string; certificateUrl: string } =>
+      Boolean(b.id && b.certificateUrl)
+    )
+    .map((b) => ({
+      blockId: b.id,
+      url: b.certificateUrl,
+      typeName:
+        domains.find((d) => d.id === b.domainId)?.name ?? b.customDomainName ?? "",
+      fileName: profile.certificateNames[b.certificateUrl] || fileNameFromUrl(b.certificateUrl),
+    }));
+
+  const readOnlyBox =
+    "min-h-[48px] rounded-[10px] border border-border-input bg-[#f9f9f9] px-3 py-3 text-[14px] text-black";
+
   return (
     <div className="mx-auto max-w-[1100px] px-4 md:px-[50px] py-6 md:py-10">
       <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-6">{tPractitioner("myProfile")}</h1>
@@ -221,7 +310,9 @@ export default function PractitionerProfilePage() {
       {/* Tab switcher */}
       <div className="flex rounded-[10px] bg-white p-[6px] mb-8 w-full max-w-[567px]">
         <button
+          type="button"
           onClick={() => setActiveTab("business")}
+          aria-pressed={activeTab === "business"}
           className={`flex-1 py-2.5 rounded-[8px] text-[18px] transition-colors ${
             activeTab === "business" ? "bg-accent font-normal text-black" : "font-light text-black"
           }`}
@@ -229,7 +320,9 @@ export default function PractitionerProfilePage() {
           {t("businessDetails")}
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab("personal")}
+          aria-pressed={activeTab === "personal"}
           className={`flex-1 py-2.5 rounded-[8px] text-[18px] transition-colors ${
             activeTab === "personal" ? "bg-accent font-normal text-black" : "font-light text-black"
           }`}
@@ -306,22 +399,42 @@ export default function PractitionerProfilePage() {
                   )}
                 </div>
 
-                {/* Certification section */}
+                {/* Certification section — one row per treatment type that
+                    carries a certificate. */}
                 <div className="mt-2">
                   <h3 className="text-[20px] font-bold text-black mb-3">{t("certification")}</h3>
-                  {profile.certificates.length > 0 ? (
-                    <div className="flex flex-col gap-2">
-                      {profile.certificates.map((cert, i) => (
-                        <div key={i} className="flex items-center justify-between rounded-[8px] border border-border-input bg-white px-3 py-2.5">
-                          <div className="flex items-center gap-2">
-                            <Link2 className="size-4 text-primary" />
-                            <span className="text-[14px] text-primary">{cert.name}</span>
-                            <span className="text-[14px] text-[#666]">{cert.size}</span>
-                          </div>
-                          <Trash2 className="size-4 text-muted-foreground hover:text-destructive cursor-pointer" />
-                        </div>
+                  {certificateRows.length > 0 ? (
+                    <ul className="flex flex-col gap-2">
+                      {certificateRows.map((cert) => (
+                        <li key={cert.blockId} className="flex items-center justify-between gap-3 rounded-[8px] border border-border-input bg-white px-3 py-2.5">
+                          <a
+                            href={cert.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex min-w-0 items-center gap-2"
+                          >
+                            <Link2 className="size-4 shrink-0 text-primary" aria-hidden />
+                            <span className="flex min-w-0 flex-col">
+                              <span className="truncate text-[14px] text-primary">{cert.fileName}</span>
+                              {cert.typeName && (
+                                <span className="truncate text-[12px] text-[#666]">{cert.typeName}</span>
+                              )}
+                            </span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCertificateToRemove({ blockId: cert.blockId, typeName: cert.typeName })
+                            }
+                            disabled={removeCertificate.isPending}
+                            aria-label={tProfile("removeCertificateAria", { name: cert.fileName })}
+                            className="shrink-0 rounded-full p-1 text-muted-foreground hover:text-destructive disabled:opacity-50"
+                          >
+                            <Trash2 className="size-4" aria-hidden />
+                          </button>
+                        </li>
                       ))}
-                    </div>
+                    </ul>
                   ) : (
                     <p className="text-[14px] text-muted-foreground">{t("noCertificates")}</p>
                   )}
@@ -346,10 +459,15 @@ export default function PractitionerProfilePage() {
 
               {/* Save / Cancel */}
               <div className="flex gap-3 mt-8">
-                <Button onClick={handleSavePrice} disabled={isSaving} className="w-[136px] bg-accent text-black">
-                  {isSaving ? <Spinner size="sm" /> : t("saveChanges")}
+                <Button onClick={handleSaveBusiness} disabled={isSavingBusiness} className="w-[136px] bg-accent text-black">
+                  {isSavingBusiness ? <Spinner size="sm" /> : t("saveChanges")}
                 </Button>
-                <Button variant="secondary" className="w-[136px] bg-[#f4f7f7]" onClick={() => setPrice(String(profile.price))}>
+                <Button
+                  variant="secondary"
+                  className="w-[136px] bg-[#f4f7f7]"
+                  onClick={handleResetTreatments}
+                  disabled={isSavingBusiness}
+                >
                   {t("cancelChanges")}
                 </Button>
               </div>
@@ -468,36 +586,32 @@ export default function PractitionerProfilePage() {
             <div className="rounded-[12px] border border-border bg-white p-6">
               <h2 className="text-[22px] font-semibold text-black mb-6">{t("personalDetails")}</h2>
 
-              {/* Avatar with upload */}
-              <div className="flex items-center gap-4 mb-6">
-                <label className="relative size-[100px] rounded-full bg-muted/20 flex items-center justify-center text-[28px] font-medium text-muted-foreground overflow-hidden cursor-pointer group">
-                  {avatarUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={avatarUrl} alt="" className="w-full h-full object-cover" />
-                  ) : (
-                    profile.name.slice(0, 2)
-                  )}
-                  {/* Upload overlay */}
-                  <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity rounded-full">
-                    {isUploadingAvatar ? (
-                      <Spinner size="sm" className="border-white/30 border-t-white" />
-                    ) : (
-                      <Upload className="size-6 text-white" />
-                    )}
-                  </div>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    className="hidden"
-                    onChange={handleAvatarUpload}
-                    disabled={isUploadingAvatar}
-                  />
-                </label>
-                <div>
-                  <p className="text-[18px] font-medium text-black">{profile.name}</p>
-                  <p className="text-[14px] text-muted-foreground">{profile.email}</p>
-                  <p className="text-[12px] text-primary mt-1">{t("clickPhotoToUpdate")}</p>
-                </div>
+              {/* #53 / PRD §8.4 — the photo is required, and an approved
+                  therapist without one isn't on the site. Uploading one here
+                  publishes them straight away. */}
+              {waitingForPhoto && (
+                <p role="status" className="mb-4 rounded-[10px] bg-[#FFF4D6] px-4 py-3 text-[14px] text-[#9A6700]">
+                  {tProfile("notPublishedMissingPhoto")}
+                </p>
+              )}
+
+              <div className="mb-6 flex flex-col gap-1">
+                <ProfilePhotoField
+                  value={avatarUrl || null}
+                  fallback={profile.name.slice(0, 2)}
+                  onUploaded={(url) => {
+                    setAvatarUrl(url);
+                    patchProfileCache({ profilePhotoUrl: url });
+                    toast.success(t("avatarUpdated"));
+                    // An approved therapist waiting only for a photo is
+                    // published by the upload; read the new state back.
+                    if (isApproved && !profile.isPubliclyVisible) {
+                      void queryClient.invalidateQueries({ queryKey: PROFILE_QUERY_KEY });
+                    }
+                  }}
+                />
+                <p className="text-[18px] font-medium text-black">{profile.name}</p>
+                <p className="text-[14px] text-muted-foreground">{profile.email}</p>
               </div>
 
               <div className="flex flex-col gap-5">
@@ -531,10 +645,48 @@ export default function PractitionerProfilePage() {
                 </FormField>
 
                 <FormField label={t("languages")} htmlFor="languages">
-                  <div className="h-[48px] rounded-[10px] border border-border-input bg-[#f9f9f9] px-3 flex items-center text-[14px] text-black">
-                    {profile.languages.join(", ") || "—"}
+                  <div className={readOnlyBox}>
+                    {profile.languages.map(languageLabel).join(", ") || "—"}
                   </div>
                 </FormField>
+
+                {/* #51 — what the therapist wrote in onboarding. Shown here;
+                    changed through admin once approved (PRD §7.3). */}
+                <FormField label={tOnboarding("aboutLabel")} htmlFor="bio">
+                  <div className={`${readOnlyBox} whitespace-pre-line`}>
+                    {profile.bio || "—"}
+                  </div>
+                </FormField>
+
+                <FormField label={tOnboarding("certificationLabel")} htmlFor="certificationDescription">
+                  <div className={`${readOnlyBox} whitespace-pre-line`}>
+                    {profile.certificationDescription || "—"}
+                  </div>
+                </FormField>
+
+                <div className="flex flex-col items-start gap-2 rounded-[10px] bg-muted px-4 py-3">
+                  <span className="flex items-center gap-2 text-[14px] text-foreground">
+                    <Lock className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                    {isApproved ? tProfile("lockedApproved") : tProfile("editInRegistration")}
+                  </span>
+                  {isApproved ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="bg-white"
+                      onClick={() => setShowChangeRequest(true)}
+                    >
+                      {tProfile("requestChange")}
+                    </Button>
+                  ) : (
+                    <Link
+                      href="/practitioner-onboarding"
+                      className="text-[14px] font-medium text-primary hover:underline"
+                    >
+                      {tProfile("openRegistration")}
+                    </Link>
+                  )}
+                </div>
 
                 <p className="text-[14px] text-muted-foreground">{t("contactSupportNote")}</p>
               </div>
@@ -598,6 +750,26 @@ export default function PractitionerProfilePage() {
         confirmLabel={isJoiningPackages ? t("updating") : t("joinPackagesConfirm")}
         onConfirm={handleJoinPackages}
       />
+
+      <ConfirmDialog
+        open={certificateToRemove !== null}
+        onOpenChange={(open) => {
+          if (!open) setCertificateToRemove(null);
+        }}
+        title={tProfile("removeCertificateTitle")}
+        description={
+          certificateToRemove?.typeName
+            ? tProfile("removeCertificateBody", { type: certificateToRemove.typeName })
+            : tProfile("removeCertificateBodyNoType")
+        }
+        confirmLabel={tProfile("removeCertificateConfirm")}
+        destructive
+        onConfirm={() => {
+          if (certificateToRemove) removeCertificate.mutate(certificateToRemove.blockId);
+        }}
+      />
+
+      <RequestChangeDialog open={showChangeRequest} onOpenChange={setShowChangeRequest} />
     </div>
   );
 }

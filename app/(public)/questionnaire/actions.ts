@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getTranslations } from "next-intl/server";
 
 interface ActionResult {
@@ -50,8 +51,13 @@ export async function saveQuestionnaireResponses(
  * Mark the account fully set up.
  *
  * Registration already sets this (#12), so for a patient who signed up after
- * that change this is a no-op. It stays for accounts created before it — and
- * for OAuth signups, which skip the registration form entirely.
+ * that change this is a no-op. It stays for accounts created before it.
+ *
+ * A Google sign-up is NOT finished here: it has no consent or personal details
+ * until /complete-profile records them (PRD §5.2, §6.1), and that step is what
+ * marks it done. So the flag is only set for an account whose consent is on
+ * record — through the service role, because signed-in users can no longer
+ * write it themselves (db/migrations/2026-10-security.sql).
  */
 export async function completeOnboarding(): Promise<ActionResult> {
   const t = await getTranslations("actionErrors");
@@ -65,10 +71,11 @@ export async function completeOnboarding(): Promise<ActionResult> {
     return { success: false, error: t("notSignedIn") };
   }
 
-  const { error } = await supabase
+  const { error } = await createAdminClient()
     .from("users")
     .update({ onboarding_completed: true })
-    .eq("id", user.id);
+    .eq("id", user.id)
+    .not("terms_accepted_at", "is", null);
 
   if (error) {
     return { success: false, error: (await getTranslations("actionErrors"))("registrationCompleteFailed") };

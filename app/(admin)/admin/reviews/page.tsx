@@ -1,24 +1,33 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
-import { Star, Check, X } from "lucide-react";
+import { Star, Check, X, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import {
   fetchPendingReviews,
   approveReview,
   rejectReview,
+  removeReview,
+  updateReviewComment,
+  type PendingReview,
 } from "./actions";
 import { TestimonialsPanel } from "./testimonials-panel";
 
-// `key` is the DB status value; `labelKey` is its translation under `admin.reviews`.
-const TABS = [
-  { key: "submitted" as const, labelKey: "tabPending" },
-  { key: "approved" as const, labelKey: "tabApproved" },
-  { key: "rejected" as const, labelKey: "tabRejected" },
+type ReviewStatus = PendingReview["status"];
+
+// `key` is the DB status value; the label is under `admin.reviews`, except the
+// Removed tab's, which arrived later (`contentPlus.reviews`).
+const TABS: { key: ReviewStatus; labelKey: string; plus?: boolean }[] = [
+  { key: "submitted", labelKey: "tabPending" },
+  { key: "approved", labelKey: "tabApproved" },
+  { key: "rejected", labelKey: "tabRejected" },
+  // PRD §8.5 — a published review taken down is 'removed', not 'rejected'.
+  { key: "removed", labelKey: "tabRemoved", plus: true },
 ];
 
 /** BCP-47 tag for the active UI language, so dates follow the chosen locale. */
@@ -50,42 +59,74 @@ export default function AdminReviewsPage() {
   const t = useTranslations("admin.reviews");
   const tCommon = useTranslations("common");
   const tPlus = useTranslations("sitePlus.adminTestimonials");
+  const tReviews = useTranslations("contentPlus.reviews");
   const locale = useLocale();
-  const [statusFilter, setStatusFilter] =
-    useState<"submitted" | "approved" | "rejected">("submitted");
+  const queryClient = useQueryClient();
+  const [statusFilter, setStatusFilter] = useState<ReviewStatus>("submitted");
   // Client notes 2026-09-28 §3 — the site testimonials get their own tab here.
   const [view, setView] = useState<"reviews" | "testimonials">("reviews");
-  const [busyId, setBusyId] = useState<string | null>(null);
+  // The review whose comment is open for editing, and the draft text.
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
 
+  const queryKey = ["admin-reviews", statusFilter] as const;
   const { data: reviews = [], isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin-reviews", statusFilter],
+    queryKey,
     queryFn: () => fetchPendingReviews(statusFilter),
     enabled: view === "reviews",
   });
 
-  const handleApprove = async (id: string) => {
-    setBusyId(id);
-    const result = await approveReview(id);
-    if (result.success) {
-      toast.success(t("approved"));
-      void refetch();
-    } else {
-      toast.error(result.error ?? tCommon("error"));
-    }
-    setBusyId(null);
+  /** Snapshot the open tab and apply `patch` to it; the context rolls it back. */
+  const patchList = async (patch: (list: PendingReview[]) => PendingReview[]) => {
+    await queryClient.cancelQueries({ queryKey });
+    const previous = queryClient.getQueryData<PendingReview[]>(queryKey);
+    queryClient.setQueryData<PendingReview[]>(queryKey, (old) => patch(old ?? []));
+    return { previous, key: queryKey };
   };
 
-  const handleReject = async (id: string) => {
-    setBusyId(id);
-    const result = await rejectReview(id);
-    if (result.success) {
-      toast.success(t("rejected"));
-      void refetch();
-    } else {
-      toast.error(result.error ?? tCommon("error"));
-    }
-    setBusyId(null);
-  };
+  // Approve / reject / remove all move the review to another tab: it leaves this
+  // list at once and comes back with an error toast if the server refuses.
+  const { mutate: moderate, isPending: isModerating, variables: moderating } = useMutation({
+    mutationFn: async ({ id, next }: { id: string; next: Exclude<ReviewStatus, "submitted"> }) => {
+      const result =
+        next === "approved" ? await approveReview(id) : next === "rejected" ? await rejectReview(id) : await removeReview(id);
+      if (!result.success) throw new Error(result.error ?? tCommon("error"));
+      return result;
+    },
+    onMutate: ({ id }) => patchList((list) => list.filter((r) => r.id !== id)),
+    onError: (err, _vars, ctx) => {
+      if (ctx) queryClient.setQueryData(ctx.key, ctx.previous);
+      toast.error(err instanceof Error ? err.message : tCommon("error"));
+    },
+    onSuccess: (_result, { next }) => {
+      toast.success(next === "approved" ? t("approved") : next === "rejected" ? t("rejected") : tReviews("removedToast"));
+      // Only the tab it moved into is stale; this one is already right.
+      void queryClient.invalidateQueries({ queryKey: ["admin-reviews", next] });
+    },
+  });
+
+  const { mutate: saveComment, isPending: isSavingComment } = useMutation({
+    mutationFn: async ({ id, text }: { id: string; text: string }) => {
+      const result = await updateReviewComment(id, text);
+      if (!result.success) throw new Error(result.error ?? tCommon("error"));
+      return result;
+    },
+    onMutate: ({ id, text }) => {
+      setEditing(null);
+      return patchList((list) => list.map((r) => (r.id === id ? { ...r, comment: text.trim() } : r)));
+    },
+    onError: (err, vars, ctx) => {
+      if (ctx) queryClient.setQueryData(ctx.key, ctx.previous);
+      // Reopen the editor with what was typed, so nothing is lost.
+      setEditing({ id: vars.id, text: vars.text });
+      toast.error(err instanceof Error ? err.message : tCommon("error"));
+    },
+    onSuccess: () => toast.success(tReviews("commentSaved")),
+  });
+
+  const busyId = isModerating ? moderating?.id : null;
+  const handleApprove = (id: string) => moderate({ id, next: "approved" });
+  const handleReject = (id: string) => moderate({ id, next: "rejected" });
+  const handleRemove = (id: string) => moderate({ id, next: "removed" });
 
   return (
     <div className="mx-auto max-w-[1100px] px-4 md:px-[50px] py-6 md:py-10">
@@ -95,7 +136,7 @@ export default function AdminReviewsPage() {
       <p className="text-[16px] text-muted-foreground mb-6">{t("subtitle")}</p>
 
       {/* Tabs */}
-      <div className="flex rounded-[10px] bg-white p-[6px] mb-6 w-full max-w-[640px]">
+      <div className="flex rounded-[10px] bg-white p-[6px] mb-6 w-full max-w-[800px] overflow-x-auto">
         {TABS.map((tab) => (
           <button
             key={tab.key}
@@ -109,7 +150,7 @@ export default function AdminReviewsPage() {
                 : "font-light text-black"
             }`}
           >
-            {t(tab.labelKey)}
+            {tab.plus ? tReviews(tab.labelKey) : t(tab.labelKey)}
           </button>
         ))}
         <button
@@ -141,7 +182,9 @@ export default function AdminReviewsPage() {
             ? t("emptyPending")
             : statusFilter === "approved"
               ? t("emptyApproved")
-              : t("emptyRejected")}
+              : statusFilter === "removed"
+                ? tReviews("emptyRemoved")
+                : t("emptyRejected")}
         </div>
       ) : (
         <div className="flex flex-col gap-3">
@@ -168,8 +211,36 @@ export default function AdminReviewsPage() {
                 <StarRow rating={r.rating} />
               </div>
 
-              {r.comment ? (
-                <p className="text-[15px] text-foreground bg-[#f4f7f7] rounded-[8px] p-3 mb-3 whitespace-pre-wrap">
+              {editing?.id === r.id ? (
+                // PRD §8.5 — the comment is editable; the stars are not.
+                <div className="mb-3 flex flex-col gap-2">
+                  <label htmlFor={`review-comment-${r.id}`} className="text-[14px] text-black">
+                    {tReviews("editComment")}
+                  </label>
+                  <Textarea
+                    id={`review-comment-${r.id}`}
+                    value={editing.text}
+                    onChange={(e) => setEditing({ id: r.id, text: e.target.value })}
+                    maxLength={2000}
+                    dir="auto"
+                    className="min-h-[100px]"
+                  />
+                  <p className="text-[13px] text-muted-foreground">{tReviews("editCommentHint")}</p>
+                  <div className="flex gap-2">
+                    <Button
+                      onClick={() => saveComment({ id: r.id, text: editing.text })}
+                      disabled={isSavingComment}
+                      className="bg-accent text-black hover:bg-accent/90"
+                    >
+                      {tCommon("save")}
+                    </Button>
+                    <Button variant="outline" onClick={() => setEditing(null)}>
+                      {tCommon("cancel")}
+                    </Button>
+                  </div>
+                </div>
+              ) : r.comment ? (
+                <p dir="auto" className="text-[15px] text-foreground bg-[#f4f7f7] rounded-[8px] p-3 mb-3 whitespace-pre-wrap">
                   {r.comment}
                 </p>
               ) : (
@@ -178,7 +249,7 @@ export default function AdminReviewsPage() {
                 </p>
               )}
 
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {statusFilter === "submitted" && (
                   <>
                     <Button
@@ -200,7 +271,7 @@ export default function AdminReviewsPage() {
                 )}
                 {statusFilter === "approved" && (
                   <Button
-                    onClick={() => handleReject(r.id)}
+                    onClick={() => handleRemove(r.id)}
                     disabled={busyId === r.id}
                     variant="secondary"
                     className="bg-[#ffe0e2] text-destructive hover:bg-[#ffd0d3]"
@@ -208,13 +279,22 @@ export default function AdminReviewsPage() {
                     <X className="size-4 me-1" /> {t("removeFromProfile")}
                   </Button>
                 )}
-                {statusFilter === "rejected" && (
+                {(statusFilter === "rejected" || statusFilter === "removed") && (
                   <Button
                     onClick={() => handleApprove(r.id)}
                     disabled={busyId === r.id}
                     className="bg-accent text-black hover:bg-accent/90"
                   >
                     <Check className="size-4 me-1" /> {t("restoreAndApprove")}
+                  </Button>
+                )}
+                {editing?.id !== r.id && (
+                  <Button
+                    variant="outline"
+                    onClick={() => setEditing({ id: r.id, text: r.comment })}
+                    disabled={busyId === r.id}
+                  >
+                    <Pencil className="size-4 me-1" aria-hidden /> {tReviews("editComment")}
                   </Button>
                 )}
               </div>

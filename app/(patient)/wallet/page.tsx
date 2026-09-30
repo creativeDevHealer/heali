@@ -92,7 +92,7 @@ function RefundRequestModal({
             aria-label={tCommon("close")}
             className="text-muted-foreground hover:text-foreground"
           >
-            <X className="size-5" />
+            <X className="size-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -136,6 +136,7 @@ function RefundRequestModal({
 
 export default function WalletPage() {
   const t = useTranslations("patient.wallet");
+  const tPlus = useTranslations("bookingPlus");
   const locale = useLocale();
   const [refundCredit, setRefundCredit] = useState<WalletCredit | null>(null);
   const { data, isLoading, isError, refetch } = useQuery({
@@ -180,7 +181,7 @@ export default function WalletPage() {
       <div className="grid gap-4 mb-8 sm:grid-cols-2">
         <div className="rounded-[20px] bg-gradient-to-br from-[#21544E] to-[#2d7a6f] text-white p-6 md:p-8 shadow-lg">
           <div className="flex items-center gap-3 mb-3">
-            <Package className="size-5" />
+            <Package className="size-5" aria-hidden="true" />
             <span className="text-[14px] font-light text-white/80">
               {t("treatmentsBalance")}
             </span>
@@ -194,7 +195,7 @@ export default function WalletPage() {
               className="mt-5 inline-flex items-center gap-2 rounded-[10px] bg-white/15 hover:bg-white/25 transition-colors px-4 py-2 text-[14px] font-medium"
             >
               {t("bookFromPackage")}
-              <ArrowLeft className="size-4 ltr:rotate-180" />
+              <ArrowLeft className="size-4 ltr:rotate-180" aria-hidden="true" />
             </Link>
           ) : (
             <p className="text-[13px] font-light text-white/70 mt-3">{t("emptyTreatmentsHint")}</p>
@@ -204,7 +205,7 @@ export default function WalletPage() {
         {data.activeBalance > 0 && (
           <div className="rounded-[20px] border border-[#7DE4A8] bg-[#e0ffed] p-6 md:p-8">
             <div className="flex items-center gap-3 mb-3">
-              <Wallet className="size-5 text-[#0d8a27]" />
+              <Wallet className="size-5 text-[#0d8a27]" aria-hidden="true" />
               <span className="text-[14px] font-medium text-[#0d8a27]">
                 {t("availableBalance")}
               </span>
@@ -212,12 +213,15 @@ export default function WalletPage() {
             <p className="text-[40px] md:text-[48px] font-bold tracking-tight leading-none tabular-nums text-[#0d8a27]">
               ₪{data.activeBalance.toFixed(2)}
             </p>
+            {/* QA 2026-09-28 — how credit is used at checkout, and why a
+                package-covered session leaves it untouched. */}
+            <p className="mt-3 text-[13px] text-[#0d8a27]/80">{tPlus("walletCreditHint")}</p>
             <Link
               href="/discovery"
               className="mt-5 inline-flex items-center gap-2 rounded-[10px] bg-white px-4 py-2 text-[14px] font-medium text-[#0d8a27] hover:bg-white/80 transition-colors"
             >
               {t("bookWithCredit")}
-              <ArrowLeft className="size-4 ltr:rotate-180" />
+              <ArrowLeft className="size-4 ltr:rotate-180" aria-hidden="true" />
             </Link>
           </div>
         )}

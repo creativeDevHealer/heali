@@ -5,6 +5,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getLocale, getTranslations } from "next-intl/server";
 import { localisedName, type LocalisableName } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
+import { publishPractitionerIfReady } from "@/lib/practitioners/publication";
+import { changeOwnPassword } from "@/lib/auth/password-change";
+import { checkUploadBase64, uploadProblemMessage } from "@/lib/storage/upload-validation";
 
 export interface PractitionerProfileData {
   name: string;
@@ -18,9 +21,19 @@ export interface PractitionerProfileData {
   pricingModel: string;
   languages: string[];
   bio: string;
+  certificationDescription: string;
+  /** PRD §7.3 — after approval, bio and languages change through admin only. */
+  verificationStatus: string;
+  /** Note #53 — approved but held off the site until a photo is uploaded. */
+  isPubliclyVisible: boolean;
   qrCodeUrl: string;
   profilePhotoUrl: string;
-  certificates: { name: string; url: string; size: string }[];
+  /**
+   * Original file names of the uploaded certificates, by URL. The certificates
+   * themselves belong to treatment-type blocks (one per type, note #19); the
+   * block stores only the URL, and the upload route kept the name here.
+   */
+  certificateNames: Record<string, string>;
   bankName: string;
   bankAccountNumber: string;
   bankBranchNumber: string;
@@ -84,20 +97,20 @@ export async function fetchProfileData(): Promise<PractitionerProfileData | null
     specialtyNames = (data ?? []).map((s: LocalisableName) => localisedName(s, locale));
   }
 
-  // Fetch certificates from storage
-  const certificates: { name: string; url: string; size: string }[] = [];
-  const { data: files } = await admin.storage.from("certificates").list(user.id);
-  if (files) {
-    for (const file of files) {
-      const { data: urlData } = admin.storage.from("certificates").getPublicUrl(`${user.id}/${file.name}`);
-      const sizeStr = file.metadata?.size
-        ? file.metadata.size > 1024 * 1024
-          ? `${(file.metadata.size / (1024 * 1024)).toFixed(1)} MB`
-          : `${Math.round(file.metadata.size / 1024)} KB`
-        : "";
-      certificates.push({ name: file.name, url: urlData.publicUrl, size: sizeStr });
-    }
-  }
+  // Certificate file names. This used to list the storage folder, which also
+  // held every file ever uploaded and later replaced, with a trash icon that did
+  // nothing. The page now lists the certificate each treatment type actually
+  // carries; this only supplies their original names.
+  const { data: documents } = await admin
+    .from("practitioner_documents")
+    .select("file_url, file_name")
+    .eq("practitioner_id", profile.id);
+  const certificateNames: Record<string, string> = Object.fromEntries(
+    (documents ?? []).map((d: { file_url: string; file_name: string | null }) => [
+      d.file_url,
+      d.file_name ?? "",
+    ])
+  );
 
   return {
     name: userData?.full_name ?? "",
@@ -111,9 +124,12 @@ export async function fetchProfileData(): Promise<PractitionerProfileData | null
     pricingModel: profile.pricing_model,
     languages: (profile.languages as string[]) ?? [],
     bio: profile.bio ?? "",
+    certificationDescription: profile.certification_description ?? "",
+    verificationStatus: (profile.verification_status as string) ?? "draft",
+    isPubliclyVisible: Boolean(profile.is_publicly_visible),
     qrCodeUrl: profile.qr_code_url ?? "",
     profilePhotoUrl: profile.profile_photo_url ?? "",
-    certificates,
+    certificateNames,
     bankName: bank?.bank_name ?? "",
     vatStatus: bank?.vat_status ?? "",
     businessNumber: bank?.business_number ?? "",
@@ -217,9 +233,18 @@ export async function uploadAvatar(base64Data: string, fileExt: string, mimeType
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { success: false, error: t("notSignedIn") };
 
+  // PRD §12.1 — `fileExt` and `mimeType` are whatever the browser sent, so
+  // neither is used: the photo is checked from its own bytes (JPEG, PNG or
+  // WebP, up to 5 MB) and stored under what it really is.
+  void fileExt;
+  void mimeType;
+  const upload = checkUploadBase64(base64Data, "image");
+  if (!upload.ok) {
+    return { success: false, error: await uploadProblemMessage(upload.problem, "image") };
+  }
+
   const admin = createAdminClient();
-  const path = `${user.id}/avatar.${fileExt}`;
-  const buffer = Buffer.from(base64Data, "base64");
+  const path = `${user.id}/avatar.${upload.extension}`;
 
   // Create avatars bucket if needed
   await admin.storage.createBucket("avatars", { public: true }).catch(() => {});
@@ -227,7 +252,7 @@ export async function uploadAvatar(base64Data: string, fileExt: string, mimeType
   // Upload (overwrite existing)
   const { error: uploadError } = await admin.storage
     .from("avatars")
-    .upload(path, buffer, { contentType: mimeType, upsert: true });
+    .upload(path, upload.buffer, { contentType: upload.contentType, upsert: true });
 
   if (uploadError) return { success: false, error: uploadError.message };
 
@@ -239,25 +264,15 @@ export async function uploadAvatar(base64Data: string, fileExt: string, mimeType
     updated_at: new Date().toISOString(),
   }).eq("user_id", user.id);
 
+  // #53 — the page now uploads through /api/upload-avatar, which does this
+  // too; kept here so no photo path leaves an approved therapist unpublished.
+  await publishPractitionerIfReady(user.id);
+
   return { success: true, url: publicUrl };
 }
 
 export async function updatePassword(currentPassword: string, newPassword: string) {
-  const t = await getTranslations("actionErrors");
-  const supabase = await createClient();
-
-  // Verify current password by trying to sign in
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user?.email) return { success: false, error: t("notSignedIn") };
-
-  const { error: signInError } = await supabase.auth.signInWithPassword({
-    email: user.email,
-    password: currentPassword,
-  });
-
-  if (signInError) return { success: false, error: t("currentPasswordIncorrect") };
-
-  const { error } = await supabase.auth.updateUser({ password: newPassword });
-  if (error) return { success: false, error: error.message };
-  return { success: true };
+  // Verified server-side and rate-limited per account, on a throwaway session
+  // so the one the therapist is using isn't replaced (lib/auth/password-change).
+  return changeOwnPassword(currentPassword, newPassword);
 }

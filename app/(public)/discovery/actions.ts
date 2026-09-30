@@ -20,6 +20,13 @@ import {
   type PractitionerGeoRow,
 } from "@/lib/maps/clinic-locations";
 import { isRadiusKm } from "@/lib/maps/radius";
+import {
+  citiesMatching,
+  fetchAreas,
+  practitionerIdsInArea,
+  practitionerIdsInCities,
+  type AreaOption,
+} from "@/lib/search/areas";
 
 export interface PractitionerSearchParams {
   search?: string;
@@ -31,6 +38,12 @@ export interface PractitionerSearchParams {
    * treatment types at once, and only package-model therapists qualify.
    */
   packageId?: string;
+  /**
+   * PRD §6.2 — an `areas` row id: therapists with a clinic in any of the
+   * area's cities (from the seeded `cities` table).
+   */
+  areaId?: string;
+  /** Any of the therapist's clinic cities, not only the first. */
   city?: string;
   /**
    * QA 2026-09-28 §4 — with a city, widens the search to clinics within this
@@ -38,6 +51,7 @@ export interface PractitionerSearchParams {
    * key, where the city filter stays an exact match.
    */
   radiusKm?: number;
+  /** "male" | "female" — practitioner_profiles.gender (2026-10-discovery.sql). */
   gender?: string;
   language?: string;
   minPrice?: number;
@@ -62,6 +76,8 @@ export interface PractitionerListItem {
   availability: AvailabilityWindow | null;
   /** #21 — admin-granted badge shown on the card. */
   isRecommended: boolean;
+  /** Terms §11.1 — a spa venue; the card shows the spa badge. */
+  isSpa: boolean;
   bio: string;
   image: string;
   languages: string[];
@@ -79,13 +95,13 @@ type IdRows = { data: { id: string }[] | null };
 /**
  * PostgREST `or` clauses that make a free-text term match a practitioner: a
  * treatment type or specialty named like it (either language), or a therapist
- * whose name or city contains it.
+ * whose name or any clinic city contains it.
  *
  * The term itself only ever goes into parameterised `ilike` lookups. What ends
  * up in the raw `or` expression is ids read back from the database, so nothing
  * a visitor types — commas, quotes, parentheses — can change the filter.
  */
-async function searchClauses(term: string): Promise<string[]> {
+async function searchClauses(term: string, areas: AreaOption[]): Promise<string[]> {
   const admin = createAdminClient();
   const pattern = `%${term}%`;
   const taxonomyByName = (table: "treatment_domains" | "specialties") =>
@@ -95,11 +111,15 @@ async function searchClauses(term: string): Promise<string[]> {
       )
     );
 
-  const [domainRes, specialtyRes, nameRes, cityRes] = await Promise.all([
+  const [domainRes, specialtyRes, nameRes, cityRes, clinicCityIds] = await Promise.all([
     taxonomyByName("treatment_domains"),
     taxonomyByName("specialties"),
     admin.from("practitioner_profiles").select("id").ilike("display_name", pattern).limit(200),
     admin.from("practitioner_profiles").select("id").ilike("city", pattern).limit(200),
+    // #7 — `city` above is only a therapist's first city. An array column
+    // can't be `ilike`d, so the term is turned into the listed city names it
+    // could mean and those are matched against every clinic city.
+    practitionerIdsInCities(citiesMatching(term, areas)),
   ]);
 
   const idsOf = (results: IdRows[]) => [
@@ -107,13 +127,26 @@ async function searchClauses(term: string): Promise<string[]> {
   ];
   const domainIds = idsOf(domainRes as IdRows[]);
   const specialtyIds = idsOf(specialtyRes as IdRows[]);
-  const practitionerIds = idsOf([nameRes, cityRes] as IdRows[]);
+  const practitionerIds = [...new Set([...idsOf([nameRes, cityRes] as IdRows[]), ...clinicCityIds])];
 
   const clauses: string[] = [];
   if (domainIds.length > 0) clauses.push(`domain_ids.ov.{${domainIds.join(",")}}`);
   if (specialtyIds.length > 0) clauses.push(`specialty_ids.ov.{${specialtyIds.join(",")}}`);
   if (practitionerIds.length > 0) clauses.push(`id.in.(${practitionerIds.join(",")})`);
   return clauses;
+}
+
+/**
+ * practitioner_profiles.gender arrives with db/migrations/2026-10-discovery.sql,
+ * which runs after this code is deployed. Filtering on a column that doesn't
+ * exist fails the whole search, so the gender filter asks first — a zero-row
+ * read, and only when that filter is used. Asked through the same client the
+ * search uses, so a column that client can't read is skipped too, rather than
+ * emptying the results.
+ */
+async function hasGenderColumn(supabase: Awaited<ReturnType<typeof createClient>>): Promise<boolean> {
+  const { error } = await supabase.from("practitioner_profiles").select("gender").limit(0);
+  return !error;
 }
 
 export interface DomainHighlight {
@@ -197,10 +230,17 @@ export async function searchPractitioners(
       verification_status,
       created_at,
       display_name,
-      is_recommended
+      is_recommended,
+      is_spa
     `, { count: "exact" })
     .eq("verification_status", "approved")
     .eq("is_publicly_visible", true);
+
+  // Only the area filter and free text need the area table.
+  const areas = params.areaId || params.search?.trim() ? await fetchAreas() : [];
+
+  // Location filters below each narrow to a set of ids. Repeated `id` filters
+  // are ANDed by PostgREST, so an area and a city (or radius) intersect.
 
   // QA 2026-09-28 §4 — city + radius. Resolved to the ids of practitioners
   // with a clinic inside the circle; if the city can't be placed (no key, an
@@ -215,9 +255,32 @@ export async function searchPractitioners(
     if (radiusIds) query = query.in("id", radiusIds);
   }
 
-  // Filter by city
+  // Filter by city — #7: any of the therapist's clinic cities. `city` alone
+  // is only the first one, so a therapist's second clinic never matched.
   if (params.city && !radiusIds) {
-    query = query.eq("city", params.city);
+    const cityIds = await practitionerIdsInCities([params.city]);
+    if (cityIds.length === 0) {
+      return { practitioners: [], total: 0, page, totalPages: 0 };
+    }
+    query = query.in("id", cityIds);
+  }
+
+  // PRD §6.2 — filter by area: a clinic in any city listed under it. An id
+  // that no longer resolves shows nothing rather than silently widening the
+  // search back to everyone.
+  if (params.areaId) {
+    const areaIds = await practitionerIdsInArea(areas, params.areaId);
+    if (!areaIds || areaIds.length === 0) {
+      return { practitioners: [], total: 0, page, totalPages: 0 };
+    }
+    query = query.in("id", areaIds);
+  }
+
+  // Figma "מיון לפי מגדר" — accepted by the sidebar all along and ignored
+  // here, because the gender was only in auth metadata. Skipped (as before)
+  // on a database the 2026-10 discovery migration hasn't reached yet.
+  if ((params.gender === "male" || params.gender === "female") && (await hasGenderColumn(supabase))) {
+    query = query.eq("gender", params.gender);
   }
 
   // Filter by language
@@ -242,7 +305,7 @@ export async function searchPractitioners(
   // It used to be accepted and silently ignored, so every search returned the
   // whole list.
   if (params.search?.trim()) {
-    const clauses = await searchClauses(params.search.trim());
+    const clauses = await searchClauses(params.search.trim(), areas);
     // A term that matches nothing must show nothing, not everyone.
     if (clauses.length === 0) {
       return { practitioners: [], total: 0, page, totalPages: 0 };
@@ -356,6 +419,7 @@ export async function searchPractitioners(
       reviews: (p.total_reviews as number) ?? 0,
       availability: availabilityMap.get(p.id as string) ?? null,
       isRecommended: Boolean(p.is_recommended),
+      isSpa: Boolean(p.is_spa),
       bio: (p.bio as string) ?? "",
       image: (p.profile_photo_url as string) ?? "",
       languages: (p.languages as string[]) ?? [],
@@ -376,7 +440,7 @@ export async function fetchFilterOptions() {
   const supabase = await createClient();
   const locale = (await getLocale()) as Locale;
 
-  const [domainsRes, citiesRes, pricesRes, packagesRes] = await Promise.all([
+  const [domainsRes, citiesRes, pricesRes, packagesRes, areas] = await Promise.all([
     // #18 — every active domain, so a category approved by admin (whether the
     // therapist proposed it or admin added it) shows up here with no code change.
     supabase
@@ -384,12 +448,12 @@ export async function fetchFilterOptions() {
       .select(TAXONOMY_NAME_COLUMNS)
       .eq("is_active", true)
       .order("name"),
+    // #7 — every city a published therapist works in, not just their first.
     supabase
       .from("practitioner_profiles")
-      .select("city")
+      .select("city, clinic_cities")
       .eq("verification_status", "approved")
-      .eq("is_publicly_visible", true)
-      .not("city", "is", null),
+      .eq("is_publicly_visible", true),
     // #24 — the price slider's bounds come from what practitioners actually
     // charge rather than a hardcoded 0–500.
     supabase
@@ -405,6 +469,9 @@ export async function fetchFilterOptions() {
       .from("treatment_packages")
       .select("id, name, name_en, description, description_en")
       .order("name"),
+    // PRD §6.2 — the area filter's options, each with the cities listed in it
+    // so the city dropdown can narrow to the chosen area.
+    fetchAreas(),
   ]);
 
   // The dropdown label follows the viewer's language while the option value
@@ -416,7 +483,16 @@ export async function fetchFilterOptions() {
       name: localisedName(d, locale),
     })
   );
-  const cities = [...new Set((citiesRes.data ?? []).map((c: { city: string }) => c.city).filter(Boolean))].sort();
+  const cities = [
+    ...new Set(
+      (citiesRes.data ?? []).flatMap((c: { city: string | null; clinic_cities: string[] | null }) => [
+        c.city,
+        ...(c.clinic_cities ?? []),
+      ])
+    ),
+  ]
+    .filter((c): c is string => Boolean(c))
+    .sort((a, b) => a.localeCompare(b, "he"));
 
   const prices = (pricesRes.data ?? [])
     .map((r: { price: number | string }) => Number(r.price))
@@ -441,7 +517,7 @@ export async function fetchFilterOptions() {
   // Maps key; without it the page behaves exactly as before.
   const geoEnabled = isGeocodingEnabled();
 
-  return { domains, cities, priceRange, packages, geoEnabled };
+  return { domains, cities, areas, priceRange, packages, geoEnabled };
 }
 
 /** Enough for a city-wide map without turning one request into a crawl. */

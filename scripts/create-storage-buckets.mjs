@@ -11,6 +11,8 @@
 //                              details; read only through short-lived signed
 //                              URLs (lib/storage/signed-client-document-url.ts).
 //                              Must never be public.
+//   article-images   public  — article cover images (app/api/upload-article-image),
+//                              served via getPublicUrl()
 import { createClient } from "@supabase/supabase-js";
 import { requireEnv } from "./_env.mjs";
 
@@ -18,6 +20,7 @@ const BUCKETS = [
   { id: "avatars", public: true, fileSizeLimit: 5 * 1024 * 1024 },
   { id: "certificates", public: true, fileSizeLimit: 10 * 1024 * 1024 },
   { id: "client-documents", public: false, fileSizeLimit: 10 * 1024 * 1024 },
+  { id: "article-images", public: true, fileSizeLimit: 5 * 1024 * 1024 },
 ];
 
 const admin = createClient(

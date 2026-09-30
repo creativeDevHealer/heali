@@ -9,18 +9,29 @@ import { FormField } from "@/components/ui/form-field";
 import { Spinner } from "@/components/ui/spinner";
 import { makeBioSchema, type BioValues } from "@/lib/validations/practitioner-onboarding";
 import { saveBio } from "../actions";
+import { ProfilePhotoField } from "./profile-photo-field";
 
 interface StepBioProps {
   initialValues: { bio: string; certificationDescription?: string } | null;
+  /** The saved profile photo, if any. */
+  photoUrl: string | null;
+  /** The upload saves at once; this keeps the wizard's copy in step. */
+  onPhotoUploaded: (url: string) => void;
   onNext: (values: BioValues) => void;
   onBack: (values: Partial<BioValues>) => void;
 }
 
-export function StepBio({ initialValues, onNext, onBack }: StepBioProps) {
+export function StepBio({ initialValues, photoUrl, onPhotoUploaded, onNext, onBack }: StepBioProps) {
   const t = useTranslations("onboarding.practitioner");
+  const tPhoto = useTranslations("practitionerPlus.photo");
   const tCommon = useTranslations("common");
   const [isLoading, setIsLoading] = useState(false);
   const [serverError, setServerError] = useState("");
+  // QA 2026-09-28 — the photo step of the old flow was lost in the reorder, so
+  // therapists reached review (and approval) without one. It lives on "About"
+  // now, and the step can't be left without it: PRD §8.4 makes it required,
+  // and note #53 keeps a therapist without one off the site.
+  const [photoError, setPhotoError] = useState("");
 
   const tValidation = useTranslations("validation");
   // Rebuilt when the language changes so messages follow the reader.
@@ -39,6 +50,10 @@ export function StepBio({ initialValues, onNext, onBack }: StepBioProps) {
   const bioLength = watch("bio")?.length ?? 0;
 
   const onSubmit = async (values: BioValues) => {
+    if (!photoUrl) {
+      setPhotoError(tPhoto("required"));
+      return;
+    }
     setIsLoading(true);
     setServerError("");
     const result = await saveBio(values.bio, values.certificationDescription);
@@ -70,7 +85,22 @@ export function StepBio({ initialValues, onNext, onBack }: StepBioProps) {
         {t("bioStepSubtitle")}
       </p>
 
-      <form onSubmit={handleSubmit(onSubmit)} className="mt-8 flex flex-col gap-5">
+      <form
+        onSubmit={handleSubmit(onSubmit, () => {
+          // Surface the photo alongside the text-field errors, not after them.
+          if (!photoUrl) setPhotoError(tPhoto("required"));
+        })}
+        className="mt-8 flex flex-col gap-5"
+      >
+        <ProfilePhotoField
+          value={photoUrl}
+          error={photoError}
+          onUploaded={(url) => {
+            setPhotoError("");
+            onPhotoUploaded(url);
+          }}
+        />
+
         <FormField
           label={t("aboutLabel")}
           htmlFor="bio"

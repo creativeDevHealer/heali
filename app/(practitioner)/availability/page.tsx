@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { ChevronLeft, ChevronRight, Plus, Trash2, CalendarOff, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { MinorBookingDetails } from "@/components/shared/minor-booking-details";
 import { GoogleCalendarCard } from "./google-calendar-card";
 import { toast } from "sonner";
 import {
@@ -88,6 +89,20 @@ function formatLongDate(d: Date, locale: string): string {
   });
 }
 
+/** HH:MM plus a number of minutes — where a session ends. */
+function addMinutes(hhmm: string, minutes: number): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  const total = h * 60 + (m || 0) + minutes;
+  const hh = Math.floor(total / 60) % 24;
+  const mm = total % 60;
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
+
+/** "16:00 – 16:55": the session's real span (Terms §4 length), not a fixed hour. */
+function timeRange(booking: BookingForCalendar): string {
+  return `${booking.scheduledTime} – ${addMinutes(booking.scheduledTime, booking.durationMinutes)}`;
+}
+
 function formatShortDate(iso: string, locale: string): string {
   const d = new Date(iso);
   const weekday = d.toLocaleDateString(dateLocale(locale), { weekday: "long" });
@@ -121,11 +136,13 @@ function UpcomingCard({ booking }: { booking: BookingForCalendar }) {
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="size-[20px] rounded-full bg-[#F6F6F6] flex items-center justify-center">
-            <Clock className="size-3 text-muted-foreground" />
+            <Clock className="size-3 text-muted-foreground" aria-hidden />
           </div>
-          <span className="text-[13px] text-[#13D464]">{booking.scheduledTime}</span>
+          <span className="text-[13px] text-[#13D464]" dir="ltr">{timeRange(booking)}</span>
         </div>
       </div>
+      {/* Terms §4 — booked by a parent/guardian for a minor */}
+      {booking.minor && <MinorBookingDetails minor={booking.minor} className="mt-2" />}
     </div>
   );
 }
@@ -133,6 +150,7 @@ function UpcomingCard({ booking }: { booking: BookingForCalendar }) {
 export default function AvailabilityPage() {
   const t = useTranslations("practitioner.calendar");
   const tAria = useTranslations("sitePlus.ariaLabels");
+  const tOptions = useTranslations("bookingOptions");
   const locale = useLocale();
   const [weekOffset, setWeekOffset] = useState(0);
   const [activeTab, setActiveTab] = useState<"daily" | "calendar" | "manage">("daily");
@@ -241,13 +259,13 @@ export default function AvailabilityPage() {
 
       {/* Tabs */}
       <div className="flex rounded-[10px] bg-white p-[6px] mb-6 w-full max-w-[600px]">
-        <button onClick={() => setActiveTab("daily")} className={`flex-1 py-2.5 rounded-[8px] text-[16px] transition-colors ${activeTab === "daily" ? "bg-accent font-normal text-black" : "font-light text-black"}`}>
+        <button type="button" aria-pressed={activeTab === "daily"} onClick={() => setActiveTab("daily")} className={`flex-1 py-2.5 rounded-[8px] text-[16px] transition-colors ${activeTab === "daily" ? "bg-accent font-normal text-black" : "font-light text-black"}`}>
           {t("tabDaily")}
         </button>
-        <button onClick={() => setActiveTab("calendar")} className={`flex-1 py-2.5 rounded-[8px] text-[16px] transition-colors ${activeTab === "calendar" ? "bg-accent font-normal text-black" : "font-light text-black"}`}>
+        <button type="button" aria-pressed={activeTab === "calendar"} onClick={() => setActiveTab("calendar")} className={`flex-1 py-2.5 rounded-[8px] text-[16px] transition-colors ${activeTab === "calendar" ? "bg-accent font-normal text-black" : "font-light text-black"}`}>
           {t("tabCalendar")}
         </button>
-        <button onClick={() => setActiveTab("manage")} className={`flex-1 py-2.5 rounded-[8px] text-[16px] transition-colors ${activeTab === "manage" ? "bg-accent font-normal text-black" : "font-light text-black"}`}>
+        <button type="button" aria-pressed={activeTab === "manage"} onClick={() => setActiveTab("manage")} className={`flex-1 py-2.5 rounded-[8px] text-[16px] transition-colors ${activeTab === "manage" ? "bg-accent font-normal text-black" : "font-light text-black"}`}>
           {t("tabManage")}
         </button>
       </div>
@@ -272,7 +290,7 @@ export default function AvailabilityPage() {
                   className="p-1 rounded hover:bg-muted/20"
                   aria-label={t("prevMonth")}
                 >
-                  <ChevronRight className="size-5" />
+                  <ChevronRight className="size-5" aria-hidden />
                 </button>
                 <span className="text-[16px] font-medium text-black">
                   {miniMonthCursor.toLocaleDateString(dateLocale(locale), {
@@ -292,7 +310,7 @@ export default function AvailabilityPage() {
                   className="p-1 rounded hover:bg-muted/20"
                   aria-label={t("nextMonth")}
                 >
-                  <ChevronLeft className="size-5" />
+                  <ChevronLeft className="size-5" aria-hidden />
                 </button>
               </div>
 
@@ -315,6 +333,10 @@ export default function AvailabilityPage() {
                       key={i}
                       type="button"
                       onClick={() => setSelectedDate(day)}
+                      // The visible label is only the day number.
+                      aria-label={formatLongDate(day, locale)}
+                      aria-pressed={isSelected}
+                      aria-current={isToday ? "date" : undefined}
                       className={`h-9 rounded-full text-[14px] flex items-center justify-center transition-colors ${
                         isSelected
                           ? "bg-[#CCFFE1] border border-[#13D464] text-[#13D464] font-medium"
@@ -380,35 +402,53 @@ export default function AvailabilityPage() {
                   );
                 })}
 
-                {/* Booking blocks overlaid by start time. Default 60-min height
-                    since the bookings schema has no duration column. */}
+                {/* Booking blocks overlaid by start time, as tall as the
+                    session really is — Terms §4 lengths are snapshotted on the
+                    booking (55 minutes unless Heali approved another). */}
                 {dayBookings.map((b) => {
                   const [hh, mm] = b.scheduledTime.split(":").map(Number);
                   const startMin = (hh - 8) * 60 + (mm || 0);
                   if (startMin < 0 || startMin >= HOURS.length * 60) return null;
                   const top = (startMin / 60) * HOUR_HEIGHT;
+                  const gridBottom = HOURS.length * HOUR_HEIGHT;
+                  // A small gap under each block; a very short session keeps
+                  // enough height for one line, and nothing runs off the grid.
+                  const height = Math.min(
+                    Math.max((b.durationMinutes / 60) * HOUR_HEIGHT - 4, 28),
+                    gridBottom - top - 2
+                  );
+                  const compact = height < 64;
                   const isPending = b.status === "pending_practitioner_approval";
                   return (
                     <div
                       key={b.id}
-                      className={`absolute rounded-[8px] p-3 shadow-sm ${
+                      className={`absolute overflow-hidden rounded-[8px] shadow-sm ${compact ? "px-3 py-1" : "p-3"} ${
                         isPending
                           ? "bg-[#F0E9FD] border border-[#AD80FF]"
                           : "bg-[#DCFCE7] border border-[#13D464]"
                       }`}
                       style={{
                         top,
-                        height: HOUR_HEIGHT - 6,
+                        height,
                         right: 108,
                         left: 8,
                       }}
                     >
-                      <p className={`text-[14px] font-medium ${isPending ? "text-[#AD80FF]" : "text-black"}`}>
+                      <p className={`truncate text-[14px] font-medium ${isPending ? "text-[#AD80FF]" : "text-black"}`}>
                         {b.domainName}
+                        {compact && (
+                          <span className="font-normal"> • {b.patientName}</span>
+                        )}
                       </p>
-                      <p className={`text-[12px] ${isPending ? "text-[#AD80FF]" : "text-[#13D464]"}`}>
-                        {b.scheduledTime} • {b.patientName}
-                      </p>
+                      {!compact && (
+                        <p className={`text-[12px] ${isPending ? "text-[#AD80FF]" : "text-[#13D464]"}`}>
+                          <span dir="ltr">{timeRange(b)}</span> • {b.patientName}
+                        </p>
+                      )}
+                      {/* Terms §4 — booked by a parent/guardian for a minor */}
+                      {!compact && b.minor && (
+                        <MinorBookingDetails minor={b.minor} className="mt-1" />
+                      )}
                     </div>
                   );
                 })}
@@ -422,12 +462,29 @@ export default function AvailabilityPage() {
       {activeTab === "calendar" && (
         <div className="rounded-[16px] border border-border bg-white overflow-hidden">
           {/* Week navigation */}
+          {/* Same arrangement as the mini calendar: "back" on the visual
+              right pointing right, "forward" on the left pointing left. The
+              two icon-only buttons had no accessible name. */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-            <button onClick={() => setWeekOffset((w) => w + 1)}><ChevronLeft className="size-5" /></button>
+            <button
+              type="button"
+              onClick={() => setWeekOffset((w) => w - 1)}
+              aria-label={tOptions("previousWeek")}
+              className="p-1 rounded hover:bg-muted/20"
+            >
+              <ChevronRight className="size-5" aria-hidden />
+            </button>
             <span className="text-[16px] font-medium text-black">
               {weekDates[0].toLocaleDateString(dateLocale(locale), { day: "numeric", month: "long" })} — {weekDates[6].toLocaleDateString(dateLocale(locale), { day: "numeric", month: "long", year: "numeric" })}
             </span>
-            <button onClick={() => setWeekOffset((w) => w - 1)}><ChevronRight className="size-5" /></button>
+            <button
+              type="button"
+              onClick={() => setWeekOffset((w) => w + 1)}
+              aria-label={tOptions("nextWeek")}
+              className="p-1 rounded hover:bg-muted/20"
+            >
+              <ChevronLeft className="size-5" aria-hidden />
+            </button>
           </div>
 
           {/* Day headers */}

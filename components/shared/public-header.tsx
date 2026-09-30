@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { loginHrefFor } from "@/lib/auth/return-path";
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/shared/logo";
 import { MobileNav } from "@/components/shared/mobile-nav";
@@ -68,7 +69,7 @@ export function PublicHeader() {
               the switch has to be here rather than only behind a login. */}
           <LanguageToggle />
           <Link
-            href="/login"
+            href={loginHrefFor(pathname)}
             className="flex h-[42px] w-[125px] items-center justify-center rounded-full bg-[#7de4a8] text-[16px] text-[#102424] whitespace-nowrap"
           >
             {t("login")}

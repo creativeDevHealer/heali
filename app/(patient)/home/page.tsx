@@ -6,6 +6,8 @@ import { Hero } from "@/app/(public)/_sections/hero";
 import { DomainsCarousel } from "@/app/(public)/_sections/domains-carousel";
 import { PractitionerCard, type PractitionerCardData } from "@/components/shared/practitioner-card";
 import { searchPractitioners } from "@/app/(public)/discovery/actions";
+import { fetchMyMatches } from "@/app/(public)/questionnaire/match-actions";
+import { RecommendedSection } from "./recommended-section";
 import { fetchWalletData } from "@/app/(patient)/wallet/actions";
 import { fetchConversations, type ConversationListItem } from "@/lib/messaging/actions";
 import { fetchSiteCopy } from "@/lib/settings/site-copy";
@@ -119,10 +121,12 @@ async function RecentMessages({ conversations }: { conversations: ConversationLi
 
 export default async function PatientHomePage() {
   const t = await getTranslations("patient.home");
-  // Real data — top-rated approved practitioners, the patient's wallet, and
-  // their recent conversations. Empty states render when there's nothing yet.
-  const [{ practitioners }, wallet, conversations, copy] = await Promise.all([
+  // Real data — top-rated approved practitioners, the patient's saved
+  // assistant matches, their wallet, and their recent conversations. Empty
+  // states render when there's nothing yet.
+  const [{ practitioners }, matches, wallet, conversations, copy] = await Promise.all([
     searchPractitioners({ limit: 9, sortBy: "rating" }),
+    fetchMyMatches(),
     fetchWalletData(),
     fetchConversations(),
     fetchSiteCopy((await getLocale()) as Locale),
@@ -137,6 +141,8 @@ export default async function PatientHomePage() {
     rating: p.rating,
     reviews: p.reviews,
     availability: p.availability,
+    isRecommended: p.isRecommended,
+    isSpa: p.isSpa,
     bio: p.bio,
     image: p.image,
   }));
@@ -146,11 +152,15 @@ export default async function PatientHomePage() {
   // means React keys stay stable when the language changes.
   const sections = [
     { id: "top", title: t("sectionTopPractitioners"), items: cards.slice(0, 3) },
+    // PRD §8.1 — the patient's own assistant matches. Rendered by
+    // RecommendedSection, always (it hides itself when it has nothing, and it
+    // is also what claims a match a guest took before signing up); `items`
+    // here is its fallback, the next-best rated, until they take the assistant.
     { id: "recommended", title: t("sectionRecommended"), items: cards.slice(3, 6) },
     ...(availableToday.length
       ? [{ id: "availableToday", title: t("sectionAvailableToday"), items: availableToday }]
       : []),
-  ].filter((s) => s.items.length > 0);
+  ].filter((s) => s.id === "recommended" || s.items.length > 0);
 
   return (
     <div className="min-h-screen bg-background">
@@ -165,19 +175,28 @@ export default async function PatientHomePage() {
         <div className="flex flex-col gap-8 lg:flex-row lg:gap-10">
           {/* Main column (right in RTL) */}
           <div className="flex flex-1 flex-col gap-10 min-w-0">
-            {sections.length === 0 ? (
+            {cards.length === 0 && matches.length === 0 ? (
               <p className="text-[16px] text-muted-foreground">{t("noPractitioners")}</p>
             ) : (
-              sections.map((section) => (
-                <section key={section.id}>
-                  <h2 className="mb-5 text-[20px] font-medium text-black md:text-[22px]">{section.title}</h2>
-                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                    {section.items.map((p) => (
-                      <PractitionerCard key={`${section.id}-${p.id}`} practitioner={p} />
-                    ))}
-                  </div>
-                </section>
-              ))
+              sections.map((section) =>
+                section.id === "recommended" ? (
+                  <RecommendedSection
+                    key={section.id}
+                    title={section.title}
+                    initialMatches={matches}
+                    fallback={section.items}
+                  />
+                ) : (
+                  <section key={section.id}>
+                    <h2 className="mb-5 text-[20px] font-medium text-black md:text-[22px]">{section.title}</h2>
+                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                      {section.items.map((p) => (
+                        <PractitionerCard key={`${section.id}-${p.id}`} practitioner={p} />
+                      ))}
+                    </div>
+                  </section>
+                )
+              )
             )}
           </div>
 

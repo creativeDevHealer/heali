@@ -45,8 +45,10 @@ export async function GET(request: Request) {
           return NextResponse.redirect(`${origin}/dashboard`);
         }
         if (profile?.role === "patient") {
+          // Registration unfinished (a Google sign-up without consent or
+          // details yet) — /complete-profile, PRD §5.2, §6.1.
           if (!profile.onboarding_completed) {
-            return NextResponse.redirect(`${origin}/welcome`);
+            return NextResponse.redirect(`${origin}/complete-profile`);
           }
         }
       }

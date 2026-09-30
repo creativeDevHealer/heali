@@ -1,9 +1,7 @@
 "use client";
 
-/* eslint-disable react-hooks/set-state-in-effect */
-
 import { useEffect, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Search, Send, ChevronRight } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -30,31 +28,87 @@ interface MessagingShellProps {
   role: "patient" | "practitioner";
 }
 
-function formatClock(iso: string | null): string {
+function formatClock(iso: string | null, locale: string): string {
   if (!iso) return "";
   const d = new Date(iso);
   const today = new Date();
+  const tag = locale === "en" ? "en-GB" : "he-IL";
   if (d.toDateString() === today.toDateString()) {
-    return d.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleTimeString(tag, { hour: "2-digit", minute: "2-digit" });
   }
-  return d.toLocaleDateString("he-IL", { day: "2-digit", month: "2-digit" });
+  return d.toLocaleDateString(tag, { day: "2-digit", month: "2-digit" });
+}
+
+/**
+ * A message as the thread holds it. One still on its way to the server has a
+ * temporary id and `pendingId` set; it is swapped for the saved row as soon as
+ * either the send returns or Realtime delivers it, whichever comes first.
+ */
+type ThreadMessage = MessageItem & { pendingId?: string };
+
+const byCreatedAt = (a: ThreadMessage, b: ThreadMessage) => a.createdAt.localeCompare(b.createdAt);
+
+/**
+ * A freshly loaded thread plus whatever arrived locally meanwhile: saved rows
+ * merged by id (so nothing shows twice), unsent ones kept at the end.
+ */
+function mergeThread(saved: ThreadMessage[], local: ThreadMessage[]): ThreadMessage[] {
+  const ids = new Set(saved.map((m) => m.id));
+  const extra = local.filter((m) => !m.pendingId && !ids.has(m.id));
+  const pending = local.filter((m) => m.pendingId);
+  return [...[...saved, ...extra].sort(byCreatedAt), ...pending];
+}
+
+/**
+ * Put a saved message into the thread exactly once. If it's already there
+ * (the send returned before Realtime, or the other way round), nothing
+ * changes; if it's the sender's own message echoing back, it takes the place
+ * of its optimistic copy instead of appearing a second time.
+ */
+function upsertSaved(
+  list: ThreadMessage[],
+  saved: MessageItem,
+  opts: { pendingId?: string; isMine: boolean }
+): ThreadMessage[] {
+  if (list.some((m) => m.id === saved.id)) {
+    return opts.pendingId ? list.filter((m) => m.id !== opts.pendingId) : list;
+  }
+  const slot = opts.pendingId
+    ? list.findIndex((m) => m.id === opts.pendingId)
+    : opts.isMine
+      ? list.findIndex((m) => m.pendingId && m.body === saved.body)
+      : -1;
+  if (slot === -1) return [...list, saved];
+  const next = [...list];
+  next[slot] = saved;
+  return next;
 }
 
 export function MessagingShell({ currentUserId, role }: MessagingShellProps) {
   const t = useTranslations("messaging");
+  const tPlus = useTranslations("practitionerPlus.messaging");
+  const locale = useLocale();
   const resolvedTitle = t("title");
   const resolvedEmptyTitle = t("emptyTitle");
   const resolvedEmptyDescription =
     role === "patient" ? t("emptyDescriptionPatient") : t("emptyDescriptionPractitioner");
   const [conversations, setConversations] = useState<ConversationListItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<MessageItem[]>([]);
+  const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState("");
   const [isLoadingConvos, setIsLoadingConvos] = useState(true);
   const [isLoadingMsgs, setIsLoadingMsgs] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  // The open thread, readable from the Realtime callback without re-subscribing
+  // on every selection. The callback used to read it through a setSelectedId
+  // updater and append inside it — a side effect in an updater, which React
+  // may run twice, and one that never checked for a message already shown.
+  const selectedIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    selectedIdRef.current = selectedId;
+  }, [selectedId]);
 
   // Initial conversation load
   useEffect(() => {
@@ -84,12 +138,15 @@ export function MessagingShell({ currentUserId, role }: MessagingShellProps) {
             read_at: string | null;
             created_at: string;
           };
-          // RLS already filters to messages we can see. Append if it's the
-          // open thread.
-          setSelectedId((cur) => {
-            if (cur === msg.conversation_id) {
-              setMessages((m) => [
-                ...m,
+          // RLS already filters to messages we can see. Add it if it's the
+          // open thread — once, by id, and in place of the sender's own
+          // optimistic copy (the send's reply may arrive before or after).
+          const isOpenThread = selectedIdRef.current === msg.conversation_id;
+          const isMine = msg.sender_id === currentUserId;
+          if (isOpenThread) {
+            setMessages((prev) =>
+              upsertSaved(
+                prev,
                 {
                   id: msg.id,
                   conversationId: msg.conversation_id,
@@ -98,10 +155,13 @@ export function MessagingShell({ currentUserId, role }: MessagingShellProps) {
                   readAt: msg.read_at,
                   createdAt: msg.created_at,
                 },
-              ]);
-            }
-            return cur;
-          });
+                { isMine }
+              )
+            );
+            // Read on arrival while the thread is open, so it doesn't come
+            // back as unread in the list refreshed below.
+            if (!isMine) await markConversationRead(msg.conversation_id).catch(() => undefined);
+          }
           // Refresh the conversation list so previews + ordering update.
           const fresh = await fetchConversations();
           setConversations(fresh);
@@ -121,8 +181,15 @@ export function MessagingShell({ currentUserId, role }: MessagingShellProps) {
       return;
     }
     setIsLoadingMsgs(true);
+    // A quick switch between threads must not let the slower, older load land
+    // on top of the newer one.
+    let cancelled = false;
     void fetchMessages(selectedId).then((list) => {
-      setMessages(list);
+      if (cancelled) return;
+      // Keep anything Realtime delivered (or the user sent) while loading.
+      setMessages((prev) =>
+        mergeThread(list, prev.filter((m) => m.conversationId === selectedId))
+      );
       setIsLoadingMsgs(false);
     });
     void markConversationRead(selectedId).then(() => {
@@ -131,6 +198,9 @@ export function MessagingShell({ currentUserId, role }: MessagingShellProps) {
         prev.map((c) => (c.id === selectedId ? { ...c, unreadCount: 0 } : c))
       );
     });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedId]);
 
   // Auto-scroll to bottom on new messages
@@ -142,18 +212,58 @@ export function MessagingShell({ currentUserId, role }: MessagingShellProps) {
     (c) => !search || c.otherUserName.toLowerCase().includes(search.toLowerCase())
   );
 
+  /**
+   * Optimistic send: the message shows at once, marked as sending, and is
+   * swapped for the saved row when it comes back — by the send's reply or by
+   * Realtime, whichever is first, and never both (see upsertSaved). A failure
+   * takes it out again and gives the text back to the composer.
+   */
   const handleSend = async () => {
-    if (!selectedId || !draft.trim()) return;
+    const body = draft.trim();
+    const conversationId = selectedId;
+    if (!conversationId || !body || isSending) return;
+    const pendingId = `pending-${crypto.randomUUID()}`;
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: pendingId,
+        pendingId,
+        conversationId,
+        senderId: currentUserId,
+        body,
+        readAt: null,
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+    setDraft("");
     setIsSending(true);
-    const result = await sendMessage(selectedId, draft);
-    setIsSending(false);
-    if (result.success && result.data) {
-      // Append optimistically — Realtime will also fire but de-dup by id.
-      setMessages((prev) => (prev.find((m) => m.id === result.data!.id) ? prev : [...prev, result.data!]));
-      setDraft("");
-    } else {
-      // Keep the draft so the user doesn't lose their text, and surface the error.
-      toast.error(result.error ?? t("sendFailed"));
+
+    const fail = (error?: string) => {
+      setMessages((prev) => prev.filter((m) => m.id !== pendingId));
+      // Give the text back unless something new has been typed meanwhile.
+      setDraft((current) => current || body);
+      toast.error(error ?? t("sendFailed"));
+    };
+    try {
+      const result = await sendMessage(conversationId, body);
+      if (result.success && result.data) {
+        const saved = result.data;
+        setMessages((prev) => upsertSaved(prev, saved, { pendingId, isMine: true }));
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === conversationId
+              ? { ...c, lastMessage: saved.body, lastMessageAt: saved.createdAt }
+              : c
+          )
+        );
+      } else {
+        fail(result.error);
+      }
+    } catch (err) {
+      console.error("[MessagingShell] send failed:", err);
+      fail();
+    } finally {
+      setIsSending(false);
     }
   };
 
@@ -219,7 +329,7 @@ export function MessagingShell({ currentUserId, role }: MessagingShellProps) {
                           {conv.otherUserName || "—"}
                         </span>
                         <span className="text-[12px] text-muted-foreground shrink-0 ms-2">
-                          {formatClock(conv.lastMessageAt)}
+                          {formatClock(conv.lastMessageAt, locale)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between mt-0.5">
@@ -272,11 +382,12 @@ export function MessagingShell({ currentUserId, role }: MessagingShellProps) {
                               isMine
                                 ? "bg-primary text-white"
                                 : "bg-muted/15 text-foreground"
-                            }`}
+                            } ${m.pendingId ? "opacity-70" : ""}`}
                           >
                             {m.body}
                             <div className={`mt-1 text-[10px] ${isMine ? "text-white/70" : "text-muted-foreground"}`}>
-                              {formatClock(m.createdAt)}
+                              {/* Still on its way — no server time to show yet. */}
+                              {m.pendingId ? tPlus("sending") : formatClock(m.createdAt, locale)}
                             </div>
                           </div>
                         </div>
@@ -296,8 +407,8 @@ export function MessagingShell({ currentUserId, role }: MessagingShellProps) {
                       }
                     }}
                     placeholder={t("composerPlaceholder")}
+                    aria-label={t("composerPlaceholder")}
                     className="flex-1 h-[44px]"
-                    disabled={isSending}
                   />
                   <button
                     type="button"

@@ -1,45 +1,39 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { PractitionerCard, type PractitionerCardData } from "@/components/shared/practitioner-card";
+import { useQuery } from "@tanstack/react-query";
+import { PractitionerCard } from "@/components/shared/practitioner-card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Spinner } from "@/components/ui/spinner";
-import { fetchFavoritePractitioners, toggleFavorite } from "@/lib/mutations/favorites";
-import { toast } from "sonner";
+import { fetchFavoritePractitioners } from "@/lib/mutations/favorites";
+import { FAVORITES_KEY } from "@/lib/mutations/use-favorites";
+import { useClaimPendingMatches, usePatientMatches } from "@/lib/queries/matches";
 
+/**
+ * PRD §9.1 — the patient's two lists: therapists they saved, and the ones the
+ * Heali Assistant matched them with. The Matched tab used to repeat the
+ * favorites; it now shows the saved assistant result.
+ *
+ * Hearts on both tabs go through the shared favorites cache, so unsaving a
+ * card removes it from the favorites tab at once and saving a match adds it.
+ */
 export default function FavoritesPage() {
-  const queryClient = useQueryClient();
   const t = useTranslations("patient.favorites");
-
-  const { data: practitioners, isLoading } = useQuery({
-    queryKey: ["favorites"],
-    queryFn: fetchFavoritePractitioners,
-  });
-
-  const { mutate: toggle } = useMutation({
-    mutationFn: toggleFavorite,
-    onMutate: async (practitionerId) => {
-      await queryClient.cancelQueries({ queryKey: ["favorites"] });
-      const prev = queryClient.getQueryData<PractitionerCardData[]>(["favorites"]);
-      queryClient.setQueryData(
-        ["favorites"],
-        (old: PractitionerCardData[] | undefined) =>
-          old?.filter((p) => p.id !== practitionerId) ?? []
-      );
-      return { prev };
-    },
-    onError: (_err, _id, context) => {
-      queryClient.setQueryData(["favorites"], context?.prev);
-      toast.error(t("updateError"));
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ["favorites"] });
-    },
-  });
-
+  const tPlus = useTranslations("discoveryPlus");
   const [activeTab, setActiveTab] = useState<"favorites" | "matches">("favorites");
+
+  const favorites = useQuery({
+    queryKey: FAVORITES_KEY,
+    queryFn: () => fetchFavoritePractitioners(),
+  });
+  const matches = usePatientMatches({ enabled: activeTab === "matches" });
+  // A guest who took the assistant and then signed up lands here or on home.
+  useClaimPendingMatches();
+
+  const active = activeTab === "favorites" ? favorites : matches;
+  const practitioners = active.data ?? [];
 
   return (
     <div className="min-h-screen bg-background">
@@ -47,19 +41,25 @@ export default function FavoritesPage() {
         <div className="mb-6">
           <h1 className="text-[28px] md:text-[36px] font-bold text-black">{t("title")}</h1>
           <p className="mt-1 text-[16px] text-muted-foreground">
-            {t("subtitle")}
+            {activeTab === "favorites" ? t("subtitle") : tPlus("matchesSubtitle")}
           </p>
         </div>
 
         {/* Tab switcher */}
-        <div className="flex rounded-[10px] bg-white p-[6px] mb-6 w-full max-w-[400px]">
+        <div role="tablist" className="flex rounded-[10px] bg-white p-[6px] mb-6 w-full max-w-[400px]">
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "favorites"}
             onClick={() => setActiveTab("favorites")}
             className={`flex-1 py-2.5 rounded-[8px] text-[16px] transition-colors ${activeTab === "favorites" ? "bg-accent font-normal text-black" : "font-light text-black"}`}
           >
             {t("tabFavorites")}
           </button>
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "matches"}
             onClick={() => setActiveTab("matches")}
             className={`flex-1 py-2.5 rounded-[8px] text-[16px] transition-colors ${activeTab === "matches" ? "bg-accent font-normal text-black" : "font-light text-black"}`}
           >
@@ -67,28 +67,36 @@ export default function FavoritesPage() {
           </button>
         </div>
 
-        {isLoading && (
+        {active.isLoading && (
           <div className="flex items-center justify-center py-20">
             <Spinner />
           </div>
         )}
 
-        {!isLoading && practitioners && practitioners.length > 0 && (
+        {!active.isLoading && practitioners.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
             {practitioners.map((p) => (
-              <PractitionerCard
-                key={p.id}
-                practitioner={p as PractitionerCardData}
-                onToggleFavorite={(id) => toggle(id)}
-              />
+              <PractitionerCard key={p.id} practitioner={p} />
             ))}
           </div>
         )}
 
-        {!isLoading && (!practitioners || practitioners.length === 0) && (
+        {!active.isLoading && practitioners.length === 0 && activeTab === "favorites" && (
+          <EmptyState title={t("emptyTitle")} description={t("emptyDescription")} />
+        )}
+
+        {!active.isLoading && practitioners.length === 0 && activeTab === "matches" && (
           <EmptyState
-            title={t("emptyTitle")}
-            description={t("emptyDescription")}
+            title={tPlus("matchesEmptyTitle")}
+            description={tPlus("matchesEmptyDescription")}
+            action={
+              <Link
+                href="/questionnaire"
+                className="inline-flex h-[44px] items-center justify-center rounded-[8px] bg-primary px-6 text-[16px] text-white"
+              >
+                {tPlus("matchesCta")}
+              </Link>
+            }
           />
         )}
       </div>

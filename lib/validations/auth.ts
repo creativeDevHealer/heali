@@ -58,6 +58,22 @@ export function makePatientRegisterSchema(t: Translator) {
 }
 export type PatientRegisterValues = z.infer<ReturnType<typeof makePatientRegisterSchema>>;
 
+// A Google sign-up skips the registration form, so it answers the same
+// questions — consent, 18+, date of birth, gender, city, phone — on
+// /complete-profile (PRD §5.2, §6.1). Picked from the registration schema so
+// the two can never validate differently; the server runs it again.
+export function makePatientCompletionSchema(t: Translator) {
+  return makePatientRegisterSchema(t).pick({
+    isOver18: true,
+    dateOfBirth: true,
+    gender: true,
+    city: true,
+    phone: true,
+    acceptTerms: true,
+  });
+}
+export type PatientCompletionValues = z.infer<ReturnType<typeof makePatientCompletionSchema>>;
+
 // #7 — city is required, street is optional. A therapist who works out of a
 // building with no street address (or who picked a city-level Places result)
 // can still register; the street is stored as "" and simply not displayed.

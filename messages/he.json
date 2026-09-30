@@ -3531,7 +3531,8 @@
       "offsetSaveFailed": "לא הצלחנו לשמור את הקיזוז. נסו שוב.",
       "offsetNotOpen": "הקיזוז הזה כבר נוכה מתשלום או בוטל.",
       "notOnPackageTrack": "המטפל הזה לא מקבל כרגע הזמנות על חשבון חבילה.",
-      "notOnPrivateTrack": "המטפל הזה לא מקבל כרגע הזמנות לטיפולים פרטיים."
+      "notOnPrivateTrack": "המטפל הזה לא מקבל כרגע הזמנות לטיפולים פרטיים.",
+      "certificateRequiredToApprove": "אי אפשר לאשר תחום טיפול בלי תעודת הסמכה. יש לבקש מהמטפל/ת להעלות תעודה."
     },
     "basis": {
       "qr": "אומת בסריקת QR",
@@ -4227,6 +4228,250 @@
     "favorites": {
       "add": "שמירה במועדפים",
       "remove": "הסרה מהמועדפים"
+    }
+  },
+  "bookingPlus": {
+    "restoredSlotGone": "המועד שבחרת כבר לא פנוי. אפשר לבחור שעה אחרת באותו יום או ביום אחר.",
+    "useCreditsHint": "הזיכוי יורד ממחיר הטיפול, ואת היתרה משלמים בכרטיס.",
+    "walletCreditHint": "כדי להשתמש בזיכוי, יש לסמן „השתמש בזיכויים שלי” בהזמנת טיפול בתשלום. טיפול שמכוסה מחבילה לא משתמש בזיכוי, והוא נשאר כאן.",
+    "addToCalendar": "הוספה ליומן Google",
+    "navigateWithWaze": "ניווט אל {address} ב-Waze",
+    "paidWithPackage": "שולם מהחבילה",
+    "paidWithCredit": "סה״כ שולם ₪{price} + ₪{credit} מהזיכוי בארנק",
+    "notifications": {
+      "attendanceConfirmedTitle": "אושרה הגעה לטיפול",
+      "attendanceConfirmedDescription": "{name} סרק/ה את קוד ה-QR שלך לטיפול ב-{date} בשעה {time}. הטיפול סומן כהושלם."
+    },
+    "guard": {
+      "practitionerUnavailable": "לא ניתן לקבוע כרגע תור אצל המטפל/ת הזה/ו.",
+      "completeRegistration": "כדי לקבוע תור יש להשלים קודם את פרטי ההרשמה."
+    }
+  },
+  "contentPlus": {
+    "articles": {
+      "imageLabel": "תמונת המאמר",
+      "imageUpload": "העלאת תמונה",
+      "imageReplace": "החלפת תמונה",
+      "imageRemove": "הסרת התמונה",
+      "imageHint": "JPG, PNG או WebP, עד 5MB",
+      "imageWrongType": "אפשר להעלות רק תמונה בפורמט JPG, PNG או WebP",
+      "imageTooLarge": "התמונה גדולה מדי — עד 5MB",
+      "imageUploadFailed": "העלאת התמונה נכשלה. נסו שוב.",
+      "articleNotFound": "המאמר לא נמצא",
+      "notAuthor": "רק מי שכתב/ה את המאמר יכול/ה לערוך אותו",
+      "updateFailed": "שמירת המאמר נכשלה",
+      "approveFailed": "אישור המאמר נכשל",
+      "rejectFailed": "דחיית המאמר נכשלה",
+      "editTitle": "עריכת מאמר",
+      "saveChanges": "שמירת שינויים",
+      "pendingChangesBadge": "שינויים ממתינים לאישור",
+      "revisionSubmitted": "השינויים נשלחו לאישור. עד שיאושרו, הגרסה שפורסמה נשארת באתר.",
+      "resubmitted": "המאמר עודכן ונשלח לאישור",
+      "editPublishedNote": "המאמר הזה מפורסם באתר. השינויים יישלחו לאישור צוות Heali, ועד שיאושרו תוצג באתר הגרסה הנוכחית.",
+      "deleteConfirmTitle": "מחיקת מאמר",
+      "deleteConfirmBody": "למחוק את המאמר \"{title}\"? אי אפשר לבטל את הפעולה.",
+      "approveChanges": "אישור השינויים",
+      "rejectChanges": "דחיית השינויים",
+      "changesApproved": "השינויים אושרו ופורסמו",
+      "changesRejected": "השינויים נדחו. הגרסה שפורסמה נשארת באתר.",
+      "toastUpdated": "המאמר עודכן",
+      "adminEditPendingNote": "לכותב/ת המאמר יש שינויים שממתינים לאישור, והם מוצגים כאן. שמירה תפרסם את הגרסה הזו במקום הגרסה הנוכחית."
+    },
+    "publicArticles": {
+      "paginationLabel": "מעבר בין עמודים",
+      "previous": "הקודם",
+      "next": "הבא",
+      "pageLabel": "עמוד {page}"
+    },
+    "reviews": {
+      "tabRemoved": "הוסרו",
+      "emptyRemoved": "אין דירוגים שהוסרו",
+      "removedToast": "הדירוג הוסר מהפרופיל",
+      "removeFailed": "הסרת הדירוג נכשלה",
+      "editComment": "עריכת התגובה",
+      "editCommentHint": "הטקסט המעודכן יוצג במקום המקורי, והמקור נשמר ביומן הפעולות. את הדירוג בכוכבים אי אפשר לשנות — אם הוא לא תקין, יש להסיר את הדירוג.",
+      "commentSaved": "התגובה עודכנה",
+      "commentTooLong": "התגובה ארוכה מדי (עד {max} תווים)",
+      "updateFailed": "עדכון הדירוג נכשל"
+    },
+    "practitioners": {
+      "viewPublicProfile": "צפייה בפרופיל באתר",
+      "suspend": "השעיית מטפל",
+      "unsuspend": "ביטול ההשעיה",
+      "suspendedBadge": "מושעה",
+      "actionsColumn": "פעולות",
+      "suspendTitle": "השעיית {name}",
+      "suspendBody": "הפרופיל יוסתר מהאתר ולא יהיה אפשר לקבוע אצלו טיפולים חדשים. המטפל/ת יוכל/תוכל להמשיך להתחבר, וטיפולים שכבר נקבעו לא יבוטלו.",
+      "suspendReasonLabel": "סיבת ההשעיה (לתיעוד פנימי)",
+      "suspendReasonRequired": "יש לכתוב את סיבת ההשעיה",
+      "suspendConfirm": "השעיה",
+      "suspendedToast": "המטפל הושעה",
+      "unsuspendTitle": "ביטול ההשעיה של {name}",
+      "unsuspendBody": "הפרופיל יחזור להופיע באתר אם הוא מאושר ויש בו תמונה, ואפשר יהיה שוב לקבוע אצלו טיפולים.",
+      "unsuspendedToast": "ההשעיה בוטלה",
+      "suspendFailed": "עדכון ההשעיה נכשל",
+      "suspendUnavailable": "השעיה עדיין לא זמינה — עדכון מסד הנתונים שלה טרם הופעל",
+      "delete": "מחיקת מטפל",
+      "deleteTitle": "מחיקת {name}",
+      "deleteBody": "החשבון, הפרופיל, המסמכים והמאמרים של המטפל/ת יימחקו לצמיתות. אי אפשר לבטל את הפעולה.",
+      "deleteChecking": "בודקים אם אפשר למחוק…",
+      "deleteBlockedTitle": "אי אפשר למחוק את {name}",
+      "deleteBlockedBody": "מחיקה הייתה מוחקת גם את היסטוריית הטיפולים של המטופלים ורשומות כספיות שחובה לשמור. אפשר במקום זאת להשעות או להסיר את המטפל/ת — שתי האפשרויות שומרות את ההיסטוריה.",
+      "blockerActive": "{count, plural, one {טיפול פעיל אחד} other {# טיפולים פעילים}} (ממתינים לאישור או מתוכננים) — יש לבטל או להשלים אותם קודם",
+      "blockerUnpaid": "{count, plural, one {טיפול אחד} other {# טיפולים}} שעדיין לא שולם עליהם למטפל/ת",
+      "blockerRecords": "{count, plural, one {רשומה כספית אחת} other {# רשומות כספיות}} (טיפולים שהתקיימו, תשלומים, חשבוניות או קיזוזים)",
+      "deleteConfirm": "מחיקה לצמיתות",
+      "deletedToast": "המטפל נמחק",
+      "deleteFailed": "מחיקת המטפל נכשלה",
+      "deleteBlocked": "אי אפשר למחוק מטפל עם טיפולים פעילים, תשלומים פתוחים או היסטוריה כספית"
+    },
+    "newsletter": {
+      "success": "תודה! נרשמת לעדכונים שלנו.",
+      "failed": "ההרשמה לא הצליחה. נסו שוב בעוד רגע.",
+      "emailLabel": "כתובת מייל לקבלת עדכונים",
+      "consentNote": "בהרשמה אני מאשר/ת לקבל מ-Heali עדכונים ודיוור שיווקי במייל. אפשר להסיר את ההרשמה בכל עת."
+    },
+    "errorPages": {
+      "reference": "קוד תקלה: {digest}",
+      "backToDashboard": "חזרה ללוח הבקרה",
+      "findTherapist": "חיפוש מטפלים"
+    },
+    "packages": {
+      "deleteFailed": "מחיקת החבילה נכשלה"
+    }
+  },
+  "discoveryPlus": {
+    "byCity": "חפש לפי עיר",
+    "favoritesPatientsOnly": "שמירה במועדפים זמינה למטופלים בלבד",
+    "matchesSubtitle": "המטפלים שהילי מצאה עבורך לפי התשובות שלך",
+    "matchesEmptyTitle": "עוד אין לך התאמות",
+    "matchesEmptyDescription": "ספר/י להילי מה עובר עליך, ונמצא את המטפלים שהכי מתאימים לך",
+    "matchesCta": "למציאת מטפלים מתאימים"
+  },
+  "practitionerPlus": {
+    "onboarding": {
+      "lockedAfterApproval": "הפרופיל שלך כבר אושר. כדי לשנות פרטים אלה יש לשלוח בקשה לצוות Heali מעמוד הפרופיל.",
+      "photoRequired": "יש להעלות תמונת פרופיל לפני השליחה לאישור",
+      "languagesRequired": "יש לבחור לפחות שפה אחת לפני השליחה לאישור",
+      "agreementRequired": "יש לחתום על הסכם ההצטרפות לפני השליחה לאישור",
+      "stepAria": "שלב {step} מתוך {total}",
+      "underReviewBanner": "הפרופיל שלך נמצא בבדיקה. אפשר להמשיך לעדכן את הפרטים — השינויים נשמרים ויעמדו לבדיקה."
+    },
+    "photo": {
+      "label": "תמונת פרופיל",
+      "hint": "תמונה ברורה של הפנים, JPG, PNG או WebP, עד 5MB. היא תוצג למטופלים בפרופיל שלך.",
+      "upload": "העלאת תמונה",
+      "replace": "החלפת תמונה",
+      "previewAlt": "תמונת הפרופיל שלך",
+      "required": "יש להעלות תמונת פרופיל כדי להמשיך",
+      "wrongType": "אפשר להעלות רק תמונה בפורמט JPG, PNG או WebP",
+      "tooLarge": "התמונה גדולה מדי — עד {mb}MB",
+      "uploadFailed": "העלאת התמונה נכשלה. נסו שוב."
+    },
+    "review": {
+      "photoAlt": "תמונת הפרופיל",
+      "noPhoto": "אין תמונה",
+      "certificationDescription": "תיאור הסמכה:",
+      "unnamedType": "תחום טיפול ללא שם",
+      "customTypePending": "תחום חדש — ממתין לאישור",
+      "invoicesProgress": "{count} מתוך {total} חשבוניות הועלו",
+      "packageModelOn": "מצטרף/ת גם למודל החבילות",
+      "packageModelOff": "לא מצטרף/ת למודל החבילות",
+      "missingTitle": "כדי לשלוח לאישור צריך להשלים:",
+      "missingPhoto": "תמונת פרופיל",
+      "missingBio": "טקסט \"קצת עליי\"",
+      "missingTreatments": "לפחות תחום טיפול אחד",
+      "missingBlockFiles": "תעודת הסמכה ו-5 חשבוניות בתחום \"{name}\"",
+      "missingLanguages": "לפחות שפה אחת",
+      "missingAgreement": "חתימה על הסכם ההצטרפות",
+      "alreadySubmitted": "הפרופיל כבר נשלח ונמצא בבדיקה. השינויים שביצעת נשמרו ויעמדו לבדיקה יחד עם שאר הפרטים.",
+      "done": "סיום"
+    },
+    "profile": {
+      "notPublishedMissingPhoto": "הפרופיל שלך אושר אבל עדיין לא מפורסם, כי חסרה תמונת פרופיל. אחרי שתעלו תמונה, הפרופיל יפורסם באופן אוטומטי.",
+      "lockedApproved": "הפרטים האלה הם חלק מהפרופיל המאושר שלך. כדי לשנות אותם יש לשלוח בקשה לצוות Heali.",
+      "editInRegistration": "עד לאישור הפרופיל אפשר לעדכן את הפרטים האלה בתהליך ההרשמה.",
+      "requestChange": "בקשה לשינוי פרטים",
+      "openRegistration": "מעבר לעריכת הפרטים",
+      "changeRequestTitle": "בקשה לשינוי פרטים",
+      "changeRequestDescription": "כתבו מה תרצו לשנות (למשל את הטקסט \"קצת עליי\" או את השפות). צוות Heali יבדוק את הבקשה ויעדכן את הפרופיל.",
+      "changeRequestLabel": "מה תרצו לשנות?",
+      "changeRequestPlaceholder": "לדוגמה: להוסיף את השפה צרפתית",
+      "changeRequestSend": "שליחת הבקשה",
+      "changeRequestSent": "הבקשה נשלחה לצוות Heali",
+      "changeRequestTooShort": "יש לפרט מה תרצו לשנות",
+      "changeRequestTooLong": "הבקשה ארוכה מדי (עד {max} תווים)",
+      "changeRequestRateLimited": "נשלחו כבר כמה בקשות בשעה האחרונה. נסו שוב מאוחר יותר.",
+      "removeCertificateAria": "הסרת התעודה {name}",
+      "removeCertificateTitle": "להסיר את התעודה?",
+      "removeCertificateBody": "תחום הטיפול \"{type}\" יחזור לאישור ולא יוצג למטופלים עד שתעלו תעודה חדשה והיא תאושר.",
+      "removeCertificateBodyNoType": "תחום הטיפול יחזור לאישור ולא יוצג למטופלים עד שתעלו תעודה חדשה והיא תאושר.",
+      "removeCertificateConfirm": "הסרת התעודה",
+      "certificateRemoved": "התעודה הוסרה ותחום הטיפול חזר לאישור",
+      "certificateRemoveFailed": "לא הצלחנו להסיר את התעודה. נסו שוב."
+    },
+    "notifications": {
+      "underReviewTitle": "הפרופיל שלך בבדיקה",
+      "underReviewDescription": "קיבלנו את הפרטים שלך. צוות Heali בודק אותם, ונעדכן אותך כשהפרופיל יאושר.",
+      "publishedTitle": "הפרופיל שלך פורסם",
+      "publishedDescription": "תודה על תמונת הפרופיל — הפרופיל שלך מופיע עכשיו ברשימת המטפלים.",
+      "changeRequestTitle": "בקשה לשינוי פרטי מטפל/ת",
+      "changeRequestDescription": "{name} ביקש/ה לעדכן את הפרופיל: {message}",
+      "suspendedTitle": "הפרופיל שלך הושעה",
+      "suspendedDescription": "הפרופיל הוסתר ולא ניתן לקבוע אצלך טיפולים חדשים. סיבה: {reason}",
+      "unsuspendedTitle": "הפרופיל שלך פעיל שוב",
+      "unsuspendedDescription": "ההשעיה הוסרה, ומטופלים יכולים שוב לקבוע אצלך טיפולים."
+    },
+    "dashboard": {
+      "kpiCompleted": "טיפולים שהושלמו",
+      "kpiRevenue": "הכנסות",
+      "completedPendingPayout": "טיפולים שהושלמו וממתינים לתשלום",
+      "paid": "שולם",
+      "pendingPayout": "ממתין לתשלום",
+      "patientsCount": "{count, plural, one {מטופל/ת אחד/ת} other {# מטופלים}}",
+      "fromDate": "מתאריך",
+      "toDate": "עד תאריך",
+      "patientFilter": "שם המטופל/ת",
+      "patientFilterPlaceholder": "חיפוש לפי שם מטופל/ת",
+      "clearFilters": "ניקוי הסינון",
+      "resultsCount": "{count, plural, one {תוצאה אחת} other {# תוצאות}}",
+      "emptyFiltered": "אין טיפולים שמתאימים לסינון",
+      "colPayout": "התשלום אליך",
+      "colActions": "פעולות",
+      "payoutPaid": "שולם",
+      "payoutPending": "ממתין לתשלום",
+      "pendingApprovalsTitle": "ממתינים לאישור שלך ({count})",
+      "pendingApprovalsSubtitle": "בקשה שלא תאושר תוך 24 שעות תבוטל אוטומטית."
+    },
+    "pager": {
+      "label": "מעבר בין עמודים",
+      "previous": "העמוד הקודם",
+      "next": "העמוד הבא",
+      "status": "עמוד {page} מתוך {pages}"
+    },
+    "messaging": {
+      "sending": "נשלחת..."
+    }
+  },
+  "securityPlus": {
+    "upload": {
+      "fileTooLarge": "הקובץ גדול מדי. הגודל המרבי הוא {maxMb}MB.",
+      "unsupportedImage": "אפשר להעלות רק תמונה בפורמט JPG, PNG או WebP.",
+      "unsupportedDocument": "אפשר להעלות רק קובץ PDF או תמונה (JPG, PNG, WebP או HEIC)."
+    },
+    "password": {
+      "currentRequired": "יש להזין את הסיסמה הנוכחית.",
+      "noPasswordOnAccount": "הסיסמה הנוכחית שגויה. אם נרשמת דרך Google ועדיין לא הגדרת סיסמה, אפשר להגדיר אחת דרך \"שכחתי סיסמה\" במסך הכניסה.",
+      "samePassword": "הסיסמה החדשה זהה לסיסמה הנוכחית.",
+      "weakPassword": "הסיסמה החדשה חלשה מדי. כדאי לבחור סיסמה ארוכה ומגוונת יותר.",
+      "changeFailed": "לא הצלחנו לשנות את הסיסמה. אפשר לנסות שוב."
+    },
+    "completeProfile": {
+      "title": "עוד רגע מסיימים",
+      "subtitle": "נרשמת דרך Google. כדי להשלים את ההרשמה חסרים לנו עוד כמה פרטים והסכמה לתנאי השימוש.",
+      "submit": "השלמת ההרשמה",
+      "saveFailed": "לא הצלחנו לשמור את הפרטים. אפשר לנסות שוב.",
+      "notYou": "זה לא החשבון שלך?"
     }
   }
 }

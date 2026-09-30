@@ -35,6 +35,10 @@ export function NotificationsPanel({ open, onClose, userId, role }: Notification
   const tLife = useTranslations("bookingLifecycle.notifications");
   // Package sharing and cancellation — Terms §8.5, §8.6, §9.
   const tPkg = useTranslations("packagesPlus");
+  // Attendance confirmed by QR scan — PRD §9.3.
+  const tBooking = useTranslations("bookingPlus.notifications");
+  // Therapist account notices — PRD §7.2, §7.3, note #53.
+  const tPrac = useTranslations("practitionerPlus.notifications");
   const tCommon = useTranslations("common");
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -102,12 +106,26 @@ export function NotificationsPanel({ open, onClose, userId, role }: Notification
           }),
           href: "/dashboard",
         };
+      // PRD §9.3 — the patient scanned the therapist's QR code.
+      case "attendance_confirmed":
+        return {
+          title: tBooking("attendanceConfirmedTitle"),
+          description: tBooking("attendanceConfirmedDescription", {
+            name: String(payload.patientName || t("defaultPatientName")),
+            date: String(payload.scheduledDate ?? ""),
+            time: String(payload.scheduledTime ?? ""),
+          }),
+          href: "/dashboard",
+        };
       case "new_specialty_pending":
         return {
           title: t("newSpecialtyPendingTitle"),
           description: t("newSpecialtyPendingDescription", {
-            name: String(payload.practitionerName ?? t("defaultPractitionerName")),
-            specialty: String(payload.specialtyName ?? ""),
+            name: String(payload.practitionerName || t("defaultPractitionerName")),
+            // The onboarding action writes `{ specialtyId, name }` — `name` is
+            // the specialty. `specialtyName` is read first for any row written
+            // with the fuller shape; both kinds render.
+            specialty: String(payload.specialtyName || payload.name || ""),
           }),
           href: "/admin/specialties",
         };
@@ -302,6 +320,45 @@ export function NotificationsPanel({ open, onClose, userId, role }: Notification
           title: t("missingPhotoTitle"),
           description: t("missingPhotoDescription"),
           href: String(payload.actionUrl ?? "/profile"),
+        };
+      // Agreement §18.2 — Heali suspended the therapist, or lifted it.
+      case "practitioner_suspended":
+        return {
+          title: tPrac("suspendedTitle"),
+          description: tPrac("suspendedDescription", { reason: String(payload.reason ?? "—") }),
+          href: String(payload.actionUrl ?? "/dashboard"),
+        };
+      case "practitioner_unsuspended":
+        return {
+          title: tPrac("unsuspendedTitle"),
+          description: tPrac("unsuspendedDescription"),
+          href: String(payload.actionUrl ?? "/dashboard"),
+        };
+      // PRD §7.2 — sent to the therapist the moment they submit.
+      case "profile_under_review":
+        return {
+          title: tPrac("underReviewTitle"),
+          description: tPrac("underReviewDescription"),
+          href: String(payload.actionUrl ?? "/profile"),
+        };
+      // #53 — the photo arrived after approval, and the profile went live.
+      case "profile_published":
+        return {
+          title: tPrac("publishedTitle"),
+          description: tPrac("publishedDescription"),
+          href: String(payload.actionUrl ?? "/profile"),
+        };
+      // PRD §7.3 — a change an approved therapist can't make themselves.
+      case "practitioner_change_request":
+        return {
+          title: tPrac("changeRequestTitle"),
+          description: tPrac("changeRequestDescription", {
+            name: String(payload.practitionerName || t("defaultPractitionerName")),
+            message: String(payload.message ?? ""),
+          }),
+          href: payload.practitionerId
+            ? `/admin/practitioners/${String(payload.practitionerId)}`
+            : "/admin/practitioners",
         };
       // T54 — the moment admin grants the badge.
       case "recommended_badge_granted":

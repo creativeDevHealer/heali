@@ -18,11 +18,14 @@ import { createClient } from "@/lib/supabase/client";
 import { localisedName } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
 import { setPractitionerRecommended } from "../actions";
+// Audited: every approve / reject / remove records who did it (admin requirements §7).
 import {
-  approvePractitioner,
-  rejectPractitioner,
+  approvePractitionerAudited as approvePractitioner,
+  rejectPractitionerAudited as rejectPractitioner,
+  setPractitionerRemovedAudited as setPractitionerRemoved,
+} from "../audited-actions";
+import {
   setPractitionerProtectedSpace,
-  setPractitionerRemoved,
   updatePractitionerDetails,
   type PractitionerEdits,
 } from "../actions";
@@ -31,6 +34,7 @@ import { PractitionerActivityPanel } from "./activity-panel";
 import { TreatmentTypesReviewPanel } from "./treatment-types-panel";
 import { TracksPanel } from "./tracks-panel";
 import { PayoutOffsetsPanel } from "./offsets-panel";
+import { SuspensionPanel } from "./suspension-panel";
 
 interface PractitionerDetail {
   id: string;
@@ -551,6 +555,11 @@ export default function AdminPractitionerDetailPage() {
           {/* Agreement §7.5 — offsets against this therapist's payouts */}
           <div className="mt-4">
             <PayoutOffsetsPanel practitionerId={practitioner.id} practitionerName={practitioner.name} />
+          </div>
+
+          {/* Agreement §18.2 — suspending a therapist */}
+          <div className="mt-4">
+            <SuspensionPanel practitionerId={practitioner.id} practitionerName={practitioner.name} />
           </div>
 
           {/* Admin requirements 2026-09 — removing a therapist */}

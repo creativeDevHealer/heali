@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { localeForUser } from "@/lib/email/locale";
-import { publicSiteUrl } from "@/lib/site-url";
+import { practitionerScanUrl, QR_STYLE } from "@/lib/qr/practitioner-qr";
 import { directionFor } from "@/i18n/request";
 import { getTranslations } from "next-intl/server";
 import { NextResponse } from "next/server";
@@ -58,14 +58,13 @@ export async function GET() {
     const tCard = await getTranslations({ locale, namespace: "qrCard" });
 
     // Build the scan URL — this is what patients scan
-    const scanUrl = `${publicSiteUrl()}/scan/${qrToken}`;
+    const scanUrl = practitionerScanUrl(qrToken);
 
     // Generate QR code as SVG string
     const qrSvg = await QRCode.toString(scanUrl, {
       type: "svg",
       width: 300,
-      margin: 2,
-      color: { dark: "#21544E", light: "#FFFFFF" },
+      ...QR_STYLE,
     });
 
     // Build a simple printable HTML page that looks like a PDF

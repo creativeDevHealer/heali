@@ -13,7 +13,6 @@ import {
 } from "@/lib/google/events";
 import { israelWallClockToUtc } from "@/lib/availability/app-time";
 import {
-  deriveLifecycleLabel,
   THERAPIST_REPORTS,
   type LifecycleLabel,
   type TherapistReport,
@@ -22,25 +21,13 @@ import { expireBookingRequest, isRequestOverdue } from "@/lib/bookings/request-e
 import { suggestAlternativePractitioners } from "@/lib/bookings/alternatives";
 import { loadBookingParties, notifyAdmins } from "@/lib/bookings/notify";
 import { publicSiteUrl } from "@/lib/site-url";
-import { generateGoogleCalendarLink } from "@/lib/utils/calendar-link";
+import { clinicLocation, generateGoogleCalendarLink } from "@/lib/utils/calendar-link";
 import { fetchBookingExtras } from "@/lib/bookings/booking-extras";
 import type { BookingMinor } from "@/lib/bookings/minor";
-import { deriveBookingStatus, type DisplayBookingStatus } from "@/lib/bookings/derive-status";
-import { getLocale, getTranslations } from "next-intl/server";
+import type { DisplayBookingStatus } from "@/lib/bookings/derive-status";
+import { getTranslations } from "next-intl/server";
 import { localeForUser } from "@/lib/email/locale";
-import {
-  TAXONOMY_NAME_COLUMNS,
-  localisedName,
-  localisedNameMap,
-} from "@/lib/taxonomy/localised";
-import type { Locale } from "@/i18n/request";
-
-export interface DashboardStats {
-  totalClosed: number;
-  totalActive: number;
-  totalPatients: number;
-  totalRevenue: number;
-}
+import { localisedName } from "@/lib/taxonomy/localised";
 
 export interface RecentBooking {
   id: string;
@@ -72,156 +59,7 @@ export interface RecentBooking {
   minor?: BookingMinor | null;
 }
 
-const EMPTY_STATS: DashboardStats = { totalClosed: 0, totalActive: 0, totalPatients: 0, totalRevenue: 0 };
-
-export async function fetchDashboardData(): Promise<{
-  stats: DashboardStats;
-  recentBookings: RecentBooking[];
-  /**
-   * Past confirmed sessions the QR didn't verify and the therapist hasn't
-   * reported on — listed separately because the recent-bookings table only
-   * holds the latest ten, which a busy week of future bookings pushes them out of.
-   */
-  awaitingReport: RecentBooking[];
-  practitionerName: string;
-}> {
-  const tLabels = await getTranslations("actionLabels");
-  const locale = (await getLocale()) as Locale;
-  const supabase = await createClient();
-  const admin = createAdminClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { stats: EMPTY_STATS, recentBookings: [], awaitingReport: [], practitionerName: "" };
-
-  // Get user name
-  const { data: userData } = await supabase.from("users").select("full_name").eq("id", user.id).single();
-
-  // Get practitioner profile
-  const { data: profile } = await supabase
-    .from("practitioner_profiles")
-    .select("id")
-    .eq("user_id", user.id)
-    .single();
-
-  if (!profile) return { stats: EMPTY_STATS, recentBookings: [], awaitingReport: [], practitionerName: userData?.full_name ?? "" };
-
-  // Fetch all bookings for this practitioner
-  const { data: bookings } = await admin
-    .from("bookings")
-    .select(`
-      id,
-      patient_id,
-      scheduled_date,
-      scheduled_time,
-      status,
-      qr_scanned_at,
-      price_at_booking,
-      domain_id,
-      expired_at,
-      late_canceled_at,
-      practitioner_canceled_at,
-      outcome_report,
-      outcome_review_status,
-      users!patient_id (
-        full_name
-      )
-    `)
-    .eq("practitioner_id", profile.id)
-    .order("scheduled_date", { ascending: false });
-
-  const allBookings = bookings ?? [];
-
-  // Compute stats
-  const active = allBookings.filter((b: Record<string, unknown>) =>
-    ["requested", "pending_practitioner_approval", "confirmed"].includes(b.status as string)
-  );
-  const closed = allBookings.filter((b: Record<string, unknown>) => b.status === "completed");
-  const uniquePatients = new Set(allBookings.map((b: Record<string, unknown>) => b.patient_id as string));
-  // Agreement §8.2 — a late cancellation is paid like the session it replaced,
-  // once an admin has approved it; it stays `canceled`, so it is added here.
-  const paidLateCancels = allBookings.filter(
-    (b: Record<string, unknown>) =>
-      b.outcome_report === "late_cancel" && b.outcome_review_status === "approved"
-  );
-  const revenue = [...closed, ...paidLateCancels].reduce(
-    (sum: number, b: Record<string, unknown>) => sum + Number(b.price_at_booking || 0),
-    0
-  );
-
-  const now = Date.now();
-  const startsAt = (b: Record<string, unknown>) =>
-    israelWallClockToUtc(b.scheduled_date as string, String(b.scheduled_time).slice(0, 5));
-  const needsReport = (b: Record<string, unknown>) =>
-    b.status === "confirmed" && !b.qr_scanned_at && !b.outcome_report && startsAt(b) <= now;
-
-  // Fetch domain names for recent bookings
-  const recentRaw = allBookings.slice(0, 10);
-  // Oldest first, so the session waiting longest for its report is on top.
-  const awaitingRaw = allBookings.filter(needsReport).reverse();
-  const domainIds = [
-    ...new Set(
-      [...recentRaw, ...awaitingRaw]
-        .map((b: Record<string, unknown>) => b.domain_id as string)
-        .filter(Boolean)
-    ),
-  ];
-  let domainMap = new Map<string, string>();
-  if (domainIds.length > 0) {
-    const { data: domains } = await supabase
-      .from("treatment_domains")
-      .select(TAXONOMY_NAME_COLUMNS)
-      .in("id", domainIds);
-    // The therapist's own dashboard — their language, Hebrew when the type
-    // has no English name yet.
-    domainMap = localisedNameMap(domains, locale);
-  }
-
-  // Terms §4 — session length and who the session is for, read on their own
-  // so a failure there can't empty the list (see fetchBookingExtras).
-  const extras = await fetchBookingExtras([
-    ...new Set([...recentRaw, ...awaitingRaw].map((b: Record<string, unknown>) => b.id as string)),
-  ]);
-
-  const toRow = (b: Record<string, unknown>): RecentBooking => {
-    const patientUser = b.users as { full_name: string } | null;
-    return {
-      id: b.id as string,
-      patientName: patientUser?.full_name ?? tLabels("patientFallback"),
-      patientImage: "",
-      domain: domainMap.get(b.domain_id as string) ?? "",
-      scheduledDate: b.scheduled_date as string,
-      scheduledTime: String(b.scheduled_time ?? "").slice(0, 5),
-      // #33 — five display statuses, "verified" derived from the QR scan.
-      status: deriveBookingStatus({
-        status: b.status as string,
-        qrScannedAt: b.qr_scanned_at as string | null,
-      }),
-      price: Number(b.price_at_booking || 0),
-      lifecycle: deriveLifecycleLabel({
-        expiredAt: b.expired_at as string | null,
-        lateCanceledAt: b.late_canceled_at as string | null,
-        practitionerCanceledAt: b.practitioner_canceled_at as string | null,
-        outcomeReport: b.outcome_report as string | null,
-        outcomeReviewStatus: b.outcome_review_status as string | null,
-      }),
-      canReportOutcome: needsReport(b),
-      canCancel: b.status === "confirmed" && startsAt(b) > now,
-      durationMinutes: extras.get(b.id as string)?.durationMinutes,
-      minor: extras.get(b.id as string)?.minor ?? null,
-    };
-  };
-
-  return {
-    stats: {
-      totalClosed: closed.length,
-      totalActive: active.length,
-      totalPatients: uniquePatients.size,
-      totalRevenue: revenue,
-    },
-    recentBookings: recentRaw.map(toRow),
-    awaitingReport: awaitingRaw.map(toRow),
-    practitionerName: userData?.full_name ?? "",
-  };
-}
+// The dashboard figures and lists are read by ./kpi-actions.ts (PRD §10).
 
 // Resolve the practitioner_profile.id for the current user, or null if the
 // caller isn't authenticated as a practitioner. Used by ownership-scoped
@@ -312,17 +150,21 @@ export async function approveBooking(bookingId: string) {
         },
       });
       if (!charge.success) {
-        await supabase
+        await admin
           .from("bookings")
           .update({ payment_status: "failed", payment_failure_reason: charge.error })
-          .eq("id", booking.id);
+          .eq("id", booking.id)
+          .eq("practitioner_id", practitionerId);
         return { success: false, error: t("chargeFailed", { error: String(charge.error) }) };
       }
       transactionId = charge.data.transactionId;
     }
   }
 
-  const { data, error } = await supabase
+  // Service role — booking status and payment columns are the server's to
+  // write (db/migrations/2026-10-security.sql). The practitioner filter keeps
+  // the ownership check on the write itself.
+  const { data, error } = await admin
     .from("bookings")
     .update({
       status: "confirmed",
@@ -366,7 +208,7 @@ export async function approveBooking(bookingId: string) {
   try {
     const { data: pracProfile } = await supabase
       .from("practitioner_profiles")
-      .select("user_id, city")
+      .select("user_id, city, clinic_addresses, is_spa")
       .eq("id", practitionerId)
       .single();
 
@@ -408,13 +250,16 @@ export async function approveBooking(bookingId: string) {
         const domainName =
           localisedName(domain, patientLocale) || tPatient("treatmentFallback");
 
+        // Terms §4 — the booking's own length and who it is for.
+        const extras = (await fetchBookingExtras([bookingId])).get(bookingId);
         const calendarLink = generateGoogleCalendarLink({
           title: tPatient("calendarTitle", { domain: domainName, practitioner: practitionerName }),
           date: booking.scheduled_date,
           time: booking.scheduled_time,
-          // Terms §4 — the booking's own length; without it, the 55-minute default.
-          durationMinutes: (await fetchBookingExtras([bookingId])).get(bookingId)?.durationMinutes,
-          location: pracProfile.city || undefined,
+          // Without a length, the 55-minute default.
+          durationMinutes: extras?.durationMinutes,
+          // PRD §9.4 — the clinic's address, not just its city.
+          location: clinicLocation(pracProfile) || undefined,
           description: tPatient("calendarDescription", {
             domain: domainName,
             practitioner: practitionerName,
@@ -428,6 +273,10 @@ export async function approveBooking(bookingId: string) {
           date: booking.scheduled_date,
           time: booking.scheduled_time,
           calendarLink,
+          durationMinutes: extras?.durationMinutes,
+          minor: extras?.minor ?? null,
+          // Terms §11.1 — a spa's own terms apply on top of Heali's.
+          atSpa: Boolean(pracProfile.is_spa),
           locale: patientLocale,
         });
         await sendEmail({ to: patientUser.email, subject, html });
@@ -456,7 +305,9 @@ export async function declineBooking(bookingId: string) {
 
   // Claim first, money second — the conditional update is what makes the
   // settlement below run exactly once.
-  const { data, error } = await supabase
+  // Service role, still scoped to this practitioner's booking — status is the
+  // server's to write (db/migrations/2026-10-security.sql).
+  const { data, error } = await createAdminClient()
     .from("bookings")
     .update({ status: "declined", updated_at: new Date().toISOString() })
     .eq("id", bookingId)

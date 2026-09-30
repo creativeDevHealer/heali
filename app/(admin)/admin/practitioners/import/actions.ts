@@ -473,6 +473,16 @@ export async function importPractitioners(
       continue;
     }
 
+    // The discovery gender filter reads the profile column. Written on its own
+    // so an import still works before the 2026-10 discovery migration adds it.
+    if (plan.gender) {
+      const { error: genderError } = await admin
+        .from("practitioner_profiles")
+        .update({ gender: plan.gender })
+        .eq("id", profile.id);
+      if (genderError) console.error("[importPractitioners] gender not saved:", genderError.message);
+    }
+
     const { error: blocksError } = await admin.from("practitioner_treatment_types").insert(
       plan.domainIds.map((domainId) => ({
         practitioner_id: profile.id,

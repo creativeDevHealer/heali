@@ -5,6 +5,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getLocale, getTranslations } from "next-intl/server";
 import { localisedName, type LocalisableName } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
+import { fetchBookingExtras } from "@/lib/bookings/booking-extras";
+import type { BookingMinor } from "@/lib/bookings/minor";
+import { appNow } from "@/lib/availability/app-time";
+import { DEFAULT_SESSION_MINUTES } from "@/lib/availability/duration";
 
 interface ActionResult {
   success: boolean;
@@ -210,6 +214,41 @@ export interface BookingForCalendar {
   patientName: string;
   domainName: string;
   priceAtBooking: number;
+  /**
+   * Terms §4 — the length snapshotted on the booking. The day view drew every
+   * session as one hour; a 90-minute one now fills 90 minutes of the grid.
+   */
+  durationMinutes: number;
+  /** Terms §4 — set when a parent/guardian booked the session for a minor. */
+  minor: BookingMinor | null;
+}
+
+/**
+ * Rows as the calendar shows them: names in the therapist's language, and the
+ * session length and minor details read on their own (fetchBookingExtras), so
+ * a failure there costs the details rather than the whole calendar.
+ */
+async function toCalendarBookings(rows: Record<string, unknown>[]): Promise<BookingForCalendar[]> {
+  const tLabels = await getTranslations("actionLabels");
+  const locale = (await getLocale()) as Locale;
+  const extras = await fetchBookingExtras(rows.map((b) => b.id as string));
+  return rows.map((b) => {
+    const patient = b.users as { full_name: string } | null;
+    const domain = b.treatment_domains as LocalisableName | null;
+    const id = b.id as string;
+    return {
+      id,
+      scheduledDate: b.scheduled_date as string,
+      scheduledTime: String(b.scheduled_time ?? "").slice(0, 5),
+      status: b.status as "confirmed" | "pending_practitioner_approval",
+      patientName: patient?.full_name ?? tLabels("patientFallback"),
+      // Shown on the therapist's own calendar, so it follows their language.
+      domainName: localisedName(domain, locale) || tLabels("treatmentFallback"),
+      priceAtBooking: Number(b.price_at_booking ?? 0),
+      durationMinutes: extras.get(id)?.durationMinutes ?? DEFAULT_SESSION_MINUTES,
+      minor: extras.get(id)?.minor ?? null,
+    };
+  });
 }
 
 async function getPractitionerProfileId(): Promise<string | null> {
@@ -228,8 +267,6 @@ export async function fetchBookingsForRange(
   startDate: string,
   endDate: string
 ): Promise<BookingForCalendar[]> {
-  const tLabels = await getTranslations("actionLabels");
-  const locale = (await getLocale()) as Locale;
   const practitionerId = await getPractitionerProfileId();
   if (!practitionerId) return [];
 
@@ -248,31 +285,17 @@ export async function fetchBookingsForRange(
     .order("scheduled_date")
     .order("scheduled_time");
 
-  return (data ?? []).map((b: Record<string, unknown>) => {
-    const patient = b.users as { full_name: string } | null;
-    const domain = b.treatment_domains as LocalisableName | null;
-    return {
-      id: b.id as string,
-      scheduledDate: b.scheduled_date as string,
-      scheduledTime: b.scheduled_time as string,
-      status: b.status as "confirmed" | "pending_practitioner_approval",
-      patientName: patient?.full_name ?? tLabels("patientFallback"),
-      // Shown on the therapist's own calendar, so it follows their language.
-      domainName: localisedName(domain, locale) || tLabels("treatmentFallback"),
-      priceAtBooking: Number(b.price_at_booking ?? 0),
-    };
-  });
+  return toCalendarBookings((data ?? []) as Record<string, unknown>[]);
 }
 
 export async function fetchUpcomingBookingsForPractitioner(
   limit: number = 3
 ): Promise<BookingForCalendar[]> {
-  const tLabels = await getTranslations("actionLabels");
-  const locale = (await getLocale()) as Locale;
   const practitionerId = await getPractitionerProfileId();
   if (!practitionerId) return [];
 
-  const today = new Date().toISOString().split("T")[0];
+  // Today in Israel — the server's UTC date is yesterday's until 02:00/03:00.
+  const today = appNow().date;
 
   const admin = createAdminClient();
   const { data } = await admin
@@ -289,18 +312,5 @@ export async function fetchUpcomingBookingsForPractitioner(
     .order("scheduled_time")
     .limit(limit);
 
-  return (data ?? []).map((b: Record<string, unknown>) => {
-    const patient = b.users as { full_name: string } | null;
-    const domain = b.treatment_domains as LocalisableName | null;
-    return {
-      id: b.id as string,
-      scheduledDate: b.scheduled_date as string,
-      scheduledTime: b.scheduled_time as string,
-      status: b.status as "confirmed" | "pending_practitioner_approval",
-      patientName: patient?.full_name ?? tLabels("patientFallback"),
-      // Shown on the therapist's own calendar, so it follows their language.
-      domainName: localisedName(domain, locale) || tLabels("treatmentFallback"),
-      priceAtBooking: Number(b.price_at_booking ?? 0),
-    };
-  });
+  return toCalendarBookings((data ?? []) as Record<string, unknown>[]);
 }

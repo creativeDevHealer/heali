@@ -157,8 +157,10 @@ export async function signIn(
       }
       return { success: true, redirectTo: "/dashboard" };
     } else if (profile?.role === "patient") {
+      // A Google sign-up that never finished registering (no consent or
+      // personal details yet) finishes it first — PRD §5.2, §6.1.
       if (!profile.onboarding_completed) {
-        return { success: true, redirectTo: "/welcome" };
+        return { success: true, redirectTo: "/complete-profile" };
       }
       // An organisation signs in with an ordinary account; its home is its own
       // employee management page (client notes, 2026-09-17).
@@ -179,6 +181,21 @@ export interface PatientRegistrationDetails {
   gender: "male" | "female" | "other";
   city: string;
   phone: string;
+}
+
+/**
+ * The consent box on a registration form — PRD §5.2. Sent as its own value and
+ * checked here: `terms_accepted_at` is stamped only because this said `true`,
+ * never on the strength of the form having been submitted.
+ */
+export interface RegistrationConsent {
+  acceptedTerms: boolean;
+}
+
+/** The refusal for a registration that arrived without consent, or null. */
+async function consentProblem(consent: RegistrationConsent | undefined): Promise<string | null> {
+  if (consent?.acceptedTerms === true) return null;
+  return (await getTranslations("validation"))("acceptTermsRequired");
 }
 
 /**
@@ -218,9 +235,12 @@ export async function signUpPatient(
   fullName: string,
   email: string,
   password: string,
-  details: PatientRegistrationDetails
+  details: PatientRegistrationDetails,
+  consent: RegistrationConsent
 ): Promise<ActionResult> {
   const t = await getTranslations("actionErrors");
+  const noConsent = await consentProblem(consent);
+  if (noConsent) return { success: false, error: noConsent };
   // 3 signups / 5 min per IP — light enough not to bother real users,
   // stops scripted abuse.
   const rl = await checkRateLimit({ bucket: "auth-signup", max: 3, windowSeconds: 300 });
@@ -292,7 +312,7 @@ export async function signUpPatient(
             role: "patient",
             onboarding_completed: false,
             locale: chosenLocale,
-            // The registration form can't be submitted without the consent box.
+            // Consent received above — acceptedTerms === true (PRD §5.2).
             terms_accepted_at: new Date().toISOString(),
           });
           if (insertError) {
@@ -331,7 +351,7 @@ export async function signUpPatient(
       role: "patient",
       onboarding_completed: false,
       locale: chosenLocale,
-      // The registration form can't be submitted without the consent box.
+      // Consent received above — acceptedTerms === true (PRD §5.2).
       terms_accepted_at: new Date().toISOString(),
     });
 
@@ -369,9 +389,12 @@ export async function signUpPractitioner(
   /** lat/lng are present when the address was picked from Google Places. */
   clinicAddresses: { city: string; street: string; lat?: number; lng?: number }[],
   homeVisits: boolean,
-  gender: string
+  gender: string,
+  consent: RegistrationConsent
 ): Promise<ActionResult> {
   const t = await getTranslations("actionErrors");
+  const noConsent = await consentProblem(consent);
+  if (noConsent) return { success: false, error: noConsent };
   // Shares the auth-signup bucket with patient signups.
   const rl = await checkRateLimit({ bucket: "auth-signup", max: 3, windowSeconds: 300 });
   if (!rl.success) {
@@ -475,7 +498,7 @@ export async function signUpPractitioner(
       role: "practitioner",
       onboarding_completed: false,
       locale: chosenLocale,
-      // The registration form can't be submitted without the consent box.
+      // Consent received above — acceptedTerms === true (PRD §5.2).
       terms_accepted_at: new Date().toISOString(),
     });
 
@@ -500,6 +523,18 @@ export async function signUpPractitioner(
     if (profileError) {
       console.error("Practitioner profile insert error:", profileError);
       return { success: false, error: `DB profile error: ${profileError.message}` };
+    }
+
+    // Discovery's gender filter and PRD §8.1 matching read the profile, not
+    // the auth metadata above. A separate write so a database the 2026-10
+    // discovery migration hasn't reached yet (no column) can't fail the
+    // sign-up; that migration backfills from the metadata anyway.
+    if (gender === "male" || gender === "female" || gender === "other") {
+      const { error: genderError } = await admin
+        .from("practitioner_profiles")
+        .update({ gender })
+        .eq("user_id", authData.user.id);
+      if (genderError) console.error("[signUpPractitioner] gender not saved:", genderError.message);
     }
 
     // QA 2026-09-28 §4 — keep the Places coordinates so the clinics can be

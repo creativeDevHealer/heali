@@ -10,7 +10,7 @@ import {
   unique,
 } from "drizzle-orm/pg-core";
 import { users } from "./users";
-import { practitionerStatusEnum, pricingModelEnum } from "./enums";
+import { genderEnum, practitionerStatusEnum, pricingModelEnum } from "./enums";
 import { treatmentDomains } from "./taxonomy";
 
 export const practitionerProfiles = pgTable("practitioner_profiles", {
@@ -59,14 +59,33 @@ export const practitionerProfiles = pgTable("practitioner_profiles", {
   isSpa: boolean("is_spa").notNull().default(false),
   spaTerms: text("spa_terms"),
   spaTermsEn: text("spa_terms_en"),
+  /**
+   * The discovery gender filter and PRD §8.1 matching. Written at
+   * registration and by the admin import; older therapists were backfilled
+   * from their sign-up metadata (db/migrations/2026-10-discovery.sql).
+   */
+  gender: genderEnum("gender"),
   profilePhotoUrl: text("profile_photo_url"),
   qrCodeUrl: text("qr_code_url"),
   verificationStatus: practitionerStatusEnum("verification_status").notNull().default("draft"),
   rejectionReason: text("rejection_reason"),
   isPubliclyVisible: boolean("is_publicly_visible").notNull().default(false),
+  /**
+   * Agreement §18.2 — suspended by admin: hidden and closed to new bookings,
+   * but able to log in. A trigger keeps a suspended profile unpublished and
+   * the columns admin-only (db/migrations/2026-10-content.sql).
+   */
+  suspendedAt: timestamp("suspended_at", { withTimezone: true }),
+  suspensionReason: text("suspension_reason"),
   averageRating: numeric("average_rating", { precision: 3, scale: 2 }).default("0"),
   totalReviews: integer("total_reviews").notNull().default(0),
   agreementSignedAt: timestamp("agreement_signed_at", { withTimezone: true }),
+  /**
+   * PRD §7.2 — when the profile was last submitted for approval. The admin
+   * reminder measures "waiting since" from here rather than `updatedAt`, which
+   * moves with every edit. db/migrations/2026-10-practitioner.sql.
+   */
+  submittedAt: timestamp("submitted_at", { withTimezone: true }),
   onboardingStep: integer("onboarding_step").notNull().default(1),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

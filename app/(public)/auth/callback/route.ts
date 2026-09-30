@@ -3,6 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { releaseOrphanedEmail, UNIQUE_VIOLATION } from "@/lib/auth/orphaned-email";
 import { ORG_HOME, isOrgMember } from "@/lib/business/membership";
+import { RETURN_PATH_COOKIE, readReturnPath } from "@/lib/auth/return-path";
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
 /**
@@ -71,20 +73,48 @@ export async function GET(request: Request) {
 
       if (user) {
         const photoUrl = googlePhotoUrl(user);
-        const { data: profile } = await supabase
+        const { data: profileRow, error: profileReadError } = await supabase
           .from("users")
           .select("id, role, onboarding_completed")
           .eq("id", user.id)
-          .single();
+          .maybeSingle();
 
+        // QA 2026-09-28 — a Google sign-in started at a checkout gate goes
+        // back to that checkout (lib/auth/return-path.ts), not the home page.
+        // Patients only; same-origin paths only.
+        const returnPath = readReturnPath((await cookies()).get(RETURN_PATH_COOKIE)?.value);
+        const continueTo = (path: string) => {
+          const res = NextResponse.redirect(`${origin}${path}`);
+          res.cookies.delete(RETURN_PATH_COOKIE);
+          return res;
+        };
+
+        // Registration isn't finished until /complete-profile has the consent
+        // and personal details Google doesn't provide (PRD §5.2, §6.1). A
+        // checkout the sign-in started from rides along and continues after.
+        const completeProfilePath = returnPath
+          ? `/complete-profile?next=${encodeURIComponent(returnPath)}`
+          : "/complete-profile";
+
+        // A failed read is not "no row". Treating it as a new account used to
+        // re-insert an existing user, fail on the duplicate and sign them out.
+        // Carry on signed in instead; middleware routes them by role on the
+        // next request.
+        if (profileReadError) {
+          console.error("[auth/callback] reading the user row failed:", profileReadError.message);
+          return continueTo(returnPath ?? "/");
+        }
+
+        let profile = profileRow;
         if (!profile) {
           // New OAuth user — create patient by default. Insert via the
           // service-role client: the public users INSERT policy is intentionally
           // omitted so a user can't self-assign role at signup.
           //
-          // Marked onboarded straight away. /welcome is shown once, right
-          // here; leaving the flag false sent every later login back to it,
-          // since nothing on that screen ever set it (the "re-fill loop").
+          // Not onboarded yet, and no terms_accepted_at: nothing was agreed to
+          // on Heali's side of the Google button. /complete-profile asks for
+          // consent and the registration details, records them and marks the
+          // account done — until then middleware keeps the patient there.
           const admin = createAdminClient();
           const row = {
             id: user.id,
@@ -92,7 +122,7 @@ export async function GET(request: Request) {
             full_name:
               user.user_metadata?.full_name ?? user.email?.split("@")[0] ?? "",
             role: "patient",
-            onboarding_completed: true,
+            onboarding_completed: false,
           };
           let { error: insertError } = await admin.from("users").insert(row);
 
@@ -105,16 +135,26 @@ export async function GET(request: Request) {
           }
 
           if (insertError) {
-            // Without a row the account has no role, and every public page
-            // would treat it as a guest — say so rather than carry on.
-            console.error("[auth/callback] creating the user row failed:", insertError.message);
-            await supabase.auth.signOut();
-            return NextResponse.redirect(`${origin}/login?error=auth`);
+            // The row may exist after all — another request for the same
+            // login created it in the meantime. Then there is nothing wrong.
+            const { data: existing } = await admin
+              .from("users")
+              .select("id, role, onboarding_completed")
+              .eq("id", user.id)
+              .maybeSingle();
+            if (!existing) {
+              // Without a row the account has no role, and every public page
+              // would treat it as a guest — say so rather than carry on.
+              console.error("[auth/callback] creating the user row failed:", insertError.message);
+              await supabase.auth.signOut();
+              return NextResponse.redirect(`${origin}/login?error=auth`);
+            }
+            profile = existing;
+          } else {
+            // Their Google photo becomes their profile photo from the start.
+            if (photoUrl) await adoptGooglePhoto(user.id, photoUrl);
+            return continueTo(completeProfilePath);
           }
-
-          // Their Google photo becomes their profile photo from the start.
-          if (photoUrl) await adoptGooglePhoto(user.id, photoUrl);
-          return NextResponse.redirect(`${origin}/welcome`);
         }
 
         // A patient who never set a photo picks up their Google one. Only
@@ -136,8 +176,9 @@ export async function GET(request: Request) {
         }
         if (profile.role === "patient") {
           if (!profile.onboarding_completed) {
-            return NextResponse.redirect(`${origin}/welcome`);
+            return continueTo(completeProfilePath);
           }
+          if (returnPath) return continueTo(returnPath);
           // An organisation's account lands on its employee management page.
           if (await isOrgMember(user.id)) {
             return NextResponse.redirect(`${origin}${ORG_HOME}`);

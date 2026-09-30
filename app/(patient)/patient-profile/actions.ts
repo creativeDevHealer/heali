@@ -2,6 +2,8 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { getTranslations } from "next-intl/server";
+import { resolveCity } from "@/lib/constants/israel-cities";
+import { changeOwnPassword } from "@/lib/auth/password-change";
 
 interface ActionResult {
   success: boolean;
@@ -43,8 +45,15 @@ export async function updatePatientProfile(
     return { success: false, error: t("invalidPhone") };
   }
 
-  const city = values.city.trim();
-  if (city.length > 80) return { success: false, error: t("cityNameTooLong") };
+  // QA 2026-09-08 / PRD §6.2 — a city from the fixed list, spelt as the list
+  // spells it, so matching and the area filter can find it. Empty clears it.
+  const typedCity = values.city.trim();
+  if (typedCity.length > 80) return { success: false, error: t("cityNameTooLong") };
+  const city = typedCity ? resolveCity(typedCity) : "";
+  if (city === null) {
+    const tValidation = await getTranslations("validation");
+    return { success: false, error: tValidation("selectCityFromList") };
+  }
 
   const { error: userError } = await supabase
     .from("users")
@@ -72,4 +81,19 @@ export async function updatePatientProfile(
   }
 
   return { success: true };
+}
+
+/**
+ * Change the patient's password — PRD §12.1.
+ *
+ * The form always asked for the current password and then ignored it, updating
+ * straight from the browser session. Now the current password is verified on
+ * the server, rate-limited per account, before anything changes
+ * (lib/auth/password-change.ts).
+ */
+export async function changePatientPassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<ActionResult> {
+  return changeOwnPassword(currentPassword, newPassword);
 }

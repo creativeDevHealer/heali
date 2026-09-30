@@ -1,11 +1,10 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { fetchAvailabilityWindows } from "@/lib/queries/availability";
 import { getLocale, getTranslations } from "next-intl/server";
 import type { Locale } from "@/i18n/request";
-import { TAXONOMY_NAME_COLUMNS, localisedNameMap } from "@/lib/taxonomy/localised";
+import { practitionerCardsByIds } from "@/lib/search/cards";
+import type { PractitionerCardData } from "@/components/shared/practitioner-card";
 
 interface ActionResult {
   success: boolean;
@@ -13,44 +12,66 @@ interface ActionResult {
   isFavorite?: boolean;
 }
 
-export async function toggleFavorite(practitionerId: string): Promise<ActionResult> {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Save or unsave one therapist — PRD §8.2.
+ *
+ * Takes the state the patient wants rather than toggling. The heart flips
+ * before this runs (optimistic update, lib/mutations/use-favorites.ts), so two
+ * quick taps would otherwise race each other into the opposite of what the
+ * screen shows; setting the same state twice is harmless.
+ */
+export async function setFavorite(
+  practitionerId: string,
+  favorite: boolean
+): Promise<ActionResult> {
   const t = await getTranslations("actionErrors");
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
   if (!user) return { success: false, error: t("notSignedIn") };
+  if (!UUID.test(practitionerId)) return { success: false, error: t("practitionerNotFound") };
 
-  // Check if already favorited
-  const { data: existing } = await supabase
-    .from("favorites")
-    .select("id")
-    .eq("patient_id", user.id)
-    .eq("practitioner_id", practitionerId)
-    .single();
+  // Favorites are the patient's list; a therapist or admin account has no
+  // favorites page to find them on again.
+  const { data: account } = await supabase.from("users").select("role").eq("id", user.id).single();
+  if (account?.role !== "patient") {
+    return { success: false, error: (await getTranslations("discoveryPlus"))("favoritesPatientsOnly") };
+  }
 
-  if (existing) {
-    // Remove favorite
+  if (!favorite) {
     const { error } = await supabase
       .from("favorites")
       .delete()
-      .eq("id", existing.id);
-
+      .eq("patient_id", user.id)
+      .eq("practitioner_id", practitionerId);
     if (error) return { success: false, error: t("favoriteRemoveFailed") };
     return { success: true, isFavorite: false };
-  } else {
-    // Add favorite
-    const { error } = await supabase
-      .from("favorites")
-      .insert({
-        patient_id: user.id,
-        practitioner_id: practitionerId,
-      });
-
-    if (error) return { success: false, error: t("favoriteAddFailed") };
-    return { success: true, isFavorite: true };
   }
+
+  // Only a profile the patient could actually open can be saved.
+  const { data: practitioner } = await supabase
+    .from("practitioner_profiles")
+    .select("id")
+    .eq("id", practitionerId)
+    .eq("verification_status", "approved")
+    .eq("is_publicly_visible", true)
+    .maybeSingle();
+  if (!practitioner) return { success: false, error: t("practitionerNotFound") };
+
+  const { error } = await supabase
+    .from("favorites")
+    .insert({ patient_id: user.id, practitioner_id: practitionerId });
+  // 23505 — already saved (from another tab, or a double tap): that is the
+  // state the patient asked for.
+  if (error && error.code !== "23505") return { success: false, error: t("favoriteAddFailed") };
+  return { success: true, isFavorite: true };
 }
 
+/** The signed-in patient's saved therapist ids — drives every heart on the site. */
 export async function fetchFavoriteIds(): Promise<string[]> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -65,10 +86,13 @@ export async function fetchFavoriteIds(): Promise<string[]> {
   return (data ?? []).map((f: { practitioner_id: string }) => f.practitioner_id);
 }
 
-export async function fetchFavoritePractitioners() {
+/**
+ * The favorites page — most recently saved first. Only approved, publicly
+ * visible therapists: one unpublished since it was saved drops out of the list
+ * rather than linking to a profile that no longer opens.
+ */
+export async function fetchFavoritePractitioners(): Promise<PractitionerCardData[]> {
   const supabase = await createClient();
-  const admin = createAdminClient();
-  const locale = (await getLocale()) as Locale;
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) return [];
@@ -76,62 +100,9 @@ export async function fetchFavoritePractitioners() {
   const { data: favs } = await supabase
     .from("favorites")
     .select("practitioner_id")
-    .eq("patient_id", user.id);
+    .eq("patient_id", user.id)
+    .order("created_at", { ascending: false });
 
-  if (!favs || favs.length === 0) return [];
-
-  const practitionerIds = favs.map((f: { practitioner_id: string }) => f.practitioner_id);
-
-  const { data: practitioners } = await admin
-    .from("practitioner_profiles")
-    .select(`
-      id,
-      user_id,
-      domain_ids,
-      price,
-      city,
-      average_rating,
-      total_reviews,
-      bio,
-      profile_photo_url,
-      users!inner (
-        full_name
-      )
-    `)
-    .in("id", practitionerIds);
-
-  // Fetch domain names
-  const allDomainIds = [...new Set((practitioners ?? []).flatMap((p: Record<string, unknown>) => (p.domain_ids as string[]) || []))];
-  let domainMap = new Map<string, string>();
-
-  if (allDomainIds.length > 0) {
-    const { data: domains } = await supabase
-      .from("treatment_domains")
-      .select(TAXONOMY_NAME_COLUMNS)
-      .in("id", allDomainIds);
-    domainMap = localisedNameMap(domains, locale);
-  }
-
-  const availabilityMap = await fetchAvailabilityWindows(
-    supabase,
-    (practitioners ?? []).map((p: Record<string, unknown>) => p.id as string)
-  );
-
-  return (practitioners ?? []).map((p: Record<string, unknown>) => {
-    const users = p.users as { full_name: string };
-    const pDomainIds = (p.domain_ids as string[]) || [];
-    return {
-      id: p.id as string,
-      name: users.full_name,
-      domain: pDomainIds.map((id: string) => domainMap.get(id) ?? "").filter(Boolean)[0] ?? "",
-      price: Number(p.price),
-      city: (p.city as string) ?? "",
-      rating: `${Number(p.average_rating || 0).toFixed(1)}/5`,
-      reviews: (p.total_reviews as number) ?? 0,
-      availability: availabilityMap.get(p.id as string) ?? null,
-      bio: (p.bio as string) ?? "",
-      image: (p.profile_photo_url as string) ?? "",
-      isFavorite: true,
-    };
-  });
+  const ids = (favs ?? []).map((f: { practitioner_id: string }) => f.practitioner_id);
+  return practitionerCardsByIds(ids, (await getLocale()) as Locale, { isFavorite: true });
 }

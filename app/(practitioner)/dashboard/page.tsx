@@ -1,23 +1,28 @@
 "use client";
 
-import { useState, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { Activity, Users, DollarSign, TrendingUp, MoreVertical, ChevronDown } from "lucide-react";
+import { Activity, CalendarClock, CheckCircle2, Search, Wallet, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { StatusBadge } from "@/components/shared/status-badge";
+import { cn } from "@/lib/utils";
 import { RatingsWidget } from "./ratings-widget";
-import { ThreeDotsMenu } from "@/components/shared/three-dots-menu";
-import { MinorBookingDetails } from "@/components/shared/minor-booking-details";
-import { BookingLifecycleBadge } from "@/components/shared/booking-lifecycle-badge";
-import { toast } from "sonner";
 import {
-  fetchDashboardData,
-  approveBooking,
-  declineBooking,
-} from "./actions";
-import { AwaitingReportSection, useBookingLifecycleActions } from "./booking-lifecycle-actions";
+  fetchDashboardBookings,
+  fetchDashboardSummary,
+  type DashboardFilters,
+  type DashboardKpi,
+  type DashboardKpis,
+} from "./kpi-actions";
+import {
+  AwaitingReportSection,
+  useBookingDecisions,
+  useBookingLifecycleActions,
+} from "./booking-lifecycle-actions";
+import { DashboardBookingsTable, PendingApprovalsSection, Pager } from "./bookings-table";
+import { DASHBOARD_QUERY_KEY } from "./dashboard-cache";
 
 /** Translation key for the time-of-day greeting, resolved at render time. */
 function getGreetingKey(): string {
@@ -28,204 +33,350 @@ function getGreetingKey(): string {
   return "dashboard.greetingNight";
 }
 
+/** A value that settles `delay` ms after it stops changing — for typed filters. */
+function useDebounced<T>(value: T, delay = 300): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return settled;
+}
+
+const shekels = (n: number) => `₪${n.toLocaleString()}`;
+
+/** The lists that show what Heali pays for each session. */
+const PAYOUT_KPIS: DashboardKpi[] = [
+  "completed",
+  "completedPaid",
+  "completedPending",
+  "revenue",
+  "revenuePaid",
+  "revenuePending",
+];
+
+/**
+ * My Clinic — PRD §10. Each KPI opens its list below; the date range and the
+ * patient-name search narrow both the figures and the list. Requests waiting
+ * for approval and sessions waiting for a report sit above, in full.
+ */
 export default function PractitionerDashboardPage() {
   const t = useTranslations("practitioner");
-  const tStatus = useTranslations("sharedUi");
-  const tOptions = useTranslations("bookingOptions");
-  const tLifecycle = useTranslations("bookingLifecycle.label");
-  const [filterType, setFilterType] = useState("");
-  const [filterStatus, setFilterStatus] = useState("");
+  const tDash = useTranslations("practitionerPlus.dashboard");
   const greetingKey = useMemo(() => getGreetingKey(), []);
   // Report a session's outcome, or cancel a confirmed one — Terms §6, §10.4.
   const lifecycleActions = useBookingLifecycleActions();
+  const decisions = useBookingDecisions();
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["practitioner-dashboard"],
-    queryFn: fetchDashboardData,
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [patientInput, setPatientInput] = useState("");
+  const patient = useDebounced(patientInput.trim());
+  const filters: DashboardFilters = useMemo(() => ({ from, to, patient }), [from, to, patient]);
+  const [kpi, setKpi] = useState<DashboardKpi>("total");
+  const [page, setPage] = useState(1);
+  const hasFilters = Boolean(from || to || patientInput);
+
+  const summary = useQuery({
+    queryKey: [...DASHBOARD_QUERY_KEY, "summary", filters],
+    queryFn: () => fetchDashboardSummary(filters),
+    // Keep the figures on screen while a new filter loads, not a spinner.
+    placeholderData: keepPreviousData,
   });
 
-  const handleApprove = async (id: string) => {
-    const res = await approveBooking(id);
-    if (res.success) { toast.success(t("core.bookingApproved")); void refetch(); }
-    else toast.error(res.error);
+  const list = useQuery({
+    queryKey: [...DASHBOARD_QUERY_KEY, "bookings", filters, kpi, page],
+    queryFn: () => fetchDashboardBookings(filters, kpi, page),
+    placeholderData: keepPreviousData,
+  });
+
+  const openKpi = (next: DashboardKpi) => {
+    setKpi(next);
+    setPage(1);
+  };
+  const clearFilters = () => {
+    setFrom("");
+    setTo("");
+    setPatientInput("");
+    setPage(1);
   };
 
-  const handleDecline = async (id: string) => {
-    const res = await declineBooking(id);
-    if (res.success) { toast.success(t("core.bookingDeclined")); void refetch(); }
-    else toast.error(res.error);
-  };
-
-  if (isLoading) {
+  if (summary.isLoading) {
     return <div className="flex min-h-[60vh] items-center justify-center"><Spinner /></div>;
   }
-  if (isError || !data) {
+  if (summary.isError || !summary.data) {
     return (
       <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3">
         <p className="text-[15px] text-muted-foreground">{t("core.loadError")}</p>
-        <Button onClick={() => void refetch()} variant="secondary" className="bg-[#f4f7f7]">{t("core.retry")}</Button>
+        <Button onClick={() => void summary.refetch()} variant="secondary" className="bg-[#f4f7f7]">{t("core.retry")}</Button>
       </div>
     );
   }
 
-  const stats = data.stats;
-  const bookings = data.recentBookings;
-  const userName = data.practitionerName;
-
-  const kpis = [
-    { label: t("dashboard.kpiClosed"), value: stats?.totalClosed ?? 0, icon: Activity, color: "bg-blue-100 text-blue-600" },
-    { label: t("dashboard.kpiActive"), value: stats?.totalActive ?? 0, icon: TrendingUp, color: "bg-yellow-100 text-yellow-600" },
-    { label: t("dashboard.kpiPatients"), value: stats?.totalPatients ?? 0, icon: Users, color: "bg-green-100 text-green-600" },
-    { label: t("dashboard.kpiRevenue"), value: `₪${(stats?.totalRevenue ?? 0).toLocaleString()}`, icon: DollarSign, color: "bg-purple-100 text-purple-600" },
-  ];
-
-  const filteredBookings = bookings.filter((b) => {
-    if (filterType && b.domain !== filterType) return false;
-    // A lapsed request is stored as cancelled; "expired" narrows to those.
-    if (filterStatus === "expired") return b.lifecycle === "expired";
-    if (filterStatus && b.status !== filterStatus) return false;
-    return true;
-  });
-
-  const domainOptions = [...new Set(bookings.map((b) => b.domain).filter(Boolean))];
+  const { kpis, practitionerName, pendingApprovals, awaitingReport } = summary.data;
+  const kpiLabels: Record<DashboardKpi, string> = {
+    total: t("dashboard.totalTreatments"),
+    upcoming: t("dashboard.upcomingTreatments"),
+    completed: tDash("kpiCompleted"),
+    completedPaid: t("dashboard.completedPaid"),
+    completedPending: tDash("completedPendingPayout"),
+    canceled: t("dashboard.canceledTreatments"),
+    revenue: tDash("kpiRevenue"),
+    revenuePaid: t("dashboard.revenuePaid"),
+    revenuePending: t("dashboard.revenuePending"),
+  };
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-6 md:py-10">
       <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-6">
-        {t(greetingKey)}, <span className="text-primary">{userName}</span>
+        {t(greetingKey)}, <span className="text-primary">{practitionerName}</span>
       </h1>
 
       {/* #32 — average rating and review count, opening the full list. */}
       <RatingsWidget />
 
       {/* Terms §6.2 / Agreement §7.2 — past sessions the QR didn't verify */}
-      <AwaitingReportSection bookings={data.awaitingReport} onReport={lifecycleActions.openReport} />
+      <AwaitingReportSection bookings={awaitingReport} onReport={lifecycleActions.openReport} />
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        {kpis.map((kpi) => (
-          <div key={kpi.label} className="rounded-[12px] border border-border bg-white p-5 flex items-center gap-4">
-            <div className={`size-[48px] rounded-full flex items-center justify-center shrink-0 ${kpi.color}`}>
-              <kpi.icon className="size-5" />
-            </div>
-            <div>
-              <p className="text-[13px] text-muted-foreground">{kpi.label}</p>
-              <p className="text-[22px] font-bold text-black">{kpi.value}</p>
-            </div>
-          </div>
-        ))}
-      </div>
+      {/* Terms §5.2 — every request waiting for an answer, never paged away */}
+      <PendingApprovalsSection bookings={pendingApprovals} decisions={decisions} />
 
-      {/* Recent Patients Table */}
-      <div className="rounded-[12px] border border-border bg-white p-5">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-4">
-          <h2 className="text-[20px] font-semibold text-black">{t("dashboard.recentPatients")}</h2>
-          <div className="flex gap-2">
-            <div className="relative">
-              <select
-                value={filterType}
-                onChange={(e) => setFilterType(e.target.value)}
-                className="h-[38px] rounded-[8px] border border-border bg-white pe-7 ps-3 text-[13px] appearance-none"
-              >
-                <option value="">{t("dashboard.filterByType")}</option>
-                {domainOptions.map((d) => (
-                  <option key={d} value={d}>{d}</option>
-                ))}
-              </select>
-              <ChevronDown className="absolute top-1/2 left-2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
-            </div>
-            <div className="relative">
-              <select
-                value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
-                className="h-[38px] rounded-[8px] border border-border bg-white pe-7 ps-3 text-[13px] appearance-none"
-              >
-                <option value="">{t("dashboard.filterByStatus")}</option>
-                <option value="requested">{tStatus("statusPending")}</option>
-                <option value="pending_approval">{tStatus("statusPendingApproval")}</option>
-                <option value="confirmed">{tStatus("statusConfirmed")}</option>
-                <option value="completed">{tStatus("statusCompleted")}</option>
-                <option value="canceled">{tStatus("statusCanceled")}</option>
-                <option value="expired">{tLifecycle("expired")}</option>
-              </select>
-              <ChevronDown className="absolute top-1/2 left-2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
-            </div>
+      {/* PRD §10 — filters: by date, by patient name */}
+      <div className="mb-6 flex flex-col gap-3 rounded-[12px] border border-border bg-white p-4 md:flex-row md:items-end">
+        <div className="flex flex-col gap-1">
+          <label htmlFor="dashboard-from" className="text-[13px] text-muted-foreground">
+            {tDash("fromDate")}
+          </label>
+          <Input
+            id="dashboard-from"
+            type="date"
+            value={from}
+            max={to || undefined}
+            onChange={(e) => {
+              setFrom(e.target.value);
+              setPage(1);
+            }}
+            className="h-[44px] md:w-[180px]"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="dashboard-to" className="text-[13px] text-muted-foreground">
+            {tDash("toDate")}
+          </label>
+          <Input
+            id="dashboard-to"
+            type="date"
+            value={to}
+            min={from || undefined}
+            onChange={(e) => {
+              setTo(e.target.value);
+              setPage(1);
+            }}
+            className="h-[44px] md:w-[180px]"
+          />
+        </div>
+        <div className="flex flex-1 flex-col gap-1">
+          <label htmlFor="dashboard-patient" className="text-[13px] text-muted-foreground">
+            {tDash("patientFilter")}
+          </label>
+          <div className="relative">
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 start-3 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              id="dashboard-patient"
+              type="search"
+              value={patientInput}
+              onChange={(e) => {
+                setPatientInput(e.target.value);
+                setPage(1);
+              }}
+              placeholder={tDash("patientFilterPlaceholder")}
+              className="h-[44px] ps-9"
+            />
           </div>
         </div>
-
-        {filteredBookings.length === 0 ? (
-          <p className="text-[16px] text-muted-foreground py-6 text-center">{t("dashboard.emptyBookings")}</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-[14px]">
-              <thead>
-                <tr className="border-b border-border text-[13px] text-muted-foreground">
-                  <th className="text-right py-3 pe-4 font-medium">{t("core.colPatientName")}</th>
-                  <th className="text-right py-3 pe-4 font-medium">{t("core.colTreatmentType")}</th>
-                  <th className="text-right py-3 pe-4 font-medium">{t("core.colDate")}</th>
-                  <th className="text-right py-3 pe-4 font-medium">{t("core.colStatus")}</th>
-                  <th className="text-right py-3 pe-4 font-medium">{t("dashboard.colAmount")}</th>
-                  <th className="py-3 w-[40px]"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredBookings.map((b) => {
-                  const isPending = ["requested", "pending_approval"].includes(b.status);
-                  return (
-                    <tr key={b.id} className="border-b border-border/50 last:border-0">
-                      <td className="py-3 pe-4">
-                        <div className="flex items-center gap-2">
-                          <div className="size-[32px] rounded-full bg-muted/20 flex items-center justify-center text-[12px] font-medium text-muted-foreground shrink-0">
-                            {b.patientName[0]}
-                          </div>
-                          <div className="flex flex-col">
-                            <span className="text-black">{b.patientName}</span>
-                            {/* Terms §4 — booked by a parent/guardian for a minor */}
-                            {b.minor && <MinorBookingDetails minor={b.minor} />}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3 pe-4 text-[#9f9f9f]">{b.domain}</td>
-                      <td className="py-3 pe-4 text-black">
-                        {b.scheduledDate}
-                        {/* Terms §4 — the session length snapshotted at booking */}
-                        {b.durationMinutes && (
-                          <span className="block text-[12px] text-muted-foreground">
-                            {tOptions("minutesValue", { minutes: b.durationMinutes })}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 pe-4">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <StatusBadge status={b.status as "requested" | "confirmed" | "completed" | "canceled" | "declined"} />
-                          <BookingLifecycleBadge label={b.lifecycle} />
-                        </div>
-                      </td>
-                      <td className="py-3 pe-4 text-black">₪{b.price}</td>
-                      <td className="py-3">
-                        {isPending ? (
-                          <ThreeDotsMenu
-                            items={[
-                              { label: t("core.approveBooking"), onClick: () => handleApprove(b.id) },
-                              { label: t("core.declineBooking"), onClick: () => handleDecline(b.id), destructive: true },
-                            ]}
-                          />
-                        ) : lifecycleActions.menuItemsFor(b).length > 0 ? (
-                          <ThreeDotsMenu items={lifecycleActions.menuItemsFor(b)} />
-                        ) : (
-                          <MoreVertical className="size-4 text-muted-foreground opacity-30" />
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+        {hasFilters && (
+          <Button type="button" variant="ghost" onClick={clearFilters} className="h-[44px]">
+            {tDash("clearFilters")}
+          </Button>
         )}
       </div>
 
+      {/* KPI cards — each opens its list below (PRD §10 drill-down) */}
+      <KpiCards kpis={kpis} active={kpi} onOpen={openKpi} labels={kpiLabels} />
+
+      {/* The list the active KPI opened */}
+      <section
+        aria-labelledby="dashboard-list-title"
+        className="rounded-[12px] border border-border bg-white p-5"
+      >
+        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="dashboard-list-title" className="text-[20px] font-semibold text-black">
+            {kpiLabels[kpi]}
+          </h2>
+          {list.data && (
+            <span className="text-[14px] text-muted-foreground">
+              {tDash("resultsCount", { count: list.data.total })}
+            </span>
+          )}
+        </div>
+
+        {list.isLoading ? (
+          <div className="flex justify-center py-10"><Spinner /></div>
+        ) : list.isError ? (
+          <div className="flex flex-col items-center gap-3 py-8">
+            <p className="text-[15px] text-muted-foreground">{t("core.loadError")}</p>
+            <Button onClick={() => void list.refetch()} variant="secondary" className="bg-[#f4f7f7]">{t("core.retry")}</Button>
+          </div>
+        ) : !list.data || list.data.rows.length === 0 ? (
+          <p className="text-[16px] text-muted-foreground py-6 text-center">
+            {hasFilters ? tDash("emptyFiltered") : t("dashboard.emptyBookings")}
+          </p>
+        ) : (
+          <div className={cn(list.isPlaceholderData && "opacity-60 transition-opacity")}>
+            <DashboardBookingsTable
+              rows={list.data.rows}
+              amountLabel={t("dashboard.colAmount")}
+              showPayout={PAYOUT_KPIS.includes(kpi)}
+              decisions={decisions}
+              lifecycleActions={lifecycleActions}
+            />
+            <Pager
+              page={list.data.page}
+              pageSize={list.data.pageSize}
+              total={list.data.total}
+              onPage={setPage}
+              isFetching={list.isFetching}
+            />
+          </div>
+        )}
+      </section>
+
       {lifecycleActions.dialogs}
+    </div>
+  );
+}
+
+/**
+ * PRD §10 — total, upcoming, completed (paid / pending payout), canceled,
+ * revenue (paid / pending payout). A card opens its list; the paid and
+ * pending halves of the split cards open theirs.
+ */
+function KpiCards({
+  kpis,
+  active,
+  onOpen,
+  labels,
+}: {
+  kpis: DashboardKpis;
+  active: DashboardKpi;
+  onOpen: (kpi: DashboardKpi) => void;
+  labels: Record<DashboardKpi, string>;
+}) {
+  const tDash = useTranslations("practitionerPlus.dashboard");
+  const cards: {
+    kpi: DashboardKpi;
+    value: string;
+    icon: typeof Activity;
+    color: string;
+    note?: string;
+    split?: { kpi: DashboardKpi; label: string; value: string }[];
+  }[] = [
+    {
+      kpi: "total",
+      value: kpis.total.toLocaleString(),
+      icon: Activity,
+      color: "bg-blue-100 text-blue-600",
+      note: tDash("patientsCount", { count: kpis.patients }),
+    },
+    {
+      kpi: "upcoming",
+      value: kpis.upcoming.toLocaleString(),
+      icon: CalendarClock,
+      color: "bg-yellow-100 text-yellow-600",
+    },
+    {
+      kpi: "completed",
+      value: kpis.completed.toLocaleString(),
+      icon: CheckCircle2,
+      color: "bg-green-100 text-green-600",
+      split: [
+        { kpi: "completedPaid", label: tDash("paid"), value: kpis.completedPaid.toLocaleString() },
+        { kpi: "completedPending", label: tDash("pendingPayout"), value: kpis.completedPending.toLocaleString() },
+      ],
+    },
+    {
+      kpi: "canceled",
+      value: kpis.canceled.toLocaleString(),
+      icon: XCircle,
+      color: "bg-red-100 text-destructive",
+    },
+    {
+      kpi: "revenue",
+      value: shekels(kpis.revenuePaid + kpis.revenuePending),
+      icon: Wallet,
+      color: "bg-purple-100 text-purple-600",
+      split: [
+        { kpi: "revenuePaid", label: tDash("paid"), value: shekels(kpis.revenuePaid) },
+        { kpi: "revenuePending", label: tDash("pendingPayout"), value: shekels(kpis.revenuePending) },
+      ],
+    },
+  ];
+
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4 mb-8">
+      {cards.map((card) => {
+        const familyActive = active === card.kpi || card.split?.some((s) => s.kpi === active);
+        return (
+          <div
+            key={card.kpi}
+            className={cn(
+              "flex flex-col rounded-[12px] border bg-white transition-colors",
+              familyActive ? "border-primary ring-1 ring-primary" : "border-border"
+            )}
+          >
+            <button
+              type="button"
+              onClick={() => onOpen(card.kpi)}
+              aria-pressed={active === card.kpi}
+              className="flex items-center gap-4 rounded-[12px] p-5 text-start hover:bg-muted/50"
+            >
+              <span className={cn("size-[48px] rounded-full flex items-center justify-center shrink-0", card.color)}>
+                <card.icon className="size-5" aria-hidden />
+              </span>
+              <span className="flex min-w-0 flex-col">
+                <span className="text-[13px] text-muted-foreground">{labels[card.kpi]}</span>
+                <span className="text-[22px] font-bold text-black">{card.value}</span>
+                {card.note && <span className="text-[12px] text-muted-foreground">{card.note}</span>}
+              </span>
+            </button>
+            {card.split && (
+              <div className="mt-auto grid grid-cols-2 border-t border-border">
+                {card.split.map((part, i) => (
+                  <button
+                    key={part.kpi}
+                    type="button"
+                    onClick={() => onOpen(part.kpi)}
+                    aria-pressed={active === part.kpi}
+                    aria-label={`${labels[part.kpi]}: ${part.value}`}
+                    className={cn(
+                      "flex flex-col items-start px-4 py-2.5 text-start hover:bg-muted/50",
+                      i === 0 && "border-e border-border",
+                      i === 0 ? "rounded-es-[12px]" : "rounded-ee-[12px]",
+                      active === part.kpi && "bg-accent/20"
+                    )}
+                  >
+                    <span className="text-[12px] text-muted-foreground">{part.label}</span>
+                    <span className="text-[15px] font-semibold text-black">{part.value}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/require-admin";
+import { logAdminAction } from "@/lib/admin/audit";
 import { getTranslations } from "next-intl/server";
 
 interface ActionResult {
@@ -103,11 +104,14 @@ export async function fetchPendingReviews(
 }
 
 // Recompute the practitioner's average_rating and total_reviews from the
-// CURRENT set of approved reviews tied to their bookings. Called any time a
-// review's status changes — handles first-time approval, re-approval after
-// rejection, and demotion of a previously-approved review.
+// CURRENT set of approved reviews tied to their bookings. Called after every
+// moderation action — first-time approval, re-approval after rejection or
+// removal, demotion of a previously-approved review, and edits.
+//
+// Service role: this writes the therapist's profile row, and the aggregate has
+// to count every approved review whoever is asking.
 async function recalcPractitionerRating(practitionerId: string): Promise<void> {
-  const supabase = await createClient();
+  const supabase = createAdminClient();
 
   const { data: bookings } = await supabase
     .from("bookings")
@@ -135,7 +139,7 @@ async function recalcPractitionerRating(practitionerId: string): Promise<void> {
     }
   }
 
-  await supabase
+  const { error } = await supabase
     .from("practitioner_profiles")
     .update({
       average_rating: Number(avg.toFixed(2)),
@@ -143,64 +147,126 @@ async function recalcPractitionerRating(practitionerId: string): Promise<void> {
       updated_at: new Date().toISOString(),
     })
     .eq("id", practitionerId);
+  if (error) console.error("[recalcPractitionerRating] update failed:", error, { practitionerId });
+}
+
+/** The review and the therapist it's about, or null when it doesn't exist. */
+async function loadReview(reviewId: string) {
+  const admin = createAdminClient();
+  const { data: review } = await admin
+    .from("reviews")
+    .select("id, booking_id, status, rating, comment")
+    .eq("id", reviewId)
+    .maybeSingle();
+  if (!review) return null;
+  const { data: booking } = await admin
+    .from("bookings")
+    .select("practitioner_id")
+    .eq("id", review.booking_id)
+    .maybeSingle();
+  return { review, practitionerId: (booking?.practitioner_id as string | undefined) ?? null };
+}
+
+/**
+ * Move a review to a moderation status, recount the therapist's rating and log
+ * who did it. PRD §8.5 — only approved reviews are shown or counted.
+ */
+async function setReviewStatus(
+  reviewId: string,
+  status: "approved" | "rejected" | "removed",
+  failedMessage: string
+): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  const adminUser = await requireAdmin();
+
+  const loaded = await loadReview(reviewId);
+  if (!loaded) return { success: false, error: t("reviewNotFound") };
+
+  const { error } = await createAdminClient()
+    .from("reviews")
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq("id", reviewId);
+  if (error) {
+    console.error("[setReviewStatus] update failed:", error, { reviewId, status });
+    return { success: false, error: failedMessage };
+  }
+
+  if (loaded.practitionerId) await recalcPractitionerRating(loaded.practitionerId);
+  await logAdminAction({
+    adminId: adminUser.id,
+    entityType: "review",
+    entityId: reviewId,
+    action: status === "approved" ? "approve" : status === "rejected" ? "reject" : "remove",
+    details: { from: loaded.review.status as string, practitionerId: loaded.practitionerId },
+  });
+  return { success: true };
 }
 
 export async function approveReview(reviewId: string): Promise<ActionResult> {
   const t = await getTranslations("actionErrors");
-  await requireAdmin();
-  const supabase = await createClient();
-
-  const { data: review } = await supabase
-    .from("reviews")
-    .select("id, booking_id")
-    .eq("id", reviewId)
-    .single();
-  if (!review) return { success: false, error: t("reviewNotFound") };
-
-  const { error } = await supabase
-    .from("reviews")
-    .update({ status: "approved", updated_at: new Date().toISOString() })
-    .eq("id", reviewId);
-  if (error) return { success: false, error: t("reviewApproveFailed") };
-
-  const { data: booking } = await supabase
-    .from("bookings")
-    .select("practitioner_id")
-    .eq("id", review.booking_id)
-    .single();
-  if (booking) await recalcPractitionerRating(booking.practitioner_id);
-
-  return { success: true };
+  return setReviewStatus(reviewId, "approved", t("reviewApproveFailed"));
 }
 
+/** A submitted review that won't be published. */
 export async function rejectReview(reviewId: string): Promise<ActionResult> {
   const t = await getTranslations("actionErrors");
-  await requireAdmin();
-  const supabase = await createClient();
+  return setReviewStatus(reviewId, "rejected", t("reviewRejectFailed"));
+}
 
-  const { data: review } = await supabase
-    .from("reviews")
-    .select("id, booking_id, status")
-    .eq("id", reviewId)
-    .single();
-  if (!review) return { success: false, error: t("reviewNotFound") };
+/**
+ * PRD §8.5 — "admin can remove reviews". Taking down a review that was
+ * published is 'removed', kept apart from 'rejected' (never published) so the
+ * record says what happened. It can be restored from the Removed tab.
+ */
+export async function removeReview(reviewId: string): Promise<ActionResult> {
+  const tPlus = await getTranslations("contentPlus.reviews");
+  return setReviewStatus(reviewId, "removed", tPlus("removeFailed"));
+}
 
-  const { error } = await supabase
-    .from("reviews")
-    .update({ status: "rejected", updated_at: new Date().toISOString() })
-    .eq("id", reviewId);
-  if (error) return { success: false, error: t("reviewRejectFailed") };
+/** Longest comment an admin can save — well above what the survey form allows. */
+const MAX_COMMENT_LENGTH = 2000;
 
-  // Only need to recalc if we just removed a previously-counted review.
-  if (review.status === "approved") {
-    const { data: booking } = await supabase
-      .from("bookings")
-      .select("practitioner_id")
-      .eq("id", review.booking_id)
-      .single();
-    if (booking) await recalcPractitionerRating(booking.practitioner_id);
+/**
+ * PRD §8.5 — "admin can edit reviews". The written comment only: an admin can
+ * take out a phone number or an insult, or clear the text entirely, but the
+ * stars are the patient's own score of the session and are never rewritten by
+ * the platform — a review whose score is illegitimate is removed instead. The
+ * text before the edit is kept in the admin audit log.
+ */
+export async function updateReviewComment(reviewId: string, comment: string): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  const tPlus = await getTranslations("contentPlus.reviews");
+  const adminUser = await requireAdmin();
+
+  const text = comment.trim();
+  if (text.length > MAX_COMMENT_LENGTH) {
+    return { success: false, error: tPlus("commentTooLong", { max: MAX_COMMENT_LENGTH }) };
   }
 
+  const loaded = await loadReview(reviewId);
+  if (!loaded) return { success: false, error: t("reviewNotFound") };
+  const previous = (loaded.review.comment as string | null) ?? "";
+  if (previous === text) return { success: true };
+
+  const { error } = await createAdminClient()
+    .from("reviews")
+    .update({ comment: text || null, updated_at: new Date().toISOString() })
+    .eq("id", reviewId);
+  if (error) {
+    console.error("[updateReviewComment] update failed:", error, { reviewId });
+    return { success: false, error: tPlus("updateFailed") };
+  }
+
+  // Nothing in the average moves with the text, but every change recounts so
+  // the stored aggregate can never lag behind the reviews it's built from.
+  if (loaded.practitionerId) await recalcPractitionerRating(loaded.practitionerId);
+  await logAdminAction({
+    adminId: adminUser.id,
+    entityType: "review",
+    entityId: reviewId,
+    action: "edit_comment",
+    details: { previousComment: previous || null, comment: text || null },
+  });
   return { success: true };
 }
 

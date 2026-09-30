@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import type { User } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_ONLY_COOKIE, withoutExpiry } from "@/lib/supabase/session-cookie";
 
@@ -15,8 +16,11 @@ const ROUTE_ROLES: Record<string, string[]> = {
   "/practitioner-articles": ["practitioner", "admin"],
   "/practitioner-messages": ["practitioner", "admin"],
   "/my-reviews": ["practitioner", "admin"],
+  "/income": ["practitioner", "admin"],
   // patient
   "/home": ["patient", "admin"],
+  // Finishing a Google sign-up (consent + personal details) — see below.
+  "/complete-profile": ["patient", "admin"],
   // /onboarding is gone (#13, #15) — replaced by the post-verification choice
   // screen and the standalone questionnaire.
   "/welcome": ["patient", "admin"],
@@ -32,6 +36,15 @@ const ROUTE_ROLES: Record<string, string[]> = {
 // Require any authenticated user (row-level ownership is enforced in the action).
 const AUTH_ONLY_PREFIXES = ["/scan", "/survey"];
 const AUTH_PAGES = ["/login", "/register"];
+
+// A patient account that hasn't finished registering — a Google sign-up with no
+// consent or personal details yet (PRD §5.2, §6.1) — is held on this page until
+// it has. It's held from every protected route, the auth pages and the landing
+// page, and from the places a patient books, buys or claims from; browsing the
+// public site stays open.
+const COMPLETE_PROFILE = "/complete-profile";
+const COMPLETION_GATED_PREFIXES = ["/packages", "/gift", "/claim"];
+const isBookingPage = (pathname: string) => /^\/practitioners\/[^/]+\/book(?:\/|$)/.test(pathname);
 
 const prefixMatches = (pathname: string, p: string) =>
   pathname === p || pathname.startsWith(p + "/");
@@ -87,16 +100,24 @@ export async function middleware(request: NextRequest) {
     }
   );
 
-  // Refresh session — required by @supabase/ssr
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Refresh session — required by @supabase/ssr. A failure here (Supabase
+  // unreachable, say) must not become a 500 on every page: the request carries
+  // on as signed out, which only ever narrows what it can reach.
+  let user: User | null = null;
+  try {
+    const { data } = await supabase.auth.getUser();
+    user = data.user;
+  } catch (err) {
+    console.error("[middleware] auth check failed:", err);
+  }
 
   const pathname = request.nextUrl.pathname;
   const matchedPrefix = matchRoleRoute(pathname);
   const isAuthOnly = AUTH_ONLY_PREFIXES.some((p) => prefixMatches(pathname, p));
   const isProtected = !!matchedPrefix || isAuthOnly;
   const isAuthPage = AUTH_PAGES.some((p) => pathname.startsWith(p));
+  const isCompletionGated =
+    COMPLETION_GATED_PREFIXES.some((p) => prefixMatches(pathname, p)) || isBookingPage(pathname);
 
   // Build a redirect that carries over any auth cookies set on supabaseResponse
   // (so a session refresh — or signOut() below — is preserved through the redirect).
@@ -119,24 +140,57 @@ export async function middleware(request: NextRequest) {
     );
   }
 
-  // Load role / onboarding / blocked state once, only when needed.
-  const needProfile = !!user && (isProtected || isAuthPage || pathname === "/");
+  // Load role / onboarding / blocked state once, only when needed. A failed
+  // lookup leaves `profile` null, which the role check below treats as "no
+  // access" — never as "no restrictions".
+  const needProfile =
+    !!user && (isProtected || isAuthPage || pathname === "/" || isCompletionGated);
   let profile: { role: string; onboarding_completed: boolean; is_blocked: boolean } | null = null;
   if (needProfile) {
-    const { data } = await supabase
-      .from("users")
-      .select("role, onboarding_completed, is_blocked")
-      .eq("id", user!.id)
-      .single();
-    profile = data;
+    try {
+      const { data, error } = await supabase
+        .from("users")
+        .select("role, onboarding_completed, is_blocked")
+        .eq("id", user!.id)
+        .maybeSingle();
+      if (error) console.error("[middleware] users lookup failed:", error.message);
+      profile = data ?? null;
+    } catch (err) {
+      console.error("[middleware] users lookup failed:", err);
+    }
   }
 
   // Blocked accounts: terminate the session and bounce to login. signOut()
   // clears the cookies onto supabaseResponse, which redirectTo() copies across,
   // so the next request is unauthenticated (no redirect loop).
   if (profile?.is_blocked) {
-    await supabase.auth.signOut();
+    try {
+      await supabase.auth.signOut();
+    } catch (err) {
+      console.error("[middleware] signing out a blocked account failed:", err);
+    }
     return redirectTo("/login", "blocked=1");
+  }
+
+  // An unfinished patient account (see COMPLETE_PROFILE) goes to finish it
+  // first. Where they were headed rides along, so completing continues there.
+  if (
+    profile?.role === "patient" &&
+    !profile.onboarding_completed &&
+    !prefixMatches(pathname, COMPLETE_PROFILE) &&
+    (isProtected || isAuthPage || pathname === "/" || isCompletionGated)
+  ) {
+    const rawNext = isAuthPage ? request.nextUrl.searchParams.get("next") : null;
+    const destination =
+      isAuthPage || pathname === "/"
+        ? rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//")
+          ? rawNext
+          : null
+        : pathname + request.nextUrl.search;
+    return redirectTo(
+      COMPLETE_PROFILE,
+      destination ? `next=${encodeURIComponent(destination)}` : ""
+    );
   }
 
   // Authenticated users on auth pages / landing -> their role home.
@@ -168,15 +222,15 @@ export async function middleware(request: NextRequest) {
         return redirectTo("/dashboard");
       }
     } else if (profile.role === "patient") {
-      if (!profile.onboarding_completed) {
-        return redirectTo("/welcome");
-      }
+      // (An unfinished account was already sent to COMPLETE_PROFILE above.)
       return redirectTo("/home");
     }
   }
 
-  // Role gating: a matched protected route the caller's role can't access -> landing.
-  if (matchedPrefix && profile && !ROUTE_ROLES[matchedPrefix].includes(profile.role)) {
+  // Role gating: a matched protected route the caller's role can't access ->
+  // landing. So does a signed-in user whose role couldn't be established — no
+  // users row, or a lookup that failed — rather than skipping the check.
+  if (matchedPrefix && (!profile || !ROUTE_ROLES[matchedPrefix].includes(profile.role))) {
     return redirectTo("/");
   }
 

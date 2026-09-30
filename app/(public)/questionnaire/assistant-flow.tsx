@@ -16,9 +16,11 @@ import {
   type Question,
   type TrackKey,
 } from "@/lib/questionnaire/tree";
+import { useQueryClient } from "@tanstack/react-query";
 import { saveQuestionnaireResponses } from "./actions";
-import { keywordsFromFreeText } from "./match-actions";
+import { keywordsFromFreeText, rememberMatches } from "./match-actions";
 import { trackEvent } from "@/lib/analytics/events";
+import { PATIENT_MATCHES_KEY, stashPendingMatches } from "@/lib/queries/matches";
 
 type Stage = "entry" | "questions";
 
@@ -31,6 +33,7 @@ type Stage = "entry" | "questions";
  */
 export function AssistantFlow({ initialMode }: { initialMode?: "ai" | "questions" }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const t = useTranslations("patient.questionnaire");
   const tCommon = useTranslations("common");
   // The decision tree in lib/questionnaire/tree.ts keys its questions and
@@ -72,6 +75,16 @@ export function AssistantFlow({ initialMode }: { initialMode?: "ai" | "questions
       await saveQuestionnaireResponses(flat);
     } catch (err) {
       console.error("[assistant] saving responses failed:", err);
+    }
+    // PRD §9.1 — the match is kept for the patient's "Matched" tab and home
+    // page. A guest has no account yet, so the keywords wait in this tab
+    // until they sign up. Same rule as above: never blocks the results.
+    try {
+      const remembered = await rememberMatches(keywords);
+      if (!remembered.signedIn) stashPendingMatches(keywords);
+      else if (remembered.saved) queryClient.setQueryData(PATIENT_MATCHES_KEY, remembered.matches);
+    } catch (err) {
+      console.error("[assistant] saving the match failed:", err);
     }
 
     trackEvent("assistant_complete", {

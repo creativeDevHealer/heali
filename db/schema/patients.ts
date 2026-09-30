@@ -15,3 +15,18 @@ export const patientProfiles = pgTable("patient_profiles", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * The Heali Assistant's latest result for a patient — PRD §9.1 "Matched" tab
+ * and the home page's "recommended for you". One row per patient, replaced on
+ * every run. `practitionerIds` is the ranked list as the results screen showed
+ * it; profiles that are no longer approved and public are dropped when read.
+ * Service-role only (RLS on, no grants to anon/authenticated).
+ */
+export const patientMatches = pgTable("patient_matches", {
+  patientId: uuid("patient_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  practitionerIds: uuid("practitioner_ids").array().notNull().default([]),
+  keywords: text("keywords").array().notNull().default([]),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

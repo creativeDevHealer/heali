@@ -1,13 +1,13 @@
 "use server";
 
-import QRCode from "qrcode";
 import { getLocale, getTranslations } from "next-intl/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { sendEmail } from "@/lib/email/client";
 import { practitionerApprovedEmail, practitionerRejectedEmail } from "@/lib/email/templates";
 import { localeForUser } from "@/lib/email/locale";
-import { publicSiteUrl } from "@/lib/site-url";
+import { practitionerSuspensionEmail } from "@/lib/email/practitioner-templates";
+import { practitionerQrImageUrl, practitionerScanUrl } from "@/lib/qr/practitioner-qr";
 import {
   TAXONOMY_NAME_COLUMNS,
   localisedName,
@@ -15,6 +15,10 @@ import {
 } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
 import { fetchTrackState, type Track, type TrackState } from "@/lib/tracks";
+import { logAdminAction } from "@/lib/admin/audit";
+import { isMissingColumnError } from "@/lib/supabase/schema-errors";
+import { AWAITING_APPROVAL_STATUSES } from "@/lib/bookings/lifecycle";
+import { PAYOUT_ELIGIBILITY_COLUMNS, isEarned } from "@/lib/payouts/eligibility";
 
 interface ActionResult {
   success: boolean;
@@ -72,6 +76,11 @@ export interface AdminPractitioner {
   isPubliclyVisible: boolean;
   /** Removed by admin — hidden from the site and unable to log in. */
   isRemoved: boolean;
+  /**
+   * Suspended by admin (Agreement §18.2) — hidden from the site and closed to
+   * new bookings, but still able to log in.
+   */
+  isSuspended: boolean;
 }
 
 export async function fetchAllPractitioners(statusFilter?: string): Promise<AdminPractitioner[]> {
@@ -79,11 +88,12 @@ export async function fetchAllPractitioners(statusFilter?: string): Promise<Admi
   const supabase = createAdminClient();
   const locale = (await getLocale()) as Locale;
 
+  // `*` rather than a column list so `suspended_at` is read without naming a
+  // column a database before the content migration doesn't have.
   let query = supabase
     .from("practitioner_profiles")
     .select(`
-      id, user_id, phone, city, domain_ids, verification_status,
-      is_publicly_visible, created_at,
+      *,
       users!inner (full_name, email, is_blocked)
     `)
     .order("created_at", { ascending: false });
@@ -116,6 +126,7 @@ export async function fetchAllPractitioners(statusFilter?: string): Promise<Admi
       createdAt: p.created_at as string,
       isPubliclyVisible: p.is_publicly_visible as boolean,
       isRemoved: Boolean(user.is_blocked),
+      isSuspended: Boolean(p.suspended_at),
     };
   });
 }
@@ -157,6 +168,253 @@ export async function setPractitionerRemoved(
       .eq("id", practitionerId),
   ]);
   if (userError || profileError) return { success: false, error: t("practitionerUpdateFailed") };
+  return { success: true };
+}
+
+/**
+ * Suspend a therapist, or lift the suspension — Therapist Agreement §18.2.
+ *
+ * Suspension hides the profile from the site and closes it to new bookings
+ * (every public read and the booking page require `is_publicly_visible`), but,
+ * unlike removal, the therapist can still log in: to see their bookings, their
+ * income, and what they need to fix. Sessions already booked are not cancelled;
+ * an admin does that from the treatments list if it's needed.
+ *
+ * `suspended_at` arrives with db/migrations/2026-10-content.sql, whose trigger
+ * also keeps a suspended profile unpublished whoever writes the row. Lifting it
+ * republishes on the same rule as everywhere else: approved, with a photo, and
+ * not removed.
+ */
+export async function setPractitionerSuspended(
+  practitionerId: string,
+  suspended: boolean,
+  reason = ""
+): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  const tPlus = await getTranslations("contentPlus.practitioners");
+  const adminUser = await requireAdmin();
+  const admin = createAdminClient();
+
+  const note = reason.trim();
+  if (suspended && note.length < 3) return { success: false, error: tPlus("suspendReasonRequired") };
+
+  const { data: profile } = await admin
+    .from("practitioner_profiles")
+    .select("*, users!inner(full_name, is_blocked)")
+    .eq("id", practitionerId)
+    .maybeSingle();
+  if (!profile) return { success: false, error: t("practitionerNotFound") };
+  if (!("suspended_at" in profile)) return { success: false, error: tPlus("suspendUnavailable") };
+
+  const user = profile.users as unknown as { full_name: string; is_blocked: boolean | null };
+  const now = new Date().toISOString();
+  const visible =
+    !suspended &&
+    profile.verification_status === "approved" &&
+    Boolean(profile.profile_photo_url) &&
+    !user.is_blocked;
+  const { error } = await admin
+    .from("practitioner_profiles")
+    .update({
+      suspended_at: suspended ? now : null,
+      suspension_reason: suspended ? note : null,
+      is_publicly_visible: visible,
+      updated_at: now,
+    })
+    .eq("id", practitionerId);
+  if (error) {
+    if (isMissingColumnError(error)) return { success: false, error: tPlus("suspendUnavailable") };
+    console.error("[setPractitionerSuspended] update failed:", error);
+    return { success: false, error: tPlus("suspendFailed") };
+  }
+
+  await logAdminAction({
+    adminId: adminUser.id,
+    entityType: "practitioner",
+    entityId: practitionerId,
+    action: suspended ? "suspend" : "unsuspend",
+    details: { name: user.full_name, reason: note || null },
+  });
+
+  // Agreement §18.2 — the therapist is told, in the app and by email, in their
+  // own language. Best-effort: the suspension itself has gone through.
+  try {
+    const userId = profile.user_id as string;
+    await admin.from("notifications").insert({
+      user_id: userId,
+      type: suspended ? "practitioner_suspended" : "practitioner_unsuspended",
+      payload: { reason: note || null, actionUrl: "/dashboard" },
+    });
+    const { data: account } = await admin.from("users").select("email").eq("id", userId).maybeSingle();
+    if (account?.email) {
+      const email = practitionerSuspensionEmail({
+        practitionerName: user.full_name,
+        suspended,
+        reason: note || null,
+        locale: await localeForUser(userId),
+      });
+      await sendEmail({ to: account.email as string, subject: email.subject, html: email.html });
+    }
+  } catch (err) {
+    console.error("[setPractitionerSuspended] notify failed:", err);
+  }
+  return { success: true };
+}
+
+/** Why a therapist can't be deleted — every count must be 0 to delete. */
+export interface PractitionerDeletionCheck {
+  canDelete: boolean;
+  /** Waiting for approval, or booked and not yet over. */
+  activeSessions: number;
+  /** Earned by the therapist and not paid out yet. */
+  unpaidSessions: number;
+  /** Past sessions, payments, invoices and payout offsets Heali has to keep. */
+  financialRecords: number;
+}
+
+/** Payment states in which money moved, or is owed against a package. */
+const MONEY_PAYMENT_STATUSES = ["charged", "paid", "refunded", "credited"];
+
+async function deletionCheck(
+  admin: ReturnType<typeof createAdminClient>,
+  practitionerId: string
+): Promise<PractitionerDeletionCheck> {
+  const [bookingsRes, invoicesRes, adjustmentsRes] = await Promise.all([
+    admin
+      .from("bookings")
+      .select(`id, status, payment_status, paid_out_at, ${PAYOUT_ELIGIBILITY_COLUMNS}`)
+      .eq("practitioner_id", practitionerId),
+    admin
+      .from("practitioner_invoices")
+      .select("id", { count: "exact", head: true })
+      .eq("practitioner_id", practitionerId),
+    admin
+      .from("payout_adjustments")
+      .select("id", { count: "exact", head: true })
+      .eq("practitioner_id", practitionerId),
+  ]);
+  // Fail closed: a check that couldn't run never allows a deletion.
+  if (bookingsRes.error || invoicesRes.error || adjustmentsRes.error) {
+    console.error("[deletionCheck] query failed:", bookingsRes.error ?? invoicesRes.error ?? adjustmentsRes.error);
+    throw new Error("deletion_check_failed");
+  }
+
+  const bookings = (bookingsRes.data ?? []) as Record<string, unknown>[];
+  const activeStatuses: string[] = [...AWAITING_APPROVAL_STATUSES, "confirmed"];
+  const activeSessions = bookings.filter((b) => activeStatuses.includes(b.status as string)).length;
+  const unpaidSessions = bookings.filter((b) => isEarned(b) && !b.paid_out_at).length;
+  const historyBookings = bookings.filter(
+    (b) =>
+      b.status === "completed" ||
+      Boolean(b.paid_out_at) ||
+      MONEY_PAYMENT_STATUSES.includes(b.payment_status as string)
+  ).length;
+  const financialRecords = historyBookings + (invoicesRes.count ?? 0) + (adjustmentsRes.count ?? 0);
+
+  return {
+    canDelete: activeSessions === 0 && unpaidSessions === 0 && financialRecords === 0,
+    activeSessions,
+    unpaidSessions,
+    financialRecords,
+  };
+}
+
+/** What stands in the way of deleting this therapist — asked before the dialog offers it. */
+export async function fetchPractitionerDeletionCheck(
+  practitionerId: string
+): Promise<PractitionerDeletionCheck> {
+  await requireAdmin();
+  return deletionCheck(createAdminClient(), practitionerId);
+}
+
+/** Best effort: every file directly under `prefix` in one bucket. */
+async function removeStorageFolder(
+  admin: ReturnType<typeof createAdminClient>,
+  bucket: string,
+  prefix: string
+): Promise<void> {
+  try {
+    const { data } = await admin.storage.from(bucket).list(prefix, { limit: 1000 });
+    // Sub-folders come back without an id; nothing of this user's is nested.
+    const paths = (data ?? []).filter((f) => f.id).map((f) => `${prefix}/${f.name}`);
+    if (paths.length > 0) await admin.storage.from(bucket).remove(paths);
+  } catch (err) {
+    console.error("[removeStorageFolder] failed:", bucket, prefix, err);
+  }
+}
+
+/**
+ * Delete a therapist for good — Figma "מחיקת מטפל" (§27.1).
+ *
+ * The database cascades a therapist's deletion into their bookings, reviews,
+ * invoices and payout records, which would erase patients' treatment history
+ * and financial records Heali is required to keep. So deletion is refused while
+ * the therapist has any active session, any session not yet paid out, or any
+ * financial history at all; the admin is told why and can suspend or remove
+ * them instead (both keep the history). What's left to delete is an account
+ * that never got as far as a treatment — a test sign-up, a rejected applicant.
+ *
+ * The check runs again here, not only in the dialog: a booking can arrive
+ * between opening the dialog and confirming it.
+ */
+export async function deletePractitioner(
+  practitionerId: string
+): Promise<ActionResult & { check?: PractitionerDeletionCheck }> {
+  const t = await getTranslations("actionErrors");
+  const tPlus = await getTranslations("contentPlus.practitioners");
+  const adminUser = await requireAdmin();
+  const admin = createAdminClient();
+
+  const { data: profile } = await admin
+    .from("practitioner_profiles")
+    .select("id, user_id, users!inner(full_name, email, role)")
+    .eq("id", practitionerId)
+    .maybeSingle();
+  if (!profile) return { success: false, error: t("practitionerNotFound") };
+  const user = profile.users as unknown as { full_name: string; email: string; role: string };
+  const userId = profile.user_id as string;
+  // Only a therapist account goes this way — never an admin's own row.
+  if (user.role !== "practitioner") return { success: false, error: tPlus("deleteFailed") };
+
+  let check: PractitionerDeletionCheck;
+  try {
+    check = await deletionCheck(admin, practitionerId);
+  } catch {
+    return { success: false, error: tPlus("deleteFailed") };
+  }
+  if (!check.canDelete) return { success: false, error: tPlus("deleteBlocked"), check };
+
+  // The users row cascades to the profile and everything hanging off it.
+  const { error } = await admin.from("users").delete().eq("id", userId);
+  if (error) {
+    console.error("[deletePractitioner] delete failed:", error);
+    return { success: false, error: tPlus("deleteFailed") };
+  }
+
+  // The login goes too, or it would sign in to an account with no role. A
+  // failure here leaves a login with no Heali account behind it, which the
+  // sign-up paths already know how to clear (lib/auth/orphaned-email.ts).
+  const { error: authError } = await admin.auth.admin.deleteUser(userId);
+  if (authError) console.error("[deletePractitioner] auth user delete failed:", authError.message, userId);
+
+  // Their files: photos, certificates, and the client invoices / references
+  // from onboarding (third parties' details — no reason to keep them).
+  await Promise.all([
+    removeStorageFolder(admin, "avatars", userId),
+    removeStorageFolder(admin, "certificates", userId),
+    removeStorageFolder(admin, "client-documents", `invoices/${userId}`),
+    removeStorageFolder(admin, "client-documents", `references/${userId}`),
+    removeStorageFolder(admin, "article-images", `articles/${userId}`),
+  ]);
+
+  await logAdminAction({
+    adminId: adminUser.id,
+    entityType: "practitioner",
+    entityId: practitionerId,
+    action: "delete",
+    // The only record of who this was once the rows are gone.
+    details: { name: user.full_name, email: user.email, userId, loginDeleted: !authError },
+  });
   return { success: true };
 }
 
@@ -324,14 +582,10 @@ export async function approvePractitioner(
     });
   }
 
-  // Generate QR PNG (data URL) for the email
-  const siteUrl = publicSiteUrl();
-  const scanUrl = `${siteUrl}/scan/${qrToken}`;
-  const qrPngDataUrl = await QRCode.toDataURL(scanUrl, {
-    width: 480,
-    margin: 2,
-    color: { dark: "#21544E", light: "#FFFFFF" },
-  });
+  // The QR code goes into the email as a hosted PNG: Gmail and Outlook strip
+  // images embedded as data: URLs (see app/api/practitioner-qr/[token]).
+  const scanUrl = practitionerScanUrl(qrToken);
+  const qrImageUrl = practitionerQrImageUrl(qrToken);
 
   const user = before.users as unknown as { full_name: string; email: string };
   // Two renderings of the same diff: the email is read by the therapist, so it
@@ -346,9 +600,10 @@ export async function approvePractitioner(
 
   const { subject, html } = practitionerApprovedEmail({
     practitionerName: user.full_name,
-    qrPngDataUrl,
+    qrImageUrl,
     scanUrl,
     changedFieldLabels: emailFieldLabels,
+    isPublished: hasPhoto,
     locale: emailLocale,
   });
   await sendEmail({ to: user.email, subject, html });
@@ -487,10 +742,18 @@ export async function approveTreatmentType(blockId: string): Promise<ActionResul
 
   const { data: block } = await admin
     .from("practitioner_treatment_types")
-    .select("id, practitioner_id, domain_id, custom_domain_name, specialty_ids, custom_specialty_names")
+    .select("id, practitioner_id, domain_id, custom_domain_name, specialty_ids, custom_specialty_names, certificate_url")
     .eq("id", blockId)
     .single();
   if (!block) return { success: false, error: t("notFound") };
+
+  // PRD §8.4 — every approved treatment type is backed by a certification.
+  // A therapist can now remove a certificate from a block (which sends it back
+  // to review), so a pending block may arrive here without one.
+  if (!block.certificate_url) {
+    const tAdmin = await getTranslations("adminPlus.errors");
+    return { success: false, error: tAdmin("certificateRequiredToApprove") };
+  }
 
   let domainId = block.domain_id as string | null;
 

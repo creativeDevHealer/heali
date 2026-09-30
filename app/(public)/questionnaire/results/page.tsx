@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Star, MapPin } from "lucide-react";
+import { FavoriteHeartButton } from "@/components/shared/practitioner-card";
 import { matchPractitioners } from "../match-actions";
 
 /**
@@ -120,11 +121,18 @@ function ResultsInner() {
 
                 {/* Price + action */}
                 <div className="flex flex-col items-center gap-2 shrink-0">
-                  {practitioner.price > 0 && (
-                    <span className="text-[18px] font-semibold text-primary">
-                      ₪{practitioner.price}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {practitioner.price > 0 && (
+                      <span className="text-[18px] font-semibold text-primary">
+                        ₪{practitioner.price}
+                      </span>
+                    )}
+                    {/* PRD §8.2 — save a match straight from the results */}
+                    <FavoriteHeartButton
+                      practitionerId={practitioner.id}
+                      className="border border-border-input"
+                    />
+                  </div>
                   <Button
                     size="sm"
                     onClick={() => router.push(`/practitioners/${practitioner.id}`)}

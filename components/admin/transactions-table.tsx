@@ -6,8 +6,11 @@ import { useRouter } from "next/navigation";
 import { SlidersHorizontal, Search, ChevronDown, Calendar, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { BookingLifecycleBadge } from "@/components/shared/booking-lifecycle-badge";
 import { ThreeDotsMenu } from "@/components/shared/three-dots-menu";
+import { fetchBookingLifecycleLabels } from "@/app/(admin)/admin/booking-lifecycle-actions";
 import { Spinner } from "@/components/ui/spinner";
 import {
   fetchAdminTransactions,
@@ -241,6 +244,15 @@ export function TransactionsTable({
 
   const visibleRows = typeFilter ? rows.filter((r) => r.typeOfTreatment === typeFilter) : rows;
 
+  // The lifecycle label beside each session status — expired, late
+  // cancellation, cancelled by the therapist, no-show (Terms §5, §6, §10).
+  const rowIds = rows.map((r) => r.id);
+  const { data: lifecycleLabels = {} } = useQuery({
+    queryKey: ["admin-booking-lifecycle", rowIds],
+    queryFn: () => fetchBookingLifecycleLabels(rowIds),
+    enabled: rowIds.length > 0,
+  });
+
   return (
     <div className="rounded-[16px] border border-border bg-white p-4 md:p-5">
       {/* Filter bar */}
@@ -397,7 +409,10 @@ export function TransactionsTable({
                   <td className="whitespace-nowrap py-3 pe-4 text-black">₪{row.amount.toLocaleString()}</td>
                   <td className="py-3 pe-4"><PaymentStatus status={row.paymentStatus} /></td>
                   <td className="py-3 pe-4">
-                    <StatusBadge status={row.status as "requested" | "confirmed" | "completed" | "canceled" | "declined"} />
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      <StatusBadge status={row.status as "requested" | "confirmed" | "completed" | "canceled" | "declined"} />
+                      <BookingLifecycleBadge label={lifecycleLabels[row.id]} />
+                    </span>
                   </td>
                   <td className="whitespace-nowrap py-3 pe-4 text-black">
                     {row.typeOfTreatment === "single"

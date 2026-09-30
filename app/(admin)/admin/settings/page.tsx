@@ -10,6 +10,7 @@ import { FormField } from "@/components/ui/form-field";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
+import { changeAdminPassword } from "./actions";
 
 interface AdminProfile {
   fullName: string;
@@ -73,23 +74,9 @@ export default function AdminSettingsPage() {
     if (newPassword !== confirmPassword) { toast.error(tErrors("passwordsDoNotMatch")); return; }
 
     setIsSaving(true);
-    const supabase = createClient();
-
-    // Verify the current password before letting them set a new one.
-    if (profile?.email) {
-      const { error: signInError } = await supabase.auth.signInWithPassword({
-        email: profile.email,
-        password: currentPassword,
-      });
-      if (signInError) {
-        toast.error(t("currentPasswordWrong"));
-        setIsSaving(false);
-        return;
-      }
-    }
-
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    if (error) toast.error(error.message);
+    // The current password is verified on the server before anything changes.
+    const result = await changeAdminPassword(currentPassword, newPassword);
+    if (!result.success) toast.error(result.error);
     else {
       toast.success(t("passwordChanged"));
       setCurrentPassword(""); setNewPassword(""); setConfirmPassword("");

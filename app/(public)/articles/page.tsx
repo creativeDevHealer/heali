@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import Image from "next/image";
 import Link from "next/link";
@@ -15,30 +15,53 @@ import { fetchPublicArticles, fetchArticleCategories, type PublicArticle } from 
 
 export default function ArticlesPage() {
   const t = useTranslations("contentPages.articles");
+  const tPlus = useTranslations("contentPlus.publicArticles");
+  // Category names follow the reader's language, so both caches are per locale.
+  const locale = useLocale();
   const [search, setSearch] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [submittedSearch, setSubmittedSearch] = useState("");
+  // §11.1 — every article is reachable, not only the newest page of them.
+  const [page, setPage] = useState(1);
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["public-articles", submittedSearch, categoryId],
-    queryFn: async () => {
-      const [result, cats] = await Promise.all([
-        fetchPublicArticles({
-          search: submittedSearch || undefined,
-          categoryId: categoryId || undefined,
-        }),
-        fetchArticleCategories(),
-      ]);
-      return { articles: result.articles, total: result.total, categories: cats };
-    },
+    queryKey: ["public-articles", locale, submittedSearch, categoryId, page],
+    queryFn: () =>
+      fetchPublicArticles({
+        search: submittedSearch || undefined,
+        categoryId: categoryId || undefined,
+        page,
+      }),
+    // Keep the current page on screen while the next one loads.
+    placeholderData: keepPreviousData,
+  });
+  // Separate from the list: the categories don't change with the page.
+  const { data: categories = [] } = useQuery({
+    queryKey: ["public-article-categories", locale],
+    queryFn: () => fetchArticleCategories(),
+    staleTime: 5 * 60 * 1000,
   });
 
   const articles = data?.articles ?? [];
-  const categories = data?.categories ?? [];
   const total = data?.total ?? 0;
+  const totalPages = data?.totalPages ?? 0;
+  // The server answers with the page it actually served (it restarts at 1 when
+  // the requested one no longer exists).
+  const currentPage = data?.page ?? page;
 
-  const handleSearch = () => setSubmittedSearch(search);
-  const handleCategoryChange = (id: string) => setCategoryId(id);
+  // A new search or category starts from the first page.
+  const handleSearch = () => {
+    setSubmittedSearch(search.trim());
+    setPage(1);
+  };
+  const handleCategoryChange = (id: string) => {
+    setCategoryId(id);
+    setPage(1);
+  };
+  const goToPage = (next: number) => {
+    setPage(next);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   if (isError) {
     return (
@@ -58,13 +81,13 @@ export default function ArticlesPage() {
         {/* Filters */}
         <div className="flex flex-col sm:flex-row gap-3 mb-8">
           <div className="relative flex-1 max-w-[400px]">
-            <Search className="absolute top-1/2 right-3 -translate-y-1/2 size-[18px] text-muted-foreground" />
+            <Search className="absolute top-1/2 start-3 -translate-y-1/2 size-[18px] text-muted-foreground" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleSearch()}
               placeholder={t("searchPlaceholder")}
-              className="pe-10 h-[50px]"
+              className="ps-10 h-[50px]"
             />
           </div>
           <div className="relative w-full sm:w-[220px]">
@@ -78,7 +101,7 @@ export default function ArticlesPage() {
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>
-            <ChevronDown className="absolute top-1/2 left-3 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+            <ChevronDown className="absolute top-1/2 end-3 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
           </div>
         </div>
 
@@ -96,6 +119,49 @@ export default function ArticlesPage() {
               <ArticleCard key={article.id} article={article} />
             ))}
           </div>
+        )}
+
+        {/* Pagination — same pattern as the discovery page */}
+        {!isLoading && totalPages > 1 && (
+          <nav aria-label={tPlus("paginationLabel")} className="mt-10 flex items-center justify-center gap-2">
+            <Button
+              variant="secondary"
+              disabled={currentPage <= 1}
+              onClick={() => goToPage(currentPage - 1)}
+              className="bg-white border border-border"
+            >
+              {tPlus("previous")}
+            </Button>
+            {Array.from({ length: totalPages }, (_, i) => i + 1)
+              // First, last, the current page and its neighbours.
+              .filter((p) => p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1)
+              .map((p, i, arr) => (
+                <span key={p} className="flex items-center gap-1">
+                  {i > 0 && p - arr[i - 1] > 1 && <span className="px-1 text-muted-foreground" aria-hidden>…</span>}
+                  <button
+                    type="button"
+                    onClick={() => goToPage(p)}
+                    aria-current={p === currentPage ? "page" : undefined}
+                    aria-label={tPlus("pageLabel", { page: p })}
+                    className={`size-[36px] rounded-full text-[14px] transition-colors ${
+                      p === currentPage
+                        ? "bg-primary text-white"
+                        : "bg-white border border-border text-black hover:bg-muted/10"
+                    }`}
+                  >
+                    {p}
+                  </button>
+                </span>
+              ))}
+            <Button
+              variant="secondary"
+              disabled={currentPage >= totalPages}
+              onClick={() => goToPage(currentPage + 1)}
+              className="bg-white border border-border"
+            >
+              {tPlus("next")}
+            </Button>
+          </nav>
         )}
       </div>
     </div>

@@ -218,7 +218,10 @@ export async function getOrCreateConversation(
     .maybeSingle();
   if (existing) return { success: true, data: { id: existing.id } };
 
-  const { data, error } = await supabase
+  // Service role: there is no INSERT policy on conversations, so the caller's
+  // own client could never create one. The pairing was decided above — the
+  // caller is one side, and it is always a patient with a therapist.
+  const { data, error } = await admin
     .from("conversations")
     .insert({ patient_id: patientId, practitioner_user_id: practitionerUserId })
     .select("id")

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { loginHrefFor } from "@/lib/auth/return-path";
 import { Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/shared/logo";
@@ -89,7 +90,7 @@ export function MobileNav() {
         {/* Auth buttons */}
         <div className="mt-auto flex flex-col gap-3 border-t border-border-input px-6 py-6">
           <Link
-            href="/login"
+            href={loginHrefFor(pathname)}
             onClick={() => setIsOpen(false)}
             className="flex h-12 items-center justify-center rounded-full bg-accent text-[16px] font-semibold text-foreground"
           >

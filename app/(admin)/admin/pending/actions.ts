@@ -62,6 +62,25 @@ const CATEGORY_LABEL_KEYS: Record<PendingCategory, string> = {
   outcome_report: "categoryOutcomeReport",
 };
 
+/**
+ * Articles waiting on an admin: new submissions, and edits to a live article
+ * held in `pending_revision` while the approved text stays up (PRD §11.2).
+ * Before the content migration adds that column, just the submissions.
+ */
+async function pendingArticles(admin: ReturnType<typeof createAdminClient>) {
+  const withRevisions = await admin
+    .from("articles")
+    .select("id, title, author_id, created_at")
+    .or("status.eq.submitted,pending_revision.not.is.null")
+    .order("created_at", { ascending: true });
+  if (!withRevisions.error) return withRevisions;
+  return admin
+    .from("articles")
+    .select("id, title, author_id, created_at")
+    .eq("status", "submitted")
+    .order("created_at", { ascending: true });
+}
+
 export async function fetchPendingQueue(): Promise<PendingQueue> {
   const t = await getTranslations("actionLabels");
   const tPlus = await getTranslations("adminPlus");
@@ -72,7 +91,8 @@ export async function fetchPendingQueue(): Promise<PendingQueue> {
   const [therapistsRes, blocksRes, articlesRes, reviewsRes, outcomesRes] = await Promise.all([
     admin
       .from("practitioner_profiles")
-      .select("id, display_name, created_at, verification_status")
+      // `*` for submitted_at, which the 2026-10 practitioner migration adds.
+      .select("*")
       .in("verification_status", ["submitted", "pending_approval"])
       .order("created_at", { ascending: true }),
     admin
@@ -83,11 +103,7 @@ export async function fetchPendingQueue(): Promise<PendingQueue> {
       `)
       .eq("status", "pending")
       .order("created_at", { ascending: true }),
-    admin
-      .from("articles")
-      .select("id, title, author_id, created_at")
-      .eq("status", "submitted")
-      .order("created_at", { ascending: true }),
+    pendingArticles(admin),
     admin
       .from("reviews")
       .select("id, booking_id, rating, created_at")
@@ -113,7 +129,8 @@ export async function fetchPendingQueue(): Promise<PendingQueue> {
       label: t("pendingNewRegistration"),
       therapistName: (therapist.display_name as string) ?? "",
       therapistId: therapist.id as string,
-      createdAt: therapist.created_at as string,
+      // How long they have been waiting counts from submission, not sign-up.
+      createdAt: ((therapist.submitted_at as string | null) ?? therapist.created_at) as string,
       href: `/admin/practitioners/${therapist.id}`,
     });
   }

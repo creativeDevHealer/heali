@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, timestamp, jsonb } from "drizzle-orm/pg-core";
 import { users } from "./users";
 import { categories } from "./taxonomy";
 import { practitionerProfiles } from "./practitioners";
@@ -14,6 +14,12 @@ export const articles = pgTable("articles", {
   backgroundImageUrl: text("background_image_url"),
   slug: text("slug").notNull().unique(),
   status: articleStatusEnum("status").notNull().default("draft"),
+  /**
+   * PRD §11.2 — an edit to an approved article, held for admin approval while
+   * the approved text stays live: { title, content, category_id,
+   * background_image_url, submitted_at }. db/migrations/2026-10-content.sql.
+   */
+  pendingRevision: jsonb("pending_revision"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

@@ -90,6 +90,7 @@ function DiscoveryContent() {
       search: filters.search || undefined,
       domainId: filters.domainId || undefined,
       packageId: filters.packageId || undefined,
+      areaId: filters.areaId || undefined,
       city: filters.city || undefined,
       gender: filters.gender || undefined,
       language: filters.language || undefined,
@@ -127,6 +128,7 @@ function DiscoveryContent() {
     reviews: p.reviews,
     availability: p.availability,
     isRecommended: p.isRecommended,
+    isSpa: p.isSpa,
     bio: p.bio,
     image: p.image,
   });
@@ -187,6 +189,7 @@ function DiscoveryContent() {
               <DiscoveryFilters
                 domains={filterOptions?.domains ?? []}
                 cities={filterOptions?.cities ?? []}
+                areas={filterOptions?.areas ?? []}
                 packages={filterOptions?.packages ?? []}
                 priceRange={filterOptions?.priceRange}
                 onApply={handleFilterApply}
@@ -324,6 +327,7 @@ function DiscoveryContent() {
               <DiscoveryFilters
                 domains={filterOptions?.domains ?? []}
                 cities={filterOptions?.cities ?? []}
+                areas={filterOptions?.areas ?? []}
                 packages={filterOptions?.packages ?? []}
                 priceRange={filterOptions?.priceRange}
                 onApply={handleFilterApply}

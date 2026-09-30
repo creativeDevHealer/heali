@@ -3531,7 +3531,8 @@
       "offsetSaveFailed": "We couldn't save the offset. Please try again.",
       "offsetNotOpen": "This offset was already deducted from a payment or withdrawn.",
       "notOnPackageTrack": "This therapist is not taking package bookings at the moment.",
-      "notOnPrivateTrack": "This therapist is not taking private bookings at the moment."
+      "notOnPrivateTrack": "This therapist is not taking private bookings at the moment.",
+      "certificateRequiredToApprove": "A treatment type can't be approved without a certification. Ask the therapist to upload one."
     },
     "basis": {
       "qr": "QR verified",
@@ -4227,6 +4228,250 @@
     "favorites": {
       "add": "Save to favorites",
       "remove": "Remove from favorites"
+    }
+  },
+  "bookingPlus": {
+    "restoredSlotGone": "The time you picked is no longer available. Please choose another time on this day or another.",
+    "useCreditsHint": "It comes off the session price; anything left is paid by card.",
+    "walletCreditHint": "To use it, tick “Use my credit” when you book a session you pay for. A session covered by a package doesn't use credit, so it stays here.",
+    "addToCalendar": "Add to Google Calendar",
+    "navigateWithWaze": "Navigate to {address} with Waze",
+    "paidWithPackage": "Paid from your package",
+    "paidWithCredit": "Total paid ₪{price} + ₪{credit} wallet credit",
+    "notifications": {
+      "attendanceConfirmedTitle": "Attendance confirmed",
+      "attendanceConfirmedDescription": "{name} scanned your QR code for the session on {date} at {time}. It's now marked as completed."
+    },
+    "guard": {
+      "practitionerUnavailable": "This therapist can't be booked right now.",
+      "completeRegistration": "Please finish your registration before booking."
+    }
+  },
+  "contentPlus": {
+    "articles": {
+      "imageLabel": "Article image",
+      "imageUpload": "Upload image",
+      "imageReplace": "Replace image",
+      "imageRemove": "Remove image",
+      "imageHint": "JPG, PNG or WebP, up to 5 MB",
+      "imageWrongType": "Only JPG, PNG or WebP images can be uploaded",
+      "imageTooLarge": "That image is too large — the limit is 5 MB",
+      "imageUploadFailed": "The image couldn't be uploaded. Please try again.",
+      "articleNotFound": "Article not found",
+      "notAuthor": "Only the article's author can edit it",
+      "updateFailed": "Couldn't save the article",
+      "approveFailed": "Couldn't approve the article",
+      "rejectFailed": "Couldn't reject the article",
+      "editTitle": "Edit article",
+      "saveChanges": "Save changes",
+      "pendingChangesBadge": "Changes awaiting approval",
+      "revisionSubmitted": "Your changes were sent for approval. Until they're approved, the published version stays on the site.",
+      "resubmitted": "The article was updated and sent for approval",
+      "editPublishedNote": "This article is live. Your changes go to the Heali team for approval, and the current version stays on the site until they're approved.",
+      "deleteConfirmTitle": "Delete article",
+      "deleteConfirmBody": "Delete the article \"{title}\"? This can't be undone.",
+      "approveChanges": "Approve changes",
+      "rejectChanges": "Reject changes",
+      "changesApproved": "The changes were approved and published",
+      "changesRejected": "The changes were rejected. The published version stays on the site.",
+      "toastUpdated": "Article updated",
+      "adminEditPendingNote": "The author has changes waiting for approval, and they're shown here. Saving publishes this version in place of the current one."
+    },
+    "publicArticles": {
+      "paginationLabel": "Pages",
+      "previous": "Previous",
+      "next": "Next",
+      "pageLabel": "Page {page}"
+    },
+    "reviews": {
+      "tabRemoved": "Removed",
+      "emptyRemoved": "No removed reviews",
+      "removedToast": "The review was removed from the profile",
+      "removeFailed": "Couldn't remove the review",
+      "editComment": "Edit comment",
+      "editCommentHint": "The edited text replaces the original, which is kept in the audit log. The star rating can't be changed — if it isn't legitimate, remove the review.",
+      "commentSaved": "Comment updated",
+      "commentTooLong": "The comment is too long (up to {max} characters)",
+      "updateFailed": "Couldn't update the review"
+    },
+    "practitioners": {
+      "viewPublicProfile": "View public profile",
+      "suspend": "Suspend therapist",
+      "unsuspend": "Lift suspension",
+      "suspendedBadge": "Suspended",
+      "actionsColumn": "Actions",
+      "suspendTitle": "Suspend {name}",
+      "suspendBody": "The profile will be hidden from the site and closed to new bookings. The therapist can still log in, and sessions already booked are not cancelled.",
+      "suspendReasonLabel": "Reason for the suspension (internal record)",
+      "suspendReasonRequired": "Please enter the reason for the suspension",
+      "suspendConfirm": "Suspend",
+      "suspendedToast": "The therapist was suspended",
+      "unsuspendTitle": "Lift the suspension of {name}",
+      "unsuspendBody": "The profile goes back on the site if it's approved and has a photo, and can take bookings again.",
+      "unsuspendedToast": "The suspension was lifted",
+      "suspendFailed": "Couldn't update the suspension",
+      "suspendUnavailable": "Suspension isn't available yet — its database update hasn't been applied",
+      "delete": "Delete therapist",
+      "deleteTitle": "Delete {name}",
+      "deleteBody": "The therapist's account, profile, documents and articles will be deleted permanently. This can't be undone.",
+      "deleteChecking": "Checking whether this therapist can be deleted…",
+      "deleteBlockedTitle": "{name} can't be deleted",
+      "deleteBlockedBody": "Deleting would also erase patients' treatment history and financial records that must be kept. You can suspend or remove the therapist instead — both keep the history.",
+      "blockerActive": "{count, plural, one {One active session} other {# active sessions}} (awaiting approval or booked) — cancel or complete them first",
+      "blockerUnpaid": "{count, plural, one {One session} other {# sessions}} not yet paid out to the therapist",
+      "blockerRecords": "{count, plural, one {One financial record} other {# financial records}} (past sessions, payments, invoices or offsets)",
+      "deleteConfirm": "Delete permanently",
+      "deletedToast": "The therapist was deleted",
+      "deleteFailed": "Couldn't delete the therapist",
+      "deleteBlocked": "A therapist with active sessions, unpaid sessions or financial history can't be deleted"
+    },
+    "newsletter": {
+      "success": "Thanks — you're signed up for our updates.",
+      "failed": "We couldn't sign you up. Please try again in a moment.",
+      "emailLabel": "Email address for updates",
+      "consentNote": "By signing up I agree to receive updates and marketing emails from Heali. You can unsubscribe at any time."
+    },
+    "errorPages": {
+      "reference": "Error reference: {digest}",
+      "backToDashboard": "Back to the dashboard",
+      "findTherapist": "Find a therapist"
+    },
+    "packages": {
+      "deleteFailed": "Couldn't delete the package"
+    }
+  },
+  "discoveryPlus": {
+    "byCity": "City",
+    "favoritesPatientsOnly": "Saving favourites is for patient accounts only",
+    "matchesSubtitle": "The therapists the Heali Assistant found for you from your answers",
+    "matchesEmptyTitle": "No matches yet",
+    "matchesEmptyDescription": "Tell the Heali Assistant what's going on and we'll find the therapists who suit you best",
+    "matchesCta": "Find my matches"
+  },
+  "practitionerPlus": {
+    "onboarding": {
+      "lockedAfterApproval": "Your profile is already approved. To change these details, send a request to the Heali team from your profile page.",
+      "photoRequired": "Please upload a profile photo before submitting for approval",
+      "languagesRequired": "Please choose at least one language before submitting for approval",
+      "agreementRequired": "Please sign the joining agreement before submitting for approval",
+      "stepAria": "Step {step} of {total}",
+      "underReviewBanner": "Your profile is under review. You can keep updating your details — changes are saved and will be reviewed."
+    },
+    "photo": {
+      "label": "Profile photo",
+      "hint": "A clear photo of your face, JPG, PNG or WebP, up to 5 MB. Patients see it on your profile.",
+      "upload": "Upload a photo",
+      "replace": "Replace photo",
+      "previewAlt": "Your profile photo",
+      "required": "Please upload a profile photo to continue",
+      "wrongType": "Only JPG, PNG or WebP images can be uploaded",
+      "tooLarge": "The image is too large — up to {mb} MB",
+      "uploadFailed": "The photo couldn't be uploaded. Please try again."
+    },
+    "review": {
+      "photoAlt": "Profile photo",
+      "noPhoto": "No photo",
+      "certificationDescription": "Certification details:",
+      "unnamedType": "Unnamed treatment type",
+      "customTypePending": "New type — awaiting approval",
+      "invoicesProgress": "{count} of {total} invoices uploaded",
+      "packageModelOn": "Also joining the packages model",
+      "packageModelOff": "Not joining the packages model",
+      "missingTitle": "To submit for approval, please complete:",
+      "missingPhoto": "A profile photo",
+      "missingBio": "Your \"About me\" text",
+      "missingTreatments": "At least one treatment type",
+      "missingBlockFiles": "A certificate and 5 invoices for \"{name}\"",
+      "missingLanguages": "At least one language",
+      "missingAgreement": "Signing the joining agreement",
+      "alreadySubmitted": "Your profile has been submitted and is under review. Your changes are saved and will be reviewed with the rest of your details.",
+      "done": "Done"
+    },
+    "profile": {
+      "notPublishedMissingPhoto": "Your profile is approved but not published yet, because it has no profile photo. Once you upload one, your profile is published automatically.",
+      "lockedApproved": "These details are part of your approved profile. To change them, send a request to the Heali team.",
+      "editInRegistration": "Until your profile is approved, you can update these details in the registration flow.",
+      "requestChange": "Request a change",
+      "openRegistration": "Edit my details",
+      "changeRequestTitle": "Request a change",
+      "changeRequestDescription": "Tell us what you'd like to change (for example your \"About me\" text or your languages). The Heali team will review the request and update your profile.",
+      "changeRequestLabel": "What would you like to change?",
+      "changeRequestPlaceholder": "For example: add French to my languages",
+      "changeRequestSend": "Send request",
+      "changeRequestSent": "Your request was sent to the Heali team",
+      "changeRequestTooShort": "Please describe what you'd like to change",
+      "changeRequestTooLong": "The request is too long (up to {max} characters)",
+      "changeRequestRateLimited": "Several requests were already sent in the last hour. Please try again later.",
+      "removeCertificateAria": "Remove the certificate {name}",
+      "removeCertificateTitle": "Remove this certificate?",
+      "removeCertificateBody": "The treatment type \"{type}\" goes back for approval and isn't shown to patients until you upload a new certificate and it is approved.",
+      "removeCertificateBodyNoType": "The treatment type goes back for approval and isn't shown to patients until you upload a new certificate and it is approved.",
+      "removeCertificateConfirm": "Remove certificate",
+      "certificateRemoved": "Certificate removed — the treatment type is back for approval",
+      "certificateRemoveFailed": "The certificate couldn't be removed. Please try again."
+    },
+    "notifications": {
+      "underReviewTitle": "Your profile is under review",
+      "underReviewDescription": "We've received your details. The Heali team is reviewing them, and we'll let you know when your profile is approved.",
+      "publishedTitle": "Your profile is live",
+      "publishedDescription": "Thanks for adding a profile photo — your profile now appears in the therapist list.",
+      "changeRequestTitle": "Therapist change request",
+      "changeRequestDescription": "{name} asked to update their profile: {message}",
+      "suspendedTitle": "Your profile has been suspended",
+      "suspendedDescription": "Your profile is hidden and new sessions can't be booked with you. Reason: {reason}",
+      "unsuspendedTitle": "Your profile is active again",
+      "unsuspendedDescription": "The suspension was lifted, and patients can book sessions with you again."
+    },
+    "dashboard": {
+      "kpiCompleted": "Completed sessions",
+      "kpiRevenue": "Revenue",
+      "completedPendingPayout": "Completed sessions awaiting payment",
+      "paid": "Paid",
+      "pendingPayout": "Awaiting payment",
+      "patientsCount": "{count, plural, one {# patient} other {# patients}}",
+      "fromDate": "From date",
+      "toDate": "To date",
+      "patientFilter": "Patient name",
+      "patientFilterPlaceholder": "Search by patient name",
+      "clearFilters": "Clear filters",
+      "resultsCount": "{count, plural, one {# result} other {# results}}",
+      "emptyFiltered": "No sessions match these filters",
+      "colPayout": "Your payout",
+      "colActions": "Actions",
+      "payoutPaid": "Paid",
+      "payoutPending": "Awaiting payment",
+      "pendingApprovalsTitle": "Waiting for your approval ({count})",
+      "pendingApprovalsSubtitle": "A request that isn't approved within 24 hours is cancelled automatically."
+    },
+    "pager": {
+      "label": "Pages",
+      "previous": "Previous page",
+      "next": "Next page",
+      "status": "Page {page} of {pages}"
+    },
+    "messaging": {
+      "sending": "Sending..."
+    }
+  },
+  "securityPlus": {
+    "upload": {
+      "fileTooLarge": "The file is too large. The maximum size is {maxMb}MB.",
+      "unsupportedImage": "Please upload a JPG, PNG or WebP image.",
+      "unsupportedDocument": "Please upload a PDF or an image (JPG, PNG, WebP or HEIC)."
+    },
+    "password": {
+      "currentRequired": "Please enter your current password.",
+      "noPasswordOnAccount": "The current password is incorrect. If you signed up with Google and haven't set a password yet, you can set one with \"Forgot password\" on the login screen.",
+      "samePassword": "The new password is the same as your current one.",
+      "weakPassword": "The new password is too weak. Please choose a longer, more varied one.",
+      "changeFailed": "We couldn't change your password. Please try again."
+    },
+    "completeProfile": {
+      "title": "Almost done",
+      "subtitle": "You signed up with Google. To finish registering, we just need a few more details and your agreement to the terms of use.",
+      "submit": "Complete registration",
+      "saveFailed": "We couldn't save your details. Please try again.",
+      "notYou": "Not your account?"
     }
   }
 }

@@ -89,7 +89,9 @@ function PatientRegisterInner() {
         gender: values.gender,
         city: values.city,
         phone: values.phone,
-      }
+      },
+      // Sent explicitly; the server records consent only on `true` (PRD §5.2).
+      { acceptedTerms: values.acceptTerms }
     );
 
     if (result.success) {

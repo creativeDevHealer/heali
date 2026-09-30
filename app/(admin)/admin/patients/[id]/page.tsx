@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { BookingLifecycleBadge } from "@/components/shared/booking-lifecycle-badge";
+import { deriveLifecycleLabel, type LifecycleLabel } from "@/lib/bookings/lifecycle";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -39,6 +41,8 @@ interface PatientBooking {
   domain: string;
   scheduledDate: string;
   status: string;
+  /** Expired, late cancellation, cancelled by the therapist, no-show… */
+  lifecycle: LifecycleLabel | null;
   price: number;
 }
 
@@ -102,7 +106,9 @@ export default function AdminPatientDetailPage() {
       // Fetch bookings
       const { data: bks } = await supabase
         .from("bookings")
-        .select("id, scheduled_date, status, price_at_booking, domain_id, practitioner_profiles!inner(users!inner(full_name))")
+        .select(
+          "id, scheduled_date, status, price_at_booking, domain_id, expired_at, late_canceled_at, practitioner_canceled_at, outcome_report, outcome_review_status, practitioner_profiles!inner(users!inner(full_name))"
+        )
         .eq("patient_id", id)
         .order("scheduled_date", { ascending: false });
 
@@ -121,6 +127,13 @@ export default function AdminPatientDetailPage() {
           domain: domainMap.get(b.domain_id as string) ?? "",
           scheduledDate: b.scheduled_date as string,
           status: b.status as string,
+          lifecycle: deriveLifecycleLabel({
+            expiredAt: b.expired_at as string | null,
+            lateCanceledAt: b.late_canceled_at as string | null,
+            practitionerCanceledAt: b.practitioner_canceled_at as string | null,
+            outcomeReport: b.outcome_report as string | null,
+            outcomeReviewStatus: b.outcome_review_status as string | null,
+          }),
           price: Number(b.price_at_booking || 0),
         };
       });
@@ -230,7 +243,12 @@ export default function AdminPatientDetailPage() {
                         <td className="py-3 px-4 text-black">{b.practitionerName}</td>
                         <td className="py-3 px-4 text-muted-foreground">{b.domain}</td>
                         <td className="py-3 px-4 text-black">{b.scheduledDate}</td>
-                        <td className="py-3 px-4"><StatusBadge status={b.status as "requested" | "confirmed" | "completed" | "canceled" | "declined"} /></td>
+                        <td className="py-3 px-4">
+                          <span className="inline-flex flex-wrap items-center gap-1.5">
+                            <StatusBadge status={b.status as "requested" | "confirmed" | "completed" | "canceled" | "declined"} />
+                            <BookingLifecycleBadge label={b.lifecycle} />
+                          </span>
+                        </td>
                         <td className="py-3 px-4 text-black">₪{b.price}</td>
                       </tr>
                     ))}

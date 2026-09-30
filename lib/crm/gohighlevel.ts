@@ -29,7 +29,9 @@ export type CrmEvent =
   | "therapist_signup"
   | "organization_registered"
   | "package_purchased"
-  | "gift_purchased";
+  | "gift_purchased"
+  // Figma §6.9 — the homepage newsletter form. Email only.
+  | "newsletter_signup";
 
 export interface CrmContact {
   email?: string | null;

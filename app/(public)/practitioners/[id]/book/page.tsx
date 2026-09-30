@@ -11,8 +11,10 @@ import {
   getTimeSlotsForDate,
   createBooking,
   fetchActiveCreditBalance,
+  fetchBookableDomains,
   fetchUsablePackages,
   type AvailableSlot,
+  type BookableDomain,
   type UsablePackage,
 } from "./actions";
 import { fetchPractitionerById } from "../actions";
@@ -65,6 +67,14 @@ function getWeekDates(baseDate: Date): Date[] {
   return dates;
 }
 
+/** Which week of the day strip (0 = this one) a date falls in, so a restored date is on screen. */
+function weekOffsetFor(date: Date): number {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const days = Math.round((date.getTime() - today.getTime()) / (24 * 60 * 60 * 1000));
+  return Math.max(0, Math.floor((days + today.getDay()) / 7));
+}
+
 /** The calendar day as the viewer sees it. toISOString() would shift to UTC
  * and give the previous day east of UTC. */
 function formatDate(d: Date) {
@@ -83,6 +93,7 @@ function formatDateDisplay(d: Date, locale: string) {
 
 function BookingPageContent() {
   const t = useTranslations("booking");
+  const tPlus = useTranslations("bookingPlus");
   const tNav = useTranslations("nav");
   const tProfile = useTranslations("profile");
   const tOptions = useTranslations("bookingOptions");
@@ -98,7 +109,6 @@ function BookingPageContent() {
   const [practitioner, setPractitioner] = useState<{
     name: string;
     price: number;
-    domainNames: string[];
     domainIds: string[];
     /** Terms §11.1 — a spa venue, whose own terms must be accepted. */
     isSpa: boolean;
@@ -109,11 +119,17 @@ function BookingPageContent() {
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [timeSlots, setTimeSlots] = useState<AvailableSlot[]>([]);
   const [selectedTime, setSelectedTime] = useState<string>("");
+  // The treatment type's display name — the chosen offering's, or the picked
+  // domain's for a therapist without priced offerings.
   const [selectedDomain, setSelectedDomain] = useState<string>("");
   // #12-23 — a therapist can list several priced treatment types. The chosen
   // one determines what the patient pays, so it's tracked by id, not name.
   const [offerings, setOfferings] = useState<PractitionerOffering[]>([]);
   const [selectedOfferingId, setSelectedOfferingId] = useState<string>("");
+  // Only for a therapist with no priced offerings yet: their treatment types,
+  // by id, so the booking goes to the one picked.
+  const [bookableDomains, setBookableDomains] = useState<BookableDomain[]>([]);
+  const [selectedDomainId, setSelectedDomainId] = useState<string>("");
   const [isLoadingSlots, setIsLoadingSlots] = useState(false);
   const [step, setStep] = useState<"schedule" | "summary" | "confirmed">("schedule");
   const [isBooking, setIsBooking] = useState(false);
@@ -140,6 +156,47 @@ function BookingPageContent() {
   baseDate.setDate(baseDate.getDate() + weekOffset * 7);
   const weekDates = getWeekDates(baseDate);
 
+  // Load time slots when date is selected. Terms §4 — which starts fit depends
+  // on the session's length, so the chosen offering (or the booking being
+  // moved) goes along; the server resolves the length itself. Returns the
+  // slots so a restored checkout can check its time is still free.
+  const loadSlots = useCallback(async (date: Date, offeringId: string) => {
+    setIsLoadingSlots(true);
+    setSelectedTime("");
+    const dateStr = formatDate(date);
+    const { slots, durationMinutes } = await getTimeSlotsForDate(practitionerId, dateStr, {
+      treatmentTypeId: offeringId || null,
+      rescheduleBookingId: rescheduleId,
+    });
+    setTimeSlots(slots);
+    setSlotSessionMinutes(durationMinutes);
+    setIsLoadingSlots(false);
+    return slots;
+  }, [practitionerId, rescheduleId]);
+
+  // What the patient can pay with — P64.1's packages and the wallet. Read when
+  // the summary opens, and again once someone signs in at the gate: before
+  // that there is no account to read them from, and the summary would offer a
+  // package holder the card only.
+  const loadCheckoutExtras = useCallback(
+    async (domainId: string, offeringId: string, preferredPackageId?: string | null) => {
+      const [packages, balance] = await Promise.all([
+        domainId
+          ? fetchUsablePackages(domainId, practitionerId, offeringId || null)
+          : Promise.resolve([] as UsablePackage[]),
+        fetchActiveCreditBalance(),
+      ]);
+      setUsablePackages(packages);
+      setActiveCreditBalance(balance);
+      // A single valid package applies automatically with no selector (P64.1);
+      // one picked before signing in stays picked while it still applies.
+      setSelectedPackageId(
+        packages.find((p) => p.id === preferredPackageId)?.id ?? packages[0]?.id ?? null
+      );
+    },
+    [practitionerId]
+  );
+
   // Load practitioner info + wallet balance (so the summary step can decide
   // whether to offer the "use credits" toggle).
   useEffect(() => {
@@ -155,15 +212,25 @@ function BookingPageContent() {
         setPractitionerMissing(true);
         return;
       }
+      // No priced offering yet: the choice is between the profile's treatment
+      // types, which need their ids (see fetchBookableDomains).
+      const domains =
+        offers.length === 0 && p.domainIds.length > 1
+          ? await fetchBookableDomains(practitionerId)
+          : [];
       setPractitioner({
         name: p.name,
         price: p.price,
-        domainNames: p.domainNames,
         domainIds: p.domainIds,
         isSpa: p.isSpa,
         spaTerms: p.spaTerms,
       });
       if (p.domainNames.length > 0) setSelectedDomain(p.domainNames[0]);
+      setBookableDomains(domains);
+      if (domains.length > 0) {
+        setSelectedDomainId(domains[0].id);
+        setSelectedDomain(domains[0].name);
+      }
       setOfferings(offers);
       // A single offering needs no choice — preselect it so the flow is
       // unchanged for the common case.
@@ -177,62 +244,61 @@ function BookingPageContent() {
       const { data } = await supabase.auth.getUser();
       setIsSignedIn(Boolean(data.user));
 
-      // Coming back from signing in or verifying: the slot picked before is in
-      // the address, so the flow resumes at the summary instead of starting
-      // over at the calendar.
+      // Coming back from signing in, verifying or Google (P40–P44, QA
+      // 2026-09-28): the checkout picked before is in the address, so the flow
+      // resumes at the summary — same treatment, day and time — instead of
+      // asking for them again.
       const presetDate = searchParams.get("date");
       const presetTime = searchParams.get("time");
-      const presetOffering = searchParams.get("offering");
+      const presetOffering = offers.find((o) => o.id === searchParams.get("offering"));
+      const presetDomain = domains.find((d) => d.id === searchParams.get("domain"));
+      const offeringId = presetOffering?.id ?? offers[0]?.id ?? "";
       if (presetOffering) {
-        setSelectedOfferingId(presetOffering);
-        const offering = offers.find((o) => o.id === presetOffering);
-        if (offering) setSelectedDomain(offering.treatmentType);
+        setSelectedOfferingId(presetOffering.id);
+        setSelectedDomain(presetOffering.treatmentType);
+      } else if (presetDomain) {
+        setSelectedDomainId(presetDomain.id);
+        setSelectedDomain(presetDomain.name);
       }
-      if (presetDate && presetTime) {
-        const restored = new Date(`${presetDate}T00:00:00`);
-        if (!Number.isNaN(restored.getTime())) {
-          setSelectedDate(restored);
-          setSelectedTime(presetTime);
-          if (data.user) {
-            setStep("summary");
-            const domainId =
-              offers.find((o) => o.id === presetOffering)?.domainId ?? p.domainIds[0] ?? "";
-            if (domainId) {
-              const usable = await fetchUsablePackages(
-                domainId,
-                practitionerId,
-                presetOffering || null
-              );
-              setUsablePackages(usable);
-              setSelectedPackageId(usable[0]?.id ?? null);
-            }
-          }
-        }
+      if (!presetDate || !presetTime) return;
+      const restored = new Date(`${presetDate}T00:00:00`);
+      if (Number.isNaN(restored.getTime())) return;
+
+      setWeekOffset(weekOffsetFor(restored));
+      setSelectedDate(restored);
+      // The time may have gone while they were signing in; then they pick
+      // another on the same day rather than hitting the error at the end.
+      const slots = await loadSlots(restored, offeringId);
+      if (!slots.some((s) => s.time === presetTime)) {
+        toast.error(tPlus("restoredSlotGone"));
+        return;
+      }
+      setSelectedTime(presetTime);
+      if (data.user) {
+        setStep("summary");
+        const domainId =
+          presetOffering?.domainId ??
+          offers[0]?.domainId ??
+          presetDomain?.id ??
+          domains[0]?.id ??
+          p.domainIds[0] ??
+          "";
+        await loadCheckoutExtras(domainId, offeringId, searchParams.get("package"));
       }
     }
     load();
-  }, [practitionerId, searchParams]);
-
-  // Load time slots when date is selected. Terms §4 — which starts fit depends
-  // on the session's length, so the chosen offering (or the booking being
-  // moved) goes along; the server resolves the length itself.
-  const loadSlots = useCallback(async (date: Date, offeringId: string) => {
-    setIsLoadingSlots(true);
-    setSelectedTime("");
-    const dateStr = formatDate(date);
-    const { slots, durationMinutes } = await getTimeSlotsForDate(practitionerId, dateStr, {
-      treatmentTypeId: offeringId || null,
-      rescheduleBookingId: rescheduleId,
-    });
-    setTimeSlots(slots);
-    setSlotSessionMinutes(durationMinutes);
-    setIsLoadingSlots(false);
-  }, [practitionerId, rescheduleId]);
+  }, [practitionerId, searchParams, loadSlots, loadCheckoutExtras, tPlus]);
 
   const handleDateSelect = (date: Date) => {
     setSelectedDate(date);
     loadSlots(date, selectedOfferingId);
   };
+
+  const selectedOffering = offerings.find((o) => o.id === selectedOfferingId) ?? null;
+  // The treatment type being booked: the chosen offering's; for a therapist
+  // with no offerings, the picked one; else their first.
+  const bookingDomainId =
+    selectedOffering?.domainId || selectedDomainId || practitioner?.domainIds[0] || "";
 
   const handleBook = async () => {
     if (!selectedDate || !selectedTime) return;
@@ -241,18 +307,9 @@ function BookingPageContent() {
 
     // P64.1 — load the applicable packages when the summary opens, since the
     // treatment type isn't settled until then.
-    const domainId =
-      offerings.find((o) => o.id === selectedOfferingId)?.domainId ??
-      practitioner?.domainIds[0] ??
-      "";
-    if (!domainId) return;
-    const packages = await fetchUsablePackages(domainId, practitionerId, selectedOfferingId || null);
-    setUsablePackages(packages);
-    // A single valid package applies automatically with no selector (P64.1).
-    setSelectedPackageId(packages[0]?.id ?? null);
+    await loadCheckoutExtras(bookingDomainId, selectedOfferingId, selectedPackageId);
   };
 
-  const selectedOffering = offerings.find((o) => o.id === selectedOfferingId) ?? null;
   // Terms §4 — shown before booking. A moved booking keeps its own length.
   const sessionMinutesShown = rescheduleId
     ? slotSessionMinutes
@@ -291,10 +348,9 @@ function BookingPageContent() {
       return;
     }
 
-    const domainId = practitioner.domainIds[0] ?? "";
     const result = await createBooking(
       practitionerId,
-      domainId,
+      bookingDomainId,
       formatDate(selectedDate),
       selectedTime,
       selectedOffering?.price ?? practitioner.price,
@@ -332,9 +388,10 @@ function BookingPageContent() {
   const afternoonSlots = timeSlots.filter((s) => s.period === "afternoon");
   const eveningSlots = timeSlots.filter((s) => s.period === "evening");
 
-  // Credits deduct from the pre-VAT listed price (matches how the server applies
-  // them in createBooking — see book/actions.ts). VAT is recalculated on the
-  // discounted amount so the patient also saves the VAT on the credited portion.
+  // One price throughout (P34, QA 2026-09-28): the listed price is what the
+  // summary shows, what createBooking stores and what CardCom charges —
+  // nothing is added on top. Credits come off it the same way the server
+  // applies them (see book/actions.ts).
   // Prices off the chosen treatment type; practitioner.price is only the
   // cheapest block and would undercharge once a therapist lists several.
   const listedPrice = selectedOffering?.price ?? practitioner?.price ?? 0;
@@ -345,6 +402,8 @@ function BookingPageContent() {
     applyCredits && !paidWithPackage ? Math.min(activeCreditBalance, listedPrice) : 0;
   const priceAfterCredit = Math.max(0, listedPrice - creditDiscount);
   const total = priceAfterCredit;
+  // Nothing left to pay: a package, or wallet credit that covers the price.
+  const nothingToPay = paidWithPackage || total <= 0;
 
   if (!practitioner) {
     if (practitionerMissing) {
@@ -372,7 +431,7 @@ function BookingPageContent() {
         <div className="flex flex-col items-center text-center max-w-[500px]">
           <div className="size-[140px] rounded-full bg-[#e0ffed] flex items-center justify-center mb-8">
             <div className="size-[80px] rounded-full bg-accent flex items-center justify-center">
-              <Check className="size-10 text-white" strokeWidth={3} />
+              <Check className="size-10 text-white" strokeWidth={3} aria-hidden="true" />
             </div>
           </div>
           <h1 className="text-[26px] md:text-[30px] font-bold text-black mb-4">
@@ -432,12 +491,21 @@ function BookingPageContent() {
               },
               { label: t("price"), value: `₪${listedPrice}` },
             ]}
+            // Everything the summary needs to come back to this same checkout
+            // — whichever way in the patient takes (log in, verify, Google).
             returnPath={`/practitioners/${practitionerId}/book?${new URLSearchParams({
               ...(selectedDate ? { date: formatDate(selectedDate) } : {}),
               ...(selectedTime ? { time: selectedTime } : {}),
               ...(selectedOfferingId ? { offering: selectedOfferingId } : {}),
+              ...(!selectedOfferingId && selectedDomainId ? { domain: selectedDomainId } : {}),
+              ...(selectedPackageId ? { package: selectedPackageId } : {}),
             }).toString()}`}
-            onAuthenticated={() => setIsSignedIn(true)}
+            onAuthenticated={() => {
+              // Signed in without leaving the page: the summary opens with
+              // what the new session can pay with.
+              setIsSignedIn(true);
+              void loadCheckoutExtras(bookingDomainId, selectedOfferingId, selectedPackageId);
+            }}
           />
         </div>
       </div>
@@ -446,6 +514,7 @@ function BookingPageContent() {
 
   // Order summary screen
   if (step === "summary") {
+    const selectedPackage = usablePackages.find((p) => p.id === selectedPackageId) ?? null;
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-4">
         <div className="w-full max-w-[480px] rounded-[16px] bg-white p-6 shadow-lg">
@@ -497,16 +566,10 @@ function BookingPageContent() {
             <div className="mb-4 rounded-[10px] border border-accent bg-accent/10 p-3">
               <div className="flex items-center justify-between gap-3">
                 <span className="text-right text-[14px] text-black">
-                  {selectedPackageId
-                    ? `${t("payWith")} ${
-                        usablePackages.find((p) => p.id === selectedPackageId)?.packageName
-                      }`
-                    : t("payByCard")}
-                  {selectedPackageId && (
+                  {selectedPackage ? `${t("payWith")} ${selectedPackage.packageName}` : t("payByCard")}
+                  {selectedPackage && (
                     <span className="text-[#9f9f9f] me-1">
-                      (
-                      {usablePackages.find((p) => p.id === selectedPackageId)?.remainingSessions}{" "}
-                      {t("sessionsLeft")})
+                      ({selectedPackage.remainingSessions} {t("sessionsLeft")})
                     </span>
                   )}
                 </span>
@@ -514,6 +577,7 @@ function BookingPageContent() {
                   <button
                     type="button"
                     onClick={() => setShowPackagePicker((v) => !v)}
+                    aria-expanded={showPackagePicker}
                     className="shrink-0 text-[14px] text-primary hover:underline"
                   >
                     {t("changePackage")}
@@ -531,6 +595,7 @@ function BookingPageContent() {
                         setSelectedPackageId(pkg.id);
                         setShowPackagePicker(false);
                       }}
+                      aria-pressed={selectedPackageId === pkg.id}
                       className={`flex items-center justify-between rounded-[8px] border p-2.5 text-[14px] transition-colors ${
                         selectedPackageId === pkg.id
                           ? "border-primary bg-white font-medium text-primary"
@@ -547,6 +612,7 @@ function BookingPageContent() {
                       setSelectedPackageId(null);
                       setShowPackagePicker(false);
                     }}
+                    aria-pressed={selectedPackageId === null}
                     className={`rounded-[8px] border p-2.5 text-right text-[14px] transition-colors ${
                       selectedPackageId === null
                         ? "border-primary bg-white font-medium text-primary"
@@ -560,11 +626,14 @@ function BookingPageContent() {
             </div>
           )}
 
-          {/* Use-credits toggle — only shown when patient has a positive balance
-              and isn't already covering the session with a package */}
+          {/* Wallet credit — QA 2026-09-28: the balance is shown whichever way
+              the session is paid. Paying money, it can be put towards the
+              price; covered by a package, it isn't needed and says it's kept. */}
           {activeCreditBalance > 0 && !selectedPackageId && (
             <button
               type="button"
+              role="checkbox"
+              aria-checked={applyCredits}
               onClick={() => setApplyCredits((v) => !v)}
               className={`w-full flex items-center justify-between rounded-[10px] border p-3 mb-4 transition-colors ${
                 applyCredits
@@ -572,13 +641,17 @@ function BookingPageContent() {
                   : "border-border-input bg-white hover:border-accent/40"
               }`}
             >
-              <span className="text-[14px] text-black text-right">
-                {t("useMyCredits")}
-                <span className="text-[#9f9f9f] me-1">
-                  (₪{activeCreditBalance.toFixed(2)} {t("available")})
+              <span className="flex flex-col items-start gap-0.5 text-start">
+                <span className="text-[14px] text-black">
+                  {t("useMyCredits")}
+                  <span className="text-[#9f9f9f] me-1">
+                    (₪{activeCreditBalance.toFixed(2)} {t("available")})
+                  </span>
                 </span>
+                <span className="text-[12px] text-muted-foreground">{tPlus("useCreditsHint")}</span>
               </span>
               <div
+                aria-hidden="true"
                 className={`size-5 rounded-[6px] border-2 flex items-center justify-center shrink-0 ${
                   applyCredits ? "border-accent bg-accent" : "border-border-input"
                 }`}
@@ -622,7 +695,7 @@ function BookingPageContent() {
 
           {/* P45 — payment methods. Only shown when money actually changes
               hands: a package-covered session has nothing left to pay. */}
-          {!paidWithPackage && total > 0 && (
+          {!nothingToPay && (
             <div className="mb-4 flex flex-col gap-2">
               <span className="text-[14px] text-black">{t("paymentMethod")}</span>
               <div className="grid grid-cols-2 gap-2">
@@ -631,6 +704,7 @@ function BookingPageContent() {
                     key={method.key}
                     type="button"
                     onClick={() => setPaymentMethod(method.key)}
+                    aria-pressed={paymentMethod === method.key}
                     className={`rounded-[10px] border py-2.5 text-[14px] transition-colors ${
                       paymentMethod === method.key
                         ? "border-primary bg-primary/5 font-medium text-primary"
@@ -655,12 +729,13 @@ function BookingPageContent() {
             <Button
               onClick={handleConfirm}
               disabled={isBooking}
+              aria-busy={isBooking}
               className="flex-1 bg-accent text-black h-[48px] text-[16px]"
             >
               {/* P45 — the CTA states the amount, so there's no surprise */}
               {isBooking ? (
                 <Spinner size="sm" />
-              ) : paidWithPackage ? (
+              ) : nothingToPay ? (
                 t("confirmBooking")
               ) : (
                 `${t("confirmAndPay")} — ₪${total}`
@@ -690,10 +765,12 @@ function BookingPageContent() {
           </p>
 
           {/* #12-23 — pick the treatment type, since each carries its own
-              price. Hidden when there's only one: nothing to choose. */}
+              price. Hidden when there's only one: nothing to choose. The
+              therapist's other treatment types aren't offered next to a single
+              priced offering — the booking would go to the offering anyway. */}
           {offerings.length > 1 ? (
-            <div className="mb-5 flex flex-col gap-2">
-              <label className="text-[14px] font-medium text-black">{t("treatmentType")}</label>
+            <div role="group" aria-label={t("treatmentType")} className="mb-5 flex flex-col gap-2">
+              <span className="text-[14px] font-medium text-black">{t("treatmentType")}</span>
               {offerings.map((o) => (
                 <button
                   key={o.id}
@@ -704,6 +781,7 @@ function BookingPageContent() {
                     // A different length can change which times fit.
                     if (selectedDate && o.id !== selectedOfferingId) void loadSlots(selectedDate, o.id);
                   }}
+                  aria-pressed={selectedOfferingId === o.id}
                   className={`flex items-center justify-between rounded-[10px] border px-4 py-3 text-[15px] transition-colors ${
                     selectedOfferingId === o.id
                       ? "border-primary bg-primary/5 font-medium text-primary"
@@ -725,15 +803,21 @@ function BookingPageContent() {
                 </button>
               ))}
             </div>
-          ) : practitioner.domainNames.length > 1 ? (
+          ) : offerings.length === 0 && bookableDomains.length > 1 ? (
             <div className="mb-5">
               <select
-                value={selectedDomain}
-                onChange={(e) => setSelectedDomain(e.target.value)}
+                value={selectedDomainId}
+                aria-label={t("treatmentType")}
+                onChange={(e) => {
+                  const domain = bookableDomains.find((d) => d.id === e.target.value);
+                  if (!domain) return;
+                  setSelectedDomainId(domain.id);
+                  setSelectedDomain(domain.name);
+                }}
                 className="w-full h-[50px] rounded-[10px] border border-border-input bg-white px-3 text-[14px]"
               >
-                {practitioner.domainNames.map((d) => (
-                  <option key={d} value={d}>{d}</option>
+                {bookableDomains.map((d) => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
                 ))}
               </select>
             </div>
@@ -741,15 +825,22 @@ function BookingPageContent() {
 
           {/* Week navigation */}
           <div className="flex items-center justify-between mb-4">
-            <button onClick={() => setWeekOffset((w) => w + 1)} aria-label={tOptions("nextWeek")}>
+            <button
+              type="button"
+              onClick={() => setWeekOffset((w) => w + 1)}
+              aria-label={tOptions("nextWeek")}
+            >
               <ChevronLeft className="size-6 text-black" aria-hidden="true" />
             </button>
-            <span className="text-[14px] text-black">
+            <span className="text-[14px] text-black" aria-live="polite">
               {formatDateDisplay(weekDates[0], locale)} — {formatDateDisplay(weekDates[6], locale)}
             </span>
             <button
+              type="button"
               onClick={() => setWeekOffset((w) => Math.max(w - 1, 0))}
+              disabled={weekOffset === 0}
               aria-label={tOptions("previousWeek")}
+              className="disabled:opacity-30"
             >
               <ChevronRight className="size-6 text-black" aria-hidden="true" />
             </button>
@@ -758,13 +849,21 @@ function BookingPageContent() {
           {/* Day strip */}
           <div className="grid grid-cols-7 gap-1 mb-6">
             {weekDates.map((date, i) => {
-              const isSelected = selectedDate && formatDate(date) === formatDate(selectedDate);
+              const isSelected = Boolean(selectedDate && formatDate(date) === formatDate(selectedDate));
               const isPast = date < new Date(new Date().setHours(0, 0, 0, 0));
               return (
                 <button
                   key={i}
+                  type="button"
                   onClick={() => !isPast && handleDateSelect(date)}
                   disabled={isPast}
+                  aria-pressed={isSelected}
+                  // The cell shows only "Sun" and "5"; read the whole date out.
+                  aria-label={date.toLocaleDateString(dateLocale(locale), {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "long",
+                  })}
                   className={`flex flex-col items-center gap-1 py-2 rounded-[10px] transition-colors ${
                     isSelected
                       ? "bg-[#e0ffed] border border-[#13d464]"
@@ -773,10 +872,13 @@ function BookingPageContent() {
                         : "hover:bg-muted/10"
                   }`}
                 >
-                  <span className="text-[12px] text-black/80">
+                  <span className="text-[12px] text-black/80" aria-hidden="true">
                     {date.toLocaleDateString(dateLocale(locale), { weekday: "short" })}
                   </span>
-                  <span className={`text-[14px] font-medium ${isSelected ? "text-[#13d464]" : "text-black"}`}>
+                  <span
+                    className={`text-[14px] font-medium ${isSelected ? "text-[#13d464]" : "text-black"}`}
+                    aria-hidden="true"
+                  >
                     {date.getDate()}
                   </span>
                 </button>
@@ -798,7 +900,7 @@ function BookingPageContent() {
                   {morningSlots.length > 0 && (
                     <TimeSlotGroup
                       label={t("morning")}
-                      icon={<Sun className="size-5 text-[#f5a623]" />}
+                      icon={<Sun className="size-5 text-[#f5a623]" aria-hidden="true" />}
                       slots={morningSlots}
                       selected={selectedTime}
                       onSelect={setSelectedTime}
@@ -807,7 +909,7 @@ function BookingPageContent() {
                   {afternoonSlots.length > 0 && (
                     <TimeSlotGroup
                       label={t("afternoon")}
-                      icon={<Cloud className="size-5 text-[#f5a623]" />}
+                      icon={<Cloud className="size-5 text-[#f5a623]" aria-hidden="true" />}
                       slots={afternoonSlots}
                       selected={selectedTime}
                       onSelect={setSelectedTime}
@@ -816,7 +918,7 @@ function BookingPageContent() {
                   {eveningSlots.length > 0 && (
                     <TimeSlotGroup
                       label={t("evening")}
-                      icon={<Moon className="size-5 text-[#9f9f9f]" />}
+                      icon={<Moon className="size-5 text-[#9f9f9f]" aria-hidden="true" />}
                       slots={eveningSlots}
                       selected={selectedTime}
                       onSelect={setSelectedTime}
@@ -855,7 +957,7 @@ function TimeSlotGroup({
   onSelect: (time: string) => void;
 }) {
   return (
-    <div>
+    <div role="group" aria-label={label}>
       <div className="flex items-center gap-2 mb-2">
         {icon}
         <span className="text-[14px] text-black">{label}</span>
@@ -864,6 +966,7 @@ function TimeSlotGroup({
         {slots.map((slot) => (
           <button
             key={slot.time}
+            type="button"
             onClick={() => onSelect(slot.time)}
             aria-pressed={selected === slot.time}
             className={`px-4 py-2 rounded-[8px] border text-[14px] transition-colors ${

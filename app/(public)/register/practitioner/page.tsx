@@ -103,7 +103,9 @@ export default function PractitionerRegisterPage() {
       values.phone,
       values.clinicAddresses,
       values.homeVisits,
-      values.gender
+      values.gender,
+      // Sent explicitly; the server records consent only on `true` (PRD §5.2).
+      { acceptedTerms: values.acceptTerms }
     );
 
     if (result.success) {

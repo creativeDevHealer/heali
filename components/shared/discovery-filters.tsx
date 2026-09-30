@@ -19,9 +19,17 @@ interface FilterPackage {
   name: string;
 }
 
+/** PRD §6.2 — an area and the cities listed in it (the seeded areas/cities tables). */
+interface FilterArea {
+  id: string;
+  name: string;
+  cities: string[];
+}
+
 interface DiscoveryFiltersProps {
   domains: FilterDomain[];
   cities: string[];
+  areas?: FilterArea[];
   /** #18.1 — the admin's package catalogue, straight from the DB. */
   packages?: FilterPackage[];
   /** #24 — bounds come from real practitioner prices, not a fixed 0–500. */
@@ -41,6 +49,8 @@ export interface FilterValues {
   search: string;
   domainId: string;
   packageId: string;
+  /** An `areas` row id; "" for every area. */
+  areaId: string;
   city: string;
   gender: string;
   language: string;
@@ -74,6 +84,7 @@ const GENDERS = [
 export function DiscoveryFilters({
   domains,
   cities,
+  areas = [],
   packages = [],
   priceRange,
   onApply,
@@ -87,12 +98,14 @@ export function DiscoveryFilters({
   const tCommon = useTranslations("common");
   const tShared = useTranslations("sharedUi");
   const tLang = useTranslations("sharedUi.languages");
+  const tDiscovery = useTranslations("discoveryPlus");
   const priceFloor = priceRange?.min ?? 0;
   const priceCeiling = priceRange?.max ?? 500;
 
   const [search, setSearch] = useState(initialValues?.search ?? "");
   const [domainId, setDomainId] = useState(initialValues?.domainId ?? "");
   const [packageId, setPackageId] = useState(initialValues?.packageId ?? "");
+  const [areaId, setAreaId] = useState(initialValues?.areaId ?? "");
   const [city, setCity] = useState(initialValues?.city ?? "");
   const [gender, setGender] = useState(initialValues?.gender ?? "");
   const [language, setLanguage] = useState(initialValues?.language ?? "");
@@ -110,16 +123,32 @@ export function DiscoveryFilters({
   const [radiusKm, setRadiusKm] = useState(initialValues?.radiusKm ?? 0);
   // The sidebar and the mobile sheet can both be mounted, so no fixed id.
   const radiusId = useId();
+  const locationId = useId();
 
   // With a radius, the city is only the centre of a circle, so any listed
   // city is a sensible choice — not just the ones a therapist lives in.
-  const cityOptions = useMemo(
-    () =>
-      geoEnabled
-        ? [...new Set([...cities, ...ISRAEL_CITIES])].sort((a, b) => a.localeCompare(b, "he"))
-        : cities,
-    [geoEnabled, cities]
+  // PRD §6.2 — once an area is picked, only the cities listed under it.
+  const areaCities = useMemo(
+    () => areas.find((a) => a.id === areaId)?.cities ?? null,
+    [areas, areaId]
   );
+  const cityOptions = useMemo(() => {
+    const all = geoEnabled
+      ? [...new Set([...cities, ...ISRAEL_CITIES])].sort((a, b) => a.localeCompare(b, "he"))
+      : cities;
+    return areaCities ? all.filter((c) => areaCities.includes(c)) : all;
+  }, [geoEnabled, cities, areaCities]);
+
+  const handleAreaChange = (nextAreaId: string) => {
+    setAreaId(nextAreaId);
+    // A city outside the new area would leave the two filters matching nobody.
+    const nextCities = areas.find((a) => a.id === nextAreaId)?.cities;
+    if (nextCities && city && !nextCities.includes(city)) {
+      setCity("");
+      setRadiusKm(0);
+      setNearMe(false);
+    }
+  };
 
   // #22 — "near my location" opens the location picker, which resolves a
   // geolocation fix to the nearest cities and sets the one the patient picks.
@@ -142,6 +171,7 @@ export function DiscoveryFilters({
       search,
       domainId,
       packageId,
+      areaId,
       city,
       gender,
       language,
@@ -159,6 +189,7 @@ export function DiscoveryFilters({
     setSearch("");
     setDomainId("");
     setPackageId("");
+    setAreaId("");
     setCity("");
     setGender("");
     setLanguage("");
@@ -170,6 +201,7 @@ export function DiscoveryFilters({
       search: "",
       domainId: "",
       packageId: "",
+      areaId: "",
       city: "",
       gender: "",
       language: "",
@@ -248,12 +280,38 @@ export function DiscoveryFilters({
         </div>
       )}
 
-      {/* City / Area */}
-      {/* Area list + city-per-area mapping will be supplied by the client; cities[] is used as a flat fallback for now. */}
+      {/* Area — PRD §6.2: each area is the list of cities in it (seeded
+          areas/cities tables); a therapist matches through any clinic city. */}
+      {areas.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <label className="text-[14px] font-medium text-black" htmlFor={`${locationId}-area`}>
+            {t("byArea")}
+          </label>
+          <div className="relative">
+            <select
+              id={`${locationId}-area`}
+              value={areaId}
+              onChange={(e) => handleAreaChange(e.target.value)}
+              className="w-full h-[50px] rounded-[10px] border border-border-input bg-white px-3 pe-8 text-[14px] appearance-none"
+            >
+              <option value="">{t("all")}</option>
+              {areas.map((a) => (
+                <option key={a.id} value={a.id}>{a.name}</option>
+              ))}
+            </select>
+            <ChevronDown className="absolute top-1/2 end-3 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+          </div>
+        </div>
+      )}
+
+      {/* City — any of a therapist's clinic cities */}
       <div className="flex flex-col gap-2">
-        <label className="text-[14px] font-medium text-black">{t("byArea")}</label>
+        <label className="text-[14px] font-medium text-black" htmlFor={`${locationId}-city`}>
+          {tDiscovery("byCity")}
+        </label>
         <div className="relative">
           <select
+            id={`${locationId}-city`}
             value={city}
             onChange={(e) => {
               setCity(e.target.value);
@@ -313,6 +371,8 @@ export function DiscoveryFilters({
         onSelect={(picked) => {
           setCity(picked);
           setNearMe(true);
+          // "Near me" is its own place; an area picked earlier could exclude it.
+          setAreaId("");
           // "Near me" means around here, not strictly inside one city's limits.
           if (geoEnabled && radiusKm === 0) setRadiusKm(NEAR_ME_DEFAULT_RADIUS_KM);
         }}

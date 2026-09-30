@@ -1,73 +1,194 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { Plus, Search, X } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { ThreeDotsMenu } from "@/components/shared/three-dots-menu";
 import { EmptyState } from "@/components/shared/empty-state";
-import { RichTextEditor } from "@/components/shared/rich-text-editor";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import {
+  ArticleFormDialog,
+  EMPTY_ARTICLE_FORM,
+  type ArticleFormValues,
+} from "@/components/shared/article-form-dialog";
 import { stripHtmlToText } from "@/lib/utils/html-sanitize";
 import { toast } from "sonner";
 import {
   fetchMyArticles,
   createArticle,
+  updateArticle,
   deleteArticle,
   fetchCategories,
+  type ArticleItem,
 } from "./actions";
+
+const QUERY_KEY = ["practitioner-articles"] as const;
+
+type ArticlesData = {
+  articles: ArticleItem[];
+  categories: { id: string; name: string }[];
+};
+
+/** Which form is open: a new article, or an edit of one. */
+type FormState = { mode: "create" } | { mode: "edit"; article: ArticleItem };
 
 export default function PractitionerArticlesPage() {
   const t = useTranslations("practitioner");
+  const tPlus = useTranslations("contentPlus.articles");
   const tCommon = useTranslations("common");
+  const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
-  const [showCreate, setShowCreate] = useState(false);
-
-  // Create form
-  const [newTitle, setNewTitle] = useState("");
-  const [newContent, setNewContent] = useState("");
-  const [newCategoryId, setNewCategoryId] = useState("");
-  const [isCreating, setIsCreating] = useState(false);
+  const [form, setForm] = useState<FormState | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ArticleItem | null>(null);
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["practitioner-articles"],
-    queryFn: async () => {
+    queryKey: QUERY_KEY,
+    queryFn: async (): Promise<ArticlesData> => {
       const [arts, cats] = await Promise.all([fetchMyArticles(), fetchCategories()]);
       return { articles: arts, categories: cats };
     },
   });
 
-  const handleCreate = async () => {
-    if (!newTitle.trim() || !newContent.trim()) {
+  /** Optimistic writes all share this: snapshot, patch the list, roll back on failure. */
+  const patchArticles = async (patch: (articles: ArticleItem[]) => ArticleItem[]) => {
+    await queryClient.cancelQueries({ queryKey: QUERY_KEY });
+    const previous = queryClient.getQueryData<ArticlesData>(QUERY_KEY);
+    queryClient.setQueryData<ArticlesData>(QUERY_KEY, (old) =>
+      old ? { ...old, articles: patch(old.articles) } : old
+    );
+    return { previous };
+  };
+  const rollback = (ctx?: { previous?: ArticlesData }) => {
+    if (ctx?.previous) queryClient.setQueryData(QUERY_KEY, ctx.previous);
+  };
+  const categoryName = (id: string) => data?.categories.find((c) => c.id === id)?.name ?? "";
+
+  const createMutation = useMutation({
+    mutationFn: async (values: ArticleFormValues) => {
+      const result = await createArticle({
+        title: values.title,
+        content: values.content,
+        categoryId: values.categoryId,
+        backgroundImageUrl: values.backgroundImageUrl || null,
+      });
+      if (!result.success) throw new Error(result.error);
+      return result;
+    },
+    onMutate: async (values) => {
+      const ctx = await patchArticles((articles) => [
+        {
+          // Placeholder until the list is re-read with the real row.
+          id: `pending-${Date.now()}`,
+          title: values.title,
+          content: values.content,
+          categoryId: values.categoryId,
+          categoryName: categoryName(values.categoryId),
+          status: "submitted",
+          backgroundImageUrl: values.backgroundImageUrl,
+          createdAt: new Date().toISOString(),
+          isAuthor: true,
+          pendingRevision: null,
+          canHoldRevision: articles[0]?.canHoldRevision ?? false,
+        },
+        ...articles,
+      ]);
+      setForm(null);
+      return ctx;
+    },
+    onError: (err, _values, ctx) => {
+      rollback(ctx);
+      toast.error(err instanceof Error && err.message ? err.message : tCommon("error"));
+    },
+    onSuccess: () => toast.success(t("articles.submittedForApproval")),
+    // The new row's id and slug only exist on the server.
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: QUERY_KEY }),
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: async ({ article, values }: { article: ArticleItem; values: ArticleFormValues }) => {
+      const result = await updateArticle(article.id, {
+        title: values.title,
+        content: values.content,
+        categoryId: values.categoryId,
+        backgroundImageUrl: values.backgroundImageUrl || null,
+      });
+      if (!result.success) throw new Error(result.error);
+      return result;
+    },
+    onMutate: async ({ article, values }) => {
+      const now = new Date().toISOString();
+      const ctx = await patchArticles((articles) =>
+        articles.map((a) => {
+          if (a.id !== article.id) return a;
+          // A live article keeps its published text; the edit waits beside it.
+          if (a.status === "approved" && a.canHoldRevision) {
+            return {
+              ...a,
+              pendingRevision: {
+                title: values.title,
+                content: values.content,
+                categoryId: values.categoryId || null,
+                backgroundImageUrl: values.backgroundImageUrl || null,
+                submittedAt: now,
+              },
+            };
+          }
+          return {
+            ...a,
+            title: values.title,
+            content: values.content,
+            categoryId: values.categoryId,
+            categoryName: categoryName(values.categoryId),
+            backgroundImageUrl: values.backgroundImageUrl,
+            status: "submitted",
+            pendingRevision: null,
+          };
+        })
+      );
+      setForm(null);
+      return ctx;
+    },
+    onError: (err, _vars, ctx) => {
+      rollback(ctx);
+      toast.error(err instanceof Error && err.message ? err.message : tCommon("error"));
+    },
+    onSuccess: (result) => {
+      toast.success(result.mode === "revision" ? tPlus("revisionSubmitted") : tPlus("resubmitted"));
+    },
+    // Before the content migration a live article is hidden and resubmitted
+    // rather than given a revision; re-read this one list to show which.
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: QUERY_KEY }),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const result = await deleteArticle(id);
+      if (!result.success) throw new Error(result.error);
+      return result;
+    },
+    onMutate: async (id) => {
+      setDeleteTarget(null);
+      return patchArticles((articles) => articles.filter((a) => a.id !== id));
+    },
+    onError: (err, _id, ctx) => {
+      rollback(ctx);
+      toast.error(err instanceof Error && err.message ? err.message : tCommon("error"));
+    },
+    onSuccess: () => toast.success(t("articles.deleted")),
+  });
+
+  const handleSubmit = (values: ArticleFormValues) => {
+    if (!values.title.trim() || !stripHtmlToText(values.content).trim()) {
       toast.error(t("articles.validationRequired"));
       return;
     }
-    setIsCreating(true);
-    const result = await createArticle(newTitle, newContent, newCategoryId);
-    if (result.success) {
-      toast.success(t("articles.submittedForApproval"));
-      setShowCreate(false);
-      setNewTitle("");
-      setNewContent("");
-      setNewCategoryId("");
-      void refetch();
-    } else {
-      toast.error(result.error);
-    }
-    setIsCreating(false);
-  };
-
-  const handleDelete = async (id: string) => {
-    const result = await deleteArticle(id);
-    if (result.success) {
-      toast.success(t("articles.deleted"));
-      void refetch();
-    } else {
-      toast.error(result.error);
-    }
+    if (form?.mode === "edit") updateMutation.mutate({ article: form.article, values });
+    else createMutation.mutate(values);
   };
 
   if (isLoading) {
@@ -84,30 +205,42 @@ export default function PractitionerArticlesPage() {
 
   const articles = data.articles;
   const categories = data.categories;
-  const filtered = articles.filter((a) =>
-    !search ||
-      a.title.toLowerCase().includes(search.toLowerCase()) ||
-      a.categoryName.toLowerCase().includes(search.toLowerCase())
-  );
+  const needle = search.trim().toLowerCase();
+  const filtered = articles.filter((a) => {
+    if (!needle) return true;
+    const title = (a.pendingRevision?.title ?? a.title).toLowerCase();
+    return title.includes(needle) || a.categoryName.toLowerCase().includes(needle);
+  });
+
+  /** What the author last wrote: the waiting edit if there is one. */
+  const latest = (a: ArticleItem): ArticleFormValues => ({
+    title: a.pendingRevision?.title ?? a.title,
+    content: a.pendingRevision?.content ?? a.content,
+    categoryId: a.pendingRevision ? a.pendingRevision.categoryId ?? "" : a.categoryId,
+    practitionerId: "",
+    backgroundImageUrl: a.pendingRevision
+      ? a.pendingRevision.backgroundImageUrl ?? ""
+      : a.backgroundImageUrl,
+  });
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-6 md:py-10">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
         <h1 className="text-[28px] md:text-[36px] font-bold text-black">{t("myArticles")}</h1>
-        <Button onClick={() => setShowCreate(true)} className="bg-accent text-black">
+        <Button onClick={() => setForm({ mode: "create" })} className="bg-accent text-black">
           <Plus className="size-4 me-1" /> {t("articles.newArticle")}
         </Button>
       </div>
 
       {/* Search */}
       <div className="relative max-w-[520px] mb-6">
-        <Search className="absolute top-1/2 right-3 -translate-y-1/2 size-[18px] text-muted-foreground" />
+        <Search className="absolute top-1/2 start-3 -translate-y-1/2 size-[18px] text-muted-foreground" />
         <Input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t("articles.searchPlaceholder")}
-          className="pe-10 h-[50px]"
+          className="ps-10 h-[50px]"
         />
       </div>
 
@@ -116,98 +249,93 @@ export default function PractitionerArticlesPage() {
         <EmptyState title={t("articles.emptyTitle")} description={t("articles.emptyDescription")} />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
-          {filtered.map((article) => (
-            <div key={article.id} className="rounded-[16px] border border-border bg-white overflow-hidden shadow-sm">
-              {/* Image */}
-              <div
-                className="h-[140px] bg-muted/20"
-                style={article.backgroundImageUrl ? {
-                  backgroundImage: `url(${article.backgroundImageUrl})`,
-                  backgroundSize: "cover",
-                  backgroundPosition: "center",
-                } : undefined}
-              />
+          {filtered.map((article) => {
+            const shown = latest(article);
+            return (
+              <div key={article.id} className="rounded-[16px] border border-border bg-white overflow-hidden shadow-sm">
+                {/* Image */}
+                <div
+                  className="h-[140px] bg-muted/20"
+                  style={shown.backgroundImageUrl ? {
+                    backgroundImage: `url(${shown.backgroundImageUrl})`,
+                    backgroundSize: "cover",
+                    backgroundPosition: "center",
+                  } : undefined}
+                />
 
-              {/* Body */}
-              <div className="p-3 relative">
-                <div className="absolute top-2 left-2">
-                  <ThreeDotsMenu
-                    items={[
-                      { label: t("articles.edit"), onClick: () => { setNewTitle(article.title); setNewContent(article.content); setShowCreate(true); } },
-                      { label: t("articles.delete"), onClick: () => handleDelete(article.id), destructive: true },
-                    ]}
-                  />
-                </div>
-
-                <div className="flex gap-2 mb-2">
-                  {article.categoryName && (
-                    <span className="text-[11px] px-2 py-0.5 rounded-full border border-muted/30 text-muted-foreground">
-                      {article.categoryName}
-                    </span>
+                {/* Body */}
+                <div className="p-3 relative">
+                  {/* Only the writer edits or deletes (PRD §11.2); an article
+                      an admin attributed to this therapist has no menu. */}
+                  {article.isAuthor && !article.id.startsWith("pending-") && (
+                    <div className="absolute top-2 end-2">
+                      <ThreeDotsMenu
+                        items={[
+                          { label: t("articles.edit"), onClick: () => setForm({ mode: "edit", article }) },
+                          { label: t("articles.delete"), onClick: () => setDeleteTarget(article), destructive: true },
+                        ]}
+                      />
+                    </div>
                   )}
-                  <StatusBadge status={article.status as "submitted" | "approved" | "rejected" | "draft"} />
-                </div>
 
-                <h3 className="text-[15px] font-medium text-black line-clamp-2 mb-1">{article.title}</h3>
-                <p className="text-[13px] font-light text-[#9f9f9f] line-clamp-2">{stripHtmlToText(article.content)}</p>
+                  <div className="flex flex-wrap gap-2 mb-2 pe-8">
+                    {article.categoryName && (
+                      <span className="text-[11px] px-2 py-0.5 rounded-full border border-muted/30 text-muted-foreground">
+                        {article.categoryName}
+                      </span>
+                    )}
+                    <StatusBadge status={article.status as "submitted" | "approved" | "rejected" | "draft"} />
+                    {article.pendingRevision && (
+                      <span className="rounded-full border border-yellow-300 bg-yellow-100 px-2 py-0.5 text-[11px] text-yellow-800">
+                        {tPlus("pendingChangesBadge")}
+                      </span>
+                    )}
+                  </div>
+
+                  <h3 className="text-[15px] font-medium text-black line-clamp-2 mb-1">{shown.title}</h3>
+                  <p className="text-[13px] font-light text-[#9f9f9f] line-clamp-2">{stripHtmlToText(shown.content)}</p>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
-      {/* Create article modal */}
-      {showCreate && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="w-full max-w-[636px] rounded-[20px] bg-white p-6 md:p-8 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-[26px] md:text-[30px] font-bold text-black">{t("articles.createTitle")}</h2>
-              <button type="button" onClick={() => setShowCreate(false)} aria-label={tCommon("close")}>
-                <X className="size-6 text-muted-foreground" aria-hidden />
-              </button>
-            </div>
+      {/* Create / edit */}
+      {form && (
+        <ArticleFormDialog
+          heading={form.mode === "edit" ? tPlus("editTitle") : t("articles.createTitle")}
+          submitLabel={form.mode === "edit" ? tPlus("saveChanges") : t("articles.createButton")}
+          note={
+            form.mode === "edit" && form.article.status === "approved" && form.article.canHoldRevision
+              ? tPlus("editPublishedNote")
+              : undefined
+          }
+          initial={form.mode === "edit" ? latest(form.article) : EMPTY_ARTICLE_FORM}
+          categories={categories}
+          labels={{
+            category: t("articles.categoryLabel"),
+            selectPlaceholder: t("articles.selectPlaceholder"),
+            title: t("articles.titleLabel"),
+            typeHere: t("articles.typeHerePlaceholder"),
+            content: t("articles.contentLabel"),
+          }}
+          isSaving={createMutation.isPending || updateMutation.isPending}
+          onClose={() => setForm(null)}
+          onSubmit={handleSubmit}
+        />
+      )}
 
-            <div className="flex flex-col gap-5">
-              <div className="flex flex-col gap-1">
-                <label className="text-[16px] text-black">{t("articles.categoryLabel")}</label>
-                <select
-                  value={newCategoryId}
-                  onChange={(e) => setNewCategoryId(e.target.value)}
-                  className="h-[50px] rounded-[10px] border border-border-input bg-white px-3 text-[14px]"
-                >
-                  <option value="">{t("articles.selectPlaceholder")}</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <label className="text-[16px] text-black">{t("articles.titleLabel")}</label>
-                <Input
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder={t("articles.typeHerePlaceholder")}
-                />
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <label className="text-[16px] text-black">{t("articles.contentLabel")}</label>
-                {/* No `placeholder` prop — the editor falls back to its own
-                    translated placeholder, which a hardcoded prop would shadow. */}
-                <RichTextEditor value={newContent} onChange={setNewContent} />
-              </div>
-
-              <Button
-                onClick={handleCreate}
-                disabled={isCreating}
-                className="w-full h-[48px] bg-accent text-black text-[16px]"
-              >
-                {isCreating ? <Spinner size="sm" /> : t("articles.createButton")}
-              </Button>
-            </div>
-          </div>
-        </div>
+      {deleteTarget && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && setDeleteTarget(null)}
+          title={tPlus("deleteConfirmTitle")}
+          description={tPlus("deleteConfirmBody", { title: deleteTarget.title })}
+          confirmLabel={t("articles.delete")}
+          destructive
+          onConfirm={() => deleteMutation.mutate(deleteTarget.id)}
+        />
       )}
     </div>
   );

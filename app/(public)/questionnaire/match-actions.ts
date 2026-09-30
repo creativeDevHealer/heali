@@ -5,6 +5,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getLocale } from "next-intl/server";
 import { TAXONOMY_NAME_COLUMNS, localisedNameMap } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
+import { normalizeCityName } from "@/lib/constants/israel-cities";
+import { areaOfCity, fetchAreas, type AreaOption } from "@/lib/search/areas";
+import { practitionerCardsByIds } from "@/lib/search/cards";
+import type { PractitionerCardData } from "@/components/shared/practitioner-card";
 
 export interface AssistantMatch {
   id: string;
@@ -48,33 +52,45 @@ export async function matchPractitioners(
   const supabase = await createClient();
   const admin = createAdminClient();
 
-  // The patient's city is a tiebreaker, exactly as on the results screen.
+  // Where the patient lives is a tiebreaker, exactly as on the results screen:
+  // their city first, then the wider area (PRD §6.2 — match by area/city).
   let patientCity = "";
+  let patientAreaName = "";
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (user) {
     const { data: profile } = await admin
       .from("patient_profiles")
-      .select("city")
+      .select("city, area")
       .eq("user_id", user.id)
       .maybeSingle();
     patientCity = (profile?.city as string) ?? "";
+    patientAreaName = (profile?.area as string) ?? "";
   }
 
-  const [{ data: profiles }, { data: domains }, { data: specialties }] = await Promise.all([
+  const [{ data: profiles }, { data: domains }, { data: specialties }, areas] = await Promise.all([
     admin
       .from("practitioner_profiles")
-      .select("id, display_name, city, price, profile_photo_url, average_rating, total_reviews, domain_ids, specialty_ids")
+      .select("id, display_name, city, clinic_cities, area, price, profile_photo_url, average_rating, total_reviews, domain_ids, specialty_ids")
       .eq("verification_status", "approved")
       .eq("is_publicly_visible", true),
     admin.from("treatment_domains").select(TAXONOMY_NAME_COLUMNS),
     // Specialties only ever feed the haystack below, never the card, so the
     // Hebrew name is all this query needs.
     admin.from("specialties").select("id, name"),
+    patientCity || patientAreaName ? fetchAreas() : Promise.resolve<AreaOption[]>([]),
   ]);
 
   if (!profiles || profiles.length === 0) return [];
+
+  // The patient's area: the one on their profile, else the one the seeded
+  // area table lists their city under. A city no area lists leaves only the
+  // same-city tiebreak.
+  const patientArea =
+    areas.find((a) => a.name === patientAreaName) ?? areaOfCity(areas, patientCity);
+  const areaCities = new Set((patientArea?.cities ?? []).map(normalizeCityName));
+  const homeCity = normalizeCityName(patientCity);
 
   const domainNames = new Map((domains ?? []).map((d) => [d.id as string, d.name as string]));
   const specialtyNames = new Map(
@@ -103,6 +119,11 @@ export async function matchPractitioners(
       haystack.some((name) => name.includes(needle) || needle.includes(name))
     );
 
+    // Every city they work in, not just the first one on the profile.
+    const theirCities = [p.city as string | null, ...((p.clinic_cities as string[] | null) ?? [])]
+      .filter((c): c is string => Boolean(c))
+      .map(normalizeCityName);
+
     return {
       id: p.id as string,
       name: (p.display_name as string) ?? "",
@@ -115,23 +136,123 @@ export async function matchPractitioners(
       profilePhotoUrl: (p.profile_photo_url as string) ?? "",
       matchedOn,
       score: matchedOn.length,
-      sameCity: patientCity !== "" && p.city === patientCity,
+      sameCity: homeCity !== "" && theirCities.includes(homeCity),
+      sameArea:
+        patientArea !== null &&
+        (theirCities.some((c) => areaCities.has(c)) || p.area === patientArea.name),
     };
   });
 
-  // Keyword hits first, then same-city, then rating, then review count. With no
-  // keywords at all every score is 0 and this degrades to the same
-  // rating-ordered list the results screen already showed.
+  // Keyword hits first, then same city, then same area, then rating, then
+  // review count. With no keywords at all every score is 0 and this degrades
+  // to the same rating-ordered list the results screen already showed.
   return scored
     .sort(
       (a, b) =>
         b.score - a.score ||
         Number(b.sameCity) - Number(a.sameCity) ||
+        Number(b.sameArea) - Number(a.sameArea) ||
         b.rating - a.rating ||
         b.reviewCount - a.reviewCount
     )
     .slice(0, limit)
-    .map(({ score: _score, sameCity: _sameCity, ...rest }) => rest);
+    .map(({ score: _score, sameCity: _sameCity, sameArea: _sameArea, ...rest }) => rest);
+}
+
+/** What is kept — the results screen shows four (PRD §8.1: 3–4 matches). */
+const SAVED_MATCH_COUNT = 4;
+
+/**
+ * Assistant keywords arrive from the browser — the URL or session storage —
+ * so they are bounded before they reach the matcher or the database.
+ */
+function cleanKeywords(keywords: unknown): string[] {
+  if (!Array.isArray(keywords)) return [];
+  return [
+    ...new Set(
+      keywords
+        .filter((k): k is string => typeof k === "string")
+        .map((k) => k.trim().slice(0, 80))
+        .filter(Boolean)
+    ),
+  ].slice(0, 40);
+}
+
+export interface RememberMatchesResult {
+  /** False for a guest — the browser keeps the keywords until they sign up. */
+  signedIn: boolean;
+  saved: boolean;
+  /** The saved matches as cards, so the caller can show them without a re-read. */
+  matches: PractitionerCardData[];
+}
+
+/**
+ * Keep a patient's assistant result — PRD §9.1, the "Matched" tab.
+ *
+ * Called when a signed-in patient finishes the assistant, and again right
+ * after a guest who finished it signs up (their keywords wait in the browser
+ * until then). Runs the same ranking the results screen shows and replaces the
+ * patient's previous match. Saving is a convenience: any failure — including
+ * the table not existing yet before its migration — leaves the caller where it
+ * was, with nothing saved.
+ */
+export async function rememberMatches(keywords: string[]): Promise<RememberMatchesResult> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { signedIn: false, saved: false, matches: [] };
+
+  // Only patients have a Matched tab.
+  const { data: account } = await supabase.from("users").select("role").eq("id", user.id).single();
+  if (account?.role !== "patient") return { signedIn: true, saved: false, matches: [] };
+
+  const cleaned = cleanKeywords(keywords);
+  const ranked = await matchPractitioners(cleaned, SAVED_MATCH_COUNT);
+  const ids = ranked.map((m) => m.id);
+
+  const { error } = await createAdminClient()
+    .from("patient_matches")
+    .upsert(
+      {
+        patient_id: user.id,
+        practitioner_ids: ids,
+        keywords: cleaned,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "patient_id" }
+    );
+  if (error) {
+    console.error("[rememberMatches] saving failed:", error.message);
+    return { signedIn: true, saved: false, matches: [] };
+  }
+
+  const locale = (await getLocale()) as Locale;
+  return { signedIn: true, saved: true, matches: await practitionerCardsByIds(ids, locale) };
+}
+
+/**
+ * The signed-in patient's saved matches, best first — the favorites page's
+ * "Matched" tab and the home page's "recommended for you". Re-reads the
+ * profiles each time, so a therapist unpublished since the match drops out.
+ * Empty when there is no saved match (or no table yet).
+ */
+export async function fetchMyMatches(): Promise<PractitionerCardData[]> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return [];
+
+  const { data, error } = await createAdminClient()
+    .from("patient_matches")
+    .select("practitioner_ids")
+    .eq("patient_id", user.id)
+    .maybeSingle();
+  if (error || !data) return [];
+
+  const ids = ((data.practitioner_ids as string[] | null) ?? []).filter(Boolean);
+  return practitionerCardsByIds(ids, (await getLocale()) as Locale);
 }
 
 /**

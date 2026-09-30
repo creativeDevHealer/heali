@@ -1,40 +1,48 @@
 "use client";
 
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { Search, MoreVertical } from "lucide-react";
+import { Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { StatusBadge } from "@/components/shared/status-badge";
-import { ThreeDotsMenu } from "@/components/shared/three-dots-menu";
 import { EmptyState } from "@/components/shared/empty-state";
-import { MinorBookingDetails } from "@/components/shared/minor-booking-details";
-import { toast } from "sonner";
-import { fetchDashboardData, approveBooking, declineBooking } from "../dashboard/actions";
+import { cn } from "@/lib/utils";
+import { fetchDashboardBookings, type DashboardFilters } from "../dashboard/kpi-actions";
+import {
+  useBookingDecisions,
+  useBookingLifecycleActions,
+} from "../dashboard/booking-lifecycle-actions";
+import { DashboardBookingsTable, Pager } from "../dashboard/bookings-table";
+import { DASHBOARD_QUERY_KEY } from "../dashboard/dashboard-cache";
 
+/**
+ * My Patients — UI 18.3. Every booking, newest first, searchable by patient
+ * name and paged on the server. It used to reuse the dashboard's "ten most
+ * recent" list and filter those in the browser, so a patient seen last month
+ * could not be found at all.
+ */
 export default function MyPatientsPage() {
   const t = useTranslations("practitioner");
-  const tOptions = useTranslations("bookingOptions");
   const [search, setSearch] = useState("");
+  const [patient, setPatient] = useState("");
+  const [page, setPage] = useState(1);
+  const decisions = useBookingDecisions();
+  const lifecycleActions = useBookingLifecycleActions();
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["practitioner-dashboard"],
-    queryFn: fetchDashboardData,
+  // The search goes to the server once typing pauses.
+  useEffect(() => {
+    const timer = setTimeout(() => setPatient(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const filters: DashboardFilters = useMemo(() => ({ patient }), [patient]);
+  const { data, isLoading, isError, refetch, isFetching, isPlaceholderData } = useQuery({
+    queryKey: [...DASHBOARD_QUERY_KEY, "bookings", filters, "total", page],
+    queryFn: () => fetchDashboardBookings(filters, "total", page),
+    placeholderData: keepPreviousData,
   });
-
-  const handleApprove = async (id: string) => {
-    const res = await approveBooking(id);
-    if (res.success) { toast.success(t("core.bookingApproved")); void refetch(); }
-    else toast.error(res.error);
-  };
-
-  const handleDecline = async (id: string) => {
-    const res = await declineBooking(id);
-    if (res.success) { toast.success(t("core.bookingDeclined")); void refetch(); }
-    else toast.error(res.error);
-  };
 
   if (isLoading) {
     return <div className="flex min-h-[60vh] items-center justify-center"><Spinner /></div>;
@@ -48,11 +56,6 @@ export default function MyPatientsPage() {
     );
   }
 
-  const bookings = data.recentBookings;
-  const filtered = bookings.filter((b) =>
-    !search || b.patientName.includes(search) || b.domain.includes(search)
-  );
-
   return (
     <div className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-6 md:py-10">
       <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-6">{t("patients.title")}</h1>
@@ -60,81 +63,51 @@ export default function MyPatientsPage() {
       {/* Search */}
       <div className="flex items-center gap-3 mb-6">
         <div className="relative flex-1 max-w-[400px]">
-          <Search className="absolute top-1/2 right-3 -translate-y-1/2 size-[18px] text-muted-foreground" />
+          <Search
+            aria-hidden
+            className="pointer-events-none absolute top-1/2 start-3 -translate-y-1/2 size-[18px] text-muted-foreground"
+          />
           <Input
+            type="search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             placeholder={t("patients.searchPlaceholder")}
-            className="pe-10 h-[50px]"
+            aria-label={t("patients.searchPlaceholder")}
+            className="ps-10 h-[50px]"
           />
         </div>
       </div>
 
-      {filtered.length === 0 ? (
+      {data.rows.length === 0 ? (
         <EmptyState title={t("patients.emptyTitle")} description={t("patients.emptyDescription")} />
       ) : (
-        <div className="rounded-[12px] border border-border bg-white overflow-x-auto">
-          <table className="w-full text-[14px]">
-            <thead>
-              <tr className="border-b border-border text-[13px] text-muted-foreground">
-                <th className="text-right py-3 px-4 font-medium">{t("core.colPatientName")}</th>
-                <th className="text-right py-3 px-4 font-medium">{t("core.colTreatmentType")}</th>
-                <th className="text-right py-3 px-4 font-medium">{t("core.colDate")}</th>
-                <th className="text-right py-3 px-4 font-medium">{t("core.colStatus")}</th>
-                <th className="text-right py-3 px-4 font-medium">{t("patients.colPayments")}</th>
-                <th className="py-3 px-2 w-[40px]"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((b) => {
-                const isPending = ["requested", "pending_approval"].includes(b.status);
-                return (
-                  <tr key={b.id} className="border-b border-border/50 last:border-0">
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-2">
-                        <div className="size-[32px] rounded-full bg-muted/20 flex items-center justify-center text-[12px] font-medium text-muted-foreground shrink-0">
-                          {b.patientName[0]}
-                        </div>
-                        <div className="flex flex-col">
-                          <span className="text-black">{b.patientName}</span>
-                          {/* Terms §4 — booked by a parent/guardian for a minor */}
-                          {b.minor && <MinorBookingDetails minor={b.minor} />}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-[#9f9f9f]">{b.domain}</td>
-                    <td className="py-3 px-4 text-black">
-                      {b.scheduledDate}
-                      {/* Terms §4 — the session length snapshotted at booking */}
-                      {b.durationMinutes && (
-                        <span className="block text-[12px] text-muted-foreground">
-                          {tOptions("minutesValue", { minutes: b.durationMinutes })}
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4">
-                      <StatusBadge status={b.status as "requested" | "confirmed" | "completed" | "canceled" | "declined"} />
-                    </td>
-                    <td className="py-3 px-4 text-black">₪{b.price}</td>
-                    <td className="py-3 px-2">
-                      {isPending ? (
-                        <ThreeDotsMenu
-                          items={[
-                            { label: t("core.approveBooking"), onClick: () => handleApprove(b.id) },
-                            { label: t("core.declineBooking"), onClick: () => handleDecline(b.id), destructive: true },
-                          ]}
-                        />
-                      ) : (
-                        <MoreVertical className="size-4 text-muted-foreground opacity-30" />
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div
+          className={cn(
+            "rounded-[12px] border border-border bg-white p-4",
+            isPlaceholderData && "opacity-60 transition-opacity"
+          )}
+        >
+          <DashboardBookingsTable
+            rows={data.rows}
+            amountLabel={t("patients.colPayments")}
+            showPayout={false}
+            decisions={decisions}
+            lifecycleActions={lifecycleActions}
+          />
+          <Pager
+            page={data.page}
+            pageSize={data.pageSize}
+            total={data.total}
+            onPage={setPage}
+            isFetching={isFetching}
+          />
         </div>
       )}
+
+      {lifecycleActions.dialogs}
     </div>
   );
 }

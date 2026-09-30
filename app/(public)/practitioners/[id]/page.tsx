@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Star, Globe, MessageSquare, Wallet, ArrowRight, Heart, Edit, Trophy, Navigation, ShieldCheck, Sparkles } from "lucide-react";
+import { Star, Globe, MessageSquare, Wallet, ArrowRight, Edit, Trophy, Navigation, ShieldCheck, Sparkles } from "lucide-react";
 import { PractitionerCard, type PractitionerCardData } from "@/components/shared/practitioner-card";
 import { StartConversationButton } from "@/components/messaging/start-conversation-button";
+import { FavoriteButton } from "./favorite-button";
 import { firstNameOf, initialsOf } from "@/lib/utils/names";
 import { generateWazeLink } from "@/lib/utils/calendar-link";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -149,7 +150,7 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
                     <span>{practitioner.city}</span>
                     {practitioner.city && (
                       <a
-                        href={generateWazeLink(practitioner.city)}
+                        href={generateWazeLink(practitioner.navigationAddress || practitioner.city)}
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label={`${t("navigateTo")} ${practitioner.city} — Waze`}
@@ -390,11 +391,8 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
                 {/* Send message — opens or creates a conversation thread */}
                 <StartConversationButton practitionerUserId={practitioner.userId} />
 
-                {/* Save to favorites */}
-                <button className="flex items-center justify-center gap-2 w-full h-[44px] rounded-[8px] bg-[#f4f7f7] text-[16px] text-black">
-                  <Heart className="size-4" />
-                  {t("saveToFavorites")}
-                </button>
+                {/* Save to favorites — PRD §8.2 */}
+                <FavoriteButton practitionerId={id} />
               </div>
 
               {/* Info bullets */}

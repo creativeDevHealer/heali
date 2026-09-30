@@ -19,6 +19,7 @@ import {
 } from "@/lib/validations/auth";
 import { signUpPatient, signInWithGoogle } from "@/app/(public)/auth/actions";
 import { trackEvent } from "@/lib/analytics/events";
+import { rememberReturnPath } from "@/lib/auth/return-path";
 
 const GENDER_OPTIONS = [
   { value: "female", labelKey: "genderFemale" },
@@ -46,12 +47,15 @@ export interface PurchaseSummaryLine {
 export function PurchaseAuthGate({
   summaryTitle,
   summaryLines,
-  /** Where to come back to after email verification. */
   returnPath,
   onAuthenticated,
 }: {
   summaryTitle: string;
   summaryLines: PurchaseSummaryLine[];
+  /**
+   * Where to come back to after email verification, logging in to an existing
+   * account or signing in with Google — the same purchase, ready to pay.
+   */
   returnPath: string;
   onAuthenticated: () => void;
 }) {
@@ -97,12 +101,19 @@ export function PurchaseAuthGate({
     setIsLoading(true);
     setServerError("");
 
-    const result = await signUpPatient(values.fullName, values.email, values.password, {
-      dateOfBirth: values.dateOfBirth,
-      gender: values.gender,
-      city: values.city,
-      phone: values.phone,
-    });
+    const result = await signUpPatient(
+      values.fullName,
+      values.email,
+      values.password,
+      {
+        dateOfBirth: values.dateOfBirth,
+        gender: values.gender,
+        city: values.city,
+        phone: values.phone,
+      },
+      // Sent explicitly; the server records consent only on `true` (PRD §5.2).
+      { acceptedTerms: values.acceptTerms }
+    );
 
     if (!result.success) {
       setServerError(result.error ?? t("unexpectedError"));
@@ -221,6 +232,7 @@ export function PurchaseAuthGate({
                 key={opt.value}
                 type="button"
                 onClick={() => setValue("gender", opt.value, { shouldValidate: true })}
+                aria-pressed={selectedGender === opt.value}
                 className={cn(
                   "flex-1 rounded-[10px] border px-4 py-3 text-[15px] transition-colors",
                   selectedGender === opt.value
@@ -369,6 +381,10 @@ export function PurchaseAuthGate({
             setError("acceptTerms", { message: tValidation("acceptTermsRequired") });
             return;
           }
+          // QA 2026-09-28 — Google always returns to /auth/callback, which
+          // used to land the patient on their home page with the appointment
+          // gone. The callback sends them back here instead.
+          rememberReturnPath(returnPath);
           const result = await signInWithGoogle().catch(() => null);
           if (result?.url) window.location.assign(result.url);
           else setServerError(t("googleError"));

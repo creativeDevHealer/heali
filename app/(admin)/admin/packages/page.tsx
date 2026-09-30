@@ -71,6 +71,7 @@ export default function AdminPackagesPage() {
   const tPanel = useTranslations("adminPanel.packages");
   const tPlus = useTranslations("packagesPlus");
   const tc = useTranslations("common");
+  const tContent = useTranslations("contentPlus.packages");
   const locale = useLocale() as Locale;
   const [showModal, setShowModal] = useState(false);
   // Holds the package being edited; null means the modal is in "create" mode.
@@ -272,11 +273,14 @@ export default function AdminPackagesPage() {
       ...(supportsSpecialties ? { specialty_ids: keptSpecialties } : {}),
       ...(supportsChoice ? { buyer_chooses_scope: scope === "choice" } : {}),
     };
-    const { error } = editingId
-      ? await supabase.from("treatment_packages").update(payload).eq("id", editingId)
-      : await supabase.from("treatment_packages").insert(payload);
+    // `select` on both: an update RLS refuses, or one whose row is gone,
+    // matches nothing and reports no error — it must not read as saved.
+    const { data: saved, error } = editingId
+      ? await supabase.from("treatment_packages").update(payload).eq("id", editingId).select("id")
+      : await supabase.from("treatment_packages").insert(payload).select("id");
 
-    if (error) {
+    if (error || !saved || saved.length === 0) {
+      if (error) console.error("[admin packages] save failed:", error);
       toast.error(editingId ? t("packages.errorUpdate") : t("packages.errorCreate"));
     } else {
       toast.success(editingId ? t("packages.toastUpdated") : t("packages.toastCreated"));
@@ -290,8 +294,21 @@ export default function AdminPackagesPage() {
   const handleDelete = async () => {
     if (!deleteTarget) return;
     const supabase = createClient();
-    await supabase.from("treatment_packages").delete().eq("id", deleteTarget);
-    toast.success(t("packages.toastDeleted")); setDeleteTarget(null); void refetch();
+    // `select` so a delete that matched nothing (already gone, or refused by
+    // RLS, which reports no error) is caught instead of toasted as a success.
+    const { data: deleted, error } = await supabase
+      .from("treatment_packages")
+      .delete()
+      .eq("id", deleteTarget)
+      .select("id");
+    setDeleteTarget(null);
+    if (error || !deleted || deleted.length === 0) {
+      if (error) console.error("[admin packages] delete failed:", error);
+      toast.error(tContent("deleteFailed"));
+      return;
+    }
+    toast.success(t("packages.toastDeleted"));
+    void refetch();
   };
 
   if (isLoading) return <div className="flex min-h-[60vh] items-center justify-center"><Spinner /></div>;

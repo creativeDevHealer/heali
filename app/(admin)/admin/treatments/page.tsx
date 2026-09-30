@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { BookingLifecycleBadge } from "@/components/shared/booking-lifecycle-badge";
+import { fetchBookingLifecycleLabels } from "../booking-lifecycle-actions";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { cn } from "@/lib/utils";
 import type { Locale } from "@/i18n/request";
@@ -70,6 +72,16 @@ export default function AdminTreatmentsPage() {
   const { data: bookings = [], isLoading, isError, refetch } = useQuery({
     queryKey,
     queryFn: fetchAdminTreatments,
+  });
+
+  // The lifecycle label beside each status — expired, late cancellation,
+  // cancelled by the therapist, no-show (Terms §5, §6, §10). Read for the loaded
+  // rows once they're in; a row without one simply shows its status.
+  const bookingIds = bookings.map((b) => b.id);
+  const { data: lifecycleLabels = {} } = useQuery({
+    queryKey: ["admin-booking-lifecycle", bookingIds],
+    queryFn: () => fetchBookingLifecycleLabels(bookingIds),
+    enabled: bookingIds.length > 0,
   });
 
   // Distinct domains for the dropdown — derived from the loaded set so it
@@ -414,7 +426,12 @@ export default function AdminTreatmentsPage() {
                   <td className="py-3 px-4 text-black">{b.practitionerName}</td>
                   <td className="py-3 px-4 text-muted-foreground">{b.domain}</td>
                   <td className="py-3 px-4 text-muted-foreground">{b.scheduledDate}</td>
-                  <td className="py-3 px-4"><StatusBadge status={b.status as "requested" | "confirmed" | "completed" | "canceled" | "declined"} /></td>
+                  <td className="py-3 px-4">
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      <StatusBadge status={b.status as "requested" | "confirmed" | "completed" | "canceled" | "declined"} />
+                      <BookingLifecycleBadge label={lifecycleLabels[b.id]} />
+                    </span>
+                  </td>
                   <td className="py-3 px-4 text-black">₪{b.price}</td>
                   <td className="py-3 px-4">
                     <div className="flex flex-col items-start gap-1">

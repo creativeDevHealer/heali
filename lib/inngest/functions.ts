@@ -1,5 +1,6 @@
 import { inngest } from "./client";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isMissingColumnError } from "@/lib/supabase/schema-errors";
 import { sendEmail } from "@/lib/email/client";
 import { surveyEmail } from "@/lib/email/templates";
 import { adminRequestExpiringEmail, approvalReminderEmail } from "@/lib/email/lifecycle-templates";
@@ -71,8 +72,9 @@ export const sendSurveyAfterScan = inngest.createFunction(
 );
 
 /**
- * Daily reminder for admins about practitioner applications that have
- * been sitting in "submitted" state for more than 3 days.
+ * Daily reminder for admins about practitioner applications that have been
+ * waiting for approval ("submitted" or "pending_approval") for more than 3
+ * days since they were submitted.
  *
  * Triggered by a cron schedule (Inngest "cron" trigger). Inert until
  * Inngest cloud picks up the cron.
@@ -84,11 +86,24 @@ export const practitionerApprovalReminder = inngest.createFunction(
     return await step.run("scan", async () => {
       const admin = createAdminClient();
       const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
-      const { data: stale } = await admin
-        .from("practitioner_profiles")
-        .select("id, user_id, updated_at, users!inner(full_name)")
-        .eq("verification_status", "submitted")
-        .lt("updated_at", threeDaysAgo);
+      // Both waiting states: admin can move a submission on to
+      // "pending_approval", and that therapist is still waiting. The wait is
+      // measured from `submitted_at`, which submitForApproval sets on every
+      // submission; `updated_at` moves with every edit made during review (and
+      // with the treatment-type price trigger), so a therapist could wait for
+      // weeks without ever looking stale. Until db/migrations/2026-10-
+      // practitioner.sql adds the column, the old `updated_at` reading is used.
+      const pendingSince = async (column: "submitted_at" | "updated_at") =>
+        admin
+          .from("practitioner_profiles")
+          .select(`id, user_id, ${column}, users!inner(full_name)`)
+          .in("verification_status", ["submitted", "pending_approval"])
+          .lt(column, threeDaysAgo);
+      let { data: stale, error } = await pendingSince("submitted_at");
+      if (error && isMissingColumnError(error)) {
+        ({ data: stale, error } = await pendingSince("updated_at"));
+      }
+      if (error) console.error("[practitionerApprovalReminder] scan failed:", error);
       if (!stale || stale.length === 0) return { reminded: 0 };
 
       // Notify every admin user via the in-app notifications table.

@@ -7,6 +7,8 @@ import { Star, MapPin, Heart, Trophy, Sparkles } from "lucide-react";
 import type { AvailabilityWindow } from "@/lib/queries/availability-window";
 import { useTranslations } from "next-intl";
 import { firstNameOf, initialsOf } from "@/lib/utils/names";
+import { useFavorites } from "@/lib/mutations/use-favorites";
+import { cn } from "@/lib/utils";
 
 export interface PractitionerCardData {
   id: string;
@@ -33,11 +35,13 @@ const AVAILABILITY_KEYS: Record<AvailabilityWindow, string> = {
   next_week: "availableNextWeek",
 };
 
+// Figma put a "+10" credits figure beside this check. There is no per-therapist
+// credits number behind it, so it was the same invented count on every card
+// (QA 2026-09-28: no hardcoded counts) — only the verified check stays.
 function VerifiedBadge() {
   return (
     <div className="flex items-center gap-[4px]">
-      <span className="text-[12px] font-light text-black leading-none">+10</span>
-      <svg width="21" height="21" viewBox="0 0 21 21" fill="none">
+      <svg width="21" height="21" viewBox="0 0 21 21" fill="none" aria-hidden>
         <circle cx="10.5" cy="10.5" r="10.5" fill="#dcfce7" />
         <circle cx="10.5" cy="10.5" r="5.75" fill="#7de4a8" stroke="white" strokeWidth="0.3" />
         <path d="M8 10.5L9.8 12.3L13 8.7" stroke="white" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
@@ -46,16 +50,54 @@ function VerifiedBadge() {
   );
 }
 
+/**
+ * The heart — PRD §8.2. Reads and writes the shared favorites cache
+ * (lib/mutations/use-favorites.ts), so it shows the patient's real state on
+ * every page and a tap is reflected everywhere at once. Exported for places
+ * that list therapists without the full card (the assistant's results).
+ *
+ * `isFavorite` on the data is only the starting value until the patient's
+ * saved ids have loaded.
+ */
+export function FavoriteHeartButton({
+  practitionerId,
+  initialFavorite = false,
+  className,
+}: {
+  practitionerId: string;
+  initialFavorite?: boolean;
+  className?: string;
+}) {
+  const tSite = useTranslations("sitePlus");
+  const { isFavorite, toggle } = useFavorites();
+  const favorite = isFavorite(practitionerId, initialFavorite);
+
+  return (
+    <button
+      type="button"
+      onClick={() => toggle(practitionerId, favorite)}
+      aria-label={tSite(favorite ? "favorites.remove" : "favorites.add")}
+      aria-pressed={favorite}
+      className={cn(
+        "size-[28px] rounded-full bg-white/80 flex items-center justify-center hover:bg-white transition-colors",
+        className
+      )}
+    >
+      <Heart
+        className={`size-[16px] ${favorite ? "fill-red-500 text-red-500" : "text-muted-foreground"}`}
+      />
+    </button>
+  );
+}
+
 interface PractitionerCardProps {
   practitioner: PractitionerCardData;
-  onToggleFavorite?: (id: string) => void;
   showBookButton?: boolean;
 }
 
-export function PractitionerCard({ practitioner: p, onToggleFavorite, showBookButton = true }: PractitionerCardProps) {
+export function PractitionerCard({ practitioner: p, showBookButton = true }: PractitionerCardProps) {
   const t = useTranslations("practitionerCard");
   const tOptions = useTranslations("bookingOptions");
-  const tSite = useTranslations("sitePlus");
 
   return (
     <div className="flex flex-col w-full h-[408px] shadow-[0px_4px_21px_0px_rgba(0,0,0,0.07)] shrink-0 rounded-[20px] overflow-hidden bg-white">
@@ -107,17 +149,7 @@ export function PractitionerCard({ practitioner: p, onToggleFavorite, showBookBu
           ) : (
             <span />
           )}
-          <button
-            type="button"
-            onClick={() => onToggleFavorite?.(p.id)}
-            aria-label={tSite(p.isFavorite ? "favorites.remove" : "favorites.add")}
-            aria-pressed={Boolean(p.isFavorite)}
-            className="size-[28px] rounded-full bg-white/80 flex items-center justify-center hover:bg-white transition-colors"
-          >
-            <Heart
-              className={`size-[16px] ${p.isFavorite ? "fill-red-500 text-red-500" : "text-muted-foreground"}`}
-            />
-          </button>
+          <FavoriteHeartButton practitionerId={p.id} initialFavorite={Boolean(p.isFavorite)} />
         </div>
       </div>
 

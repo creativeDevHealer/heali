@@ -6,11 +6,22 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { Calendar, Clock, MapPin, Wallet, X, RotateCw, Star } from "lucide-react";
-import { generateWazeLink } from "@/lib/utils/calendar-link";
+import {
+  Calendar,
+  CalendarPlus,
+  Clock,
+  MapPin,
+  Timer,
+  Wallet,
+  X,
+  RotateCw,
+  Star,
+} from "lucide-react";
+import { generateGoogleCalendarLink, generateWazeLink } from "@/lib/utils/calendar-link";
 import { Spinner } from "@/components/ui/spinner";
 import { EmptyState } from "@/components/shared/empty-state";
 import { BookingLifecycleBadge } from "@/components/shared/booking-lifecycle-badge";
+import { MinorBookingDetails } from "@/components/shared/minor-booking-details";
 import { toast } from "sonner";
 import { initialsOf } from "@/lib/utils/names";
 import { fetchMyBookings, cancelBooking, type BookingItem } from "./actions";
@@ -160,7 +171,9 @@ export default function MyTreatmentsPage() {
           {TABS.map((tab) => (
             <button
               key={tab.key}
+              type="button"
               onClick={() => setActiveTab(tab.key)}
+              aria-pressed={activeTab === tab.key}
               className={`flex-1 py-2.5 rounded-[8px] text-[16px] md:text-[18px] tracking-[-0.36px] transition-colors ${
                 activeTab === tab.key
                   ? "bg-accent font-normal text-black"
@@ -210,19 +223,30 @@ export default function MyTreatmentsPage() {
                 <h2 className="text-[22px] font-semibold text-black">
                   {tSurvey("experienceWith", { name: rateTarget.practitionerName })}
                 </h2>
-                <button onClick={() => setRateTarget(null)}><X className="size-5 text-muted-foreground" /></button>
+                <button
+                  type="button"
+                  onClick={() => setRateTarget(null)}
+                  aria-label={tCommon("close")}
+                >
+                  <X className="size-5 text-muted-foreground" aria-hidden="true" />
+                </button>
               </div>
 
               <div className="flex gap-3 mb-6">
                 {[5, 4, 3, 2, 1].map((value) => (
                   <button
                     key={value}
+                    type="button"
                     onClick={() => setRating(value)}
+                    aria-pressed={rating === value}
                     className={`flex flex-col items-center gap-1 flex-1 py-3 rounded-[8px] border transition-colors ${
                       rating === value ? "border-[#f5a623] bg-[#fff8e7]" : "border-[#cddbdb] hover:bg-muted/5"
                     }`}
                   >
-                    <Star className={`size-8 ${rating === value ? "fill-[#f5a623] text-[#f5a623]" : "fill-gray-200 text-gray-200"}`} />
+                    <Star
+                      aria-hidden="true"
+                      className={`size-8 ${rating === value ? "fill-[#f5a623] text-[#f5a623]" : "fill-gray-200 text-gray-200"}`}
+                    />
                     <span className="text-[12px] text-black">
                       {tSurvey(RATING_LABEL_KEYS[value - 1])}
                     </span>
@@ -234,6 +258,7 @@ export default function MyTreatmentsPage() {
                 value={ratingComment}
                 onChange={(e) => setRatingComment(e.target.value)}
                 placeholder={tSurvey("commentPlaceholder")}
+                aria-label={tSurvey("commentPlaceholder")}
                 className="w-full min-h-[120px] rounded-[10px] border border-[#cddbdb] px-3 py-2 text-[14px] resize-none mb-4"
               />
 
@@ -289,6 +314,9 @@ function BookingCard({
   const t = useTranslations("patient.myTreatments");
   const tLife = useTranslations("bookingLifecycle.myTreatments");
   const tBooking = useTranslations("booking");
+  const tPlus = useTranslations("bookingPlus");
+  const tOptions = useTranslations("bookingOptions");
+  const tLabels = useTranslations("actionLabels");
   // The request lapsed or the therapist cancelled — the patient did nothing
   // wrong, so the way forward is someone else for the same treatment.
   const needsAnotherTherapist =
@@ -296,6 +324,26 @@ function BookingCard({
   const discoveryHref = booking.bookingDomainId
     ? `/discovery?domainId=${booking.bookingDomainId}`
     : "/discovery";
+  // PRD §9.4 — "Add to Google Calendar" once the therapist has confirmed it.
+  // A request still waiting on them isn't an appointment yet (the client,
+  // 2026-09: the booked screen stopped offering the calendar for that reason).
+  const calendarLink =
+    tab === "active" && booking.status === "confirmed"
+      ? (() => {
+          const domain = booking.domain || tLabels("treatmentFallback");
+          return generateGoogleCalendarLink({
+            title: tLabels("calendarTitle", { domain, practitioner: booking.practitionerName }),
+            date: booking.scheduledDate,
+            time: booking.scheduledTime,
+            durationMinutes: booking.durationMinutes,
+            location: booking.location || undefined,
+            description: tLabels("calendarDescription", {
+              domain,
+              practitioner: booking.practitionerName,
+            }),
+          });
+        })()
+      : null;
 
   return (
     <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 rounded-[10px] border border-[#cddbdb] bg-white px-4 sm:px-5 py-4">
@@ -350,28 +398,49 @@ function BookingCard({
           <p className="text-[14px] text-[#9f9f9f]">{booking.domain}</p>
           <div className="flex flex-wrap items-center gap-3 text-[13px] text-black">
             <span className="flex items-center gap-1">
-              <Calendar className="size-[16px] text-accent" />
+              <Calendar className="size-[16px] text-accent" aria-hidden="true" />
               {booking.scheduledDate}
             </span>
             <span className="flex items-center gap-1">
-              <Clock className="size-[16px] text-accent" />
+              <Clock className="size-[16px] text-accent" aria-hidden="true" />
               {booking.scheduledTime}
             </span>
-            {/* #49 — the address opens navigation instead of being dead text */}
-            <a
-              href={generateWazeLink(booking.city)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1 underline-offset-2 hover:underline"
-            >
-              <MapPin className="size-[16px] text-accent" />
-              {booking.city}
-            </a>
+            {/* Terms §4 — the session's own length */}
             <span className="flex items-center gap-1">
-              <Wallet className="size-[16px] text-accent" />
-              {t("totalPaid", { price: booking.price })}
+              <Timer className="size-[16px] text-accent" aria-hidden="true" />
+              {tOptions("sessionLengthValue", { minutes: booking.durationMinutes })}
+            </span>
+            {/* #49 / PRD §9.4 — the clinic's address opens navigation */}
+            {booking.location && (
+              <a
+                href={generateWazeLink(booking.location)}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={tPlus("navigateWithWaze", { address: booking.location })}
+                className="flex items-center gap-1 underline-offset-2 hover:underline"
+              >
+                <MapPin className="size-[16px] text-accent" aria-hidden="true" />
+                {booking.location}
+              </a>
+            )}
+            <span className="flex items-center gap-1">
+              <Wallet className="size-[16px] text-accent" aria-hidden="true" />
+              {booking.usesPackage
+                ? tPlus("paidWithPackage")
+                : booking.appliedCredit > 0
+                  ? tPlus("paidWithCredit", {
+                      price: booking.price,
+                      credit: booking.appliedCredit,
+                    })
+                  : t("totalPaid", { price: booking.price })}
             </span>
           </div>
+          {/* Terms §4 — who the session is for, and whether they come alone */}
+          {booking.minor && <MinorBookingDetails minor={booking.minor} className="mt-1" />}
+          {/* Terms §11.1 — the venue's own conditions apply on top of Heali's */}
+          {booking.atSpa && tab === "active" && (
+            <p className="text-[12px] text-[#9A6700]">{tOptions("venueCancellationNote")}</p>
+          )}
         </div>
       </div>
 
@@ -379,6 +448,17 @@ function BookingCard({
       <div className="flex flex-row sm:flex-col gap-2 w-full sm:w-[160px] shrink-0">
         {tab === "active" && (
           <>
+            {calendarLink && (
+              <a
+                href={calendarLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-1.5 flex-1 sm:w-full h-[40px] rounded-[8px] bg-accent text-[14px] text-black"
+              >
+                <CalendarPlus className="size-3.5" aria-hidden="true" />
+                {tPlus("addToCalendar")}
+              </a>
+            )}
             {/* #50 — reschedule through the practitioner's calendar. Hidden
                 once used or inside 24h; the same rules are enforced in
                 rescheduleBooking so this is convenience, not the guard. */}
@@ -387,7 +467,7 @@ function BookingCard({
                 href={`/practitioners/${booking.practitionerId}/book?reschedule=${booking.id}`}
                 className="flex items-center justify-center gap-1.5 flex-1 sm:w-full h-[40px] rounded-[8px] bg-[#f4f7f7] text-[14px] text-black"
               >
-                <Calendar className="size-3.5" />
+                <Calendar className="size-3.5" aria-hidden="true" />
                 {tBooking("reschedule")}
               </Link>
             )}
@@ -395,10 +475,11 @@ function BookingCard({
                 hours of a confirmed one the dialog warns it is charged. */}
             {booking.canCancel && (
               <button
+                type="button"
                 onClick={onCancel}
                 className="flex items-center justify-center gap-1.5 flex-1 sm:w-full h-[40px] rounded-[8px] bg-[#ffe0e2] text-[14px] text-destructive"
               >
-                <X className="size-3.5" />
+                <X className="size-3.5" aria-hidden="true" />
                 {t("cancelTreatment")}
               </button>
             )}
@@ -417,7 +498,7 @@ function BookingCard({
                 onClick={onRate}
                 className="flex items-center justify-center gap-1.5 flex-1 sm:w-full h-[40px] rounded-[8px] bg-accent text-[14px] text-black"
               >
-                <Star className="size-3.5" />
+                <Star className="size-3.5" aria-hidden="true" />
                 {t("rateTreatment")}
               </button>
             )}
@@ -425,7 +506,7 @@ function BookingCard({
               href={`/practitioners/${booking.practitionerId}/book`}
               className="flex items-center justify-center gap-1.5 flex-1 sm:w-full h-[40px] rounded-[8px] bg-primary text-[14px] text-white"
             >
-              <RotateCw className="size-3.5" />
+              <RotateCw className="size-3.5" aria-hidden="true" />
               {t("bookAgain")}
             </Link>
             <StartConversationButton
@@ -440,7 +521,7 @@ function BookingCard({
               href={needsAnotherTherapist ? discoveryHref : "/discovery"}
               className="flex items-center justify-center gap-1.5 flex-1 sm:w-full h-[40px] rounded-[8px] bg-primary text-[14px] text-white"
             >
-              <RotateCw className="size-3.5" />
+              <RotateCw className="size-3.5" aria-hidden="true" />
               {needsAnotherTherapist ? tLife("findAnotherTherapist") : t("bookAgain")}
             </Link>
             {/* Only when a credit was actually issued — the green box the

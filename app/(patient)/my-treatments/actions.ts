@@ -15,6 +15,8 @@ import type { Locale } from "@/i18n/request";
 import { israelWallClockToUtc } from "@/lib/availability/app-time";
 import { checkSessionSlot, patientHasOverlap } from "@/lib/availability/schedule";
 import { sessionMinutes } from "@/lib/availability/duration";
+import { clinicLocation } from "@/lib/utils/calendar-link";
+import type { BookingMinor } from "@/lib/bookings/minor";
 import {
   FREE_CANCELLATION_HOURS,
   deriveLifecycleLabel,
@@ -44,11 +46,25 @@ export interface BookingItem {
   orderNumber: string;
   practitionerName: string;
   practitionerImage: string;
+  /** PRD §9.4 — the treatment type this booking is for, not the therapist's first one. */
   domain: string;
   scheduledDate: string;
   scheduledTime: string;
-  city: string;
+  /**
+   * PRD §9.4 — where the session is: the therapist's clinic address, or their
+   * city when they have none. Waze and the calendar event both use it.
+   */
+  location: string;
+  /** Terms §4 — the length snapshotted when the booking was made. */
+  durationMinutes: number;
+  /** Terms §4 — set when the treatment is for a minor. */
+  minor: BookingMinor | null;
+  /** Terms §11.1 — booked at a spa, whose terms the patient accepted. */
+  atSpa: boolean;
+  /** What was paid in money (after any wallet credit); 0 for a package session. */
   price: number;
+  /** Wallet credit put towards this booking, on top of `price`. */
+  appliedCredit: number;
   status: string;
   /**
    * Terms §10 — the patient may cancel until the session starts. Computed on
@@ -112,6 +128,13 @@ export async function fetchMyBookings(): Promise<{
       domain_id,
       practitioner_id,
       patient_package_id,
+      applied_credit_amount,
+      duration_minutes,
+      for_minor,
+      minor_name,
+      minor_age,
+      guardian_name,
+      spa_terms_accepted_at,
       expired_at,
       late_canceled_at,
       practitioner_canceled_at,
@@ -120,8 +143,8 @@ export async function fetchMyBookings(): Promise<{
       practitioner_profiles!inner (
         user_id,
         city,
+        clinic_addresses,
         profile_photo_url,
-        domain_ids,
         users!inner (
           full_name
         )
@@ -132,11 +155,15 @@ export async function fetchMyBookings(): Promise<{
 
   if (!bookings) return { active: [], completed: [], canceled: [] };
 
-  // Fetch domain names
-  const allDomainIds = [...new Set(bookings.flatMap((b: Record<string, unknown>) => {
-    const profile = b.practitioner_profiles as Record<string, unknown>;
-    return (profile?.domain_ids as string[]) ?? [];
-  }))];
+  // PRD §9.4 — the treatment type the booking was made for. It used to be the
+  // therapist's first domain, which is wrong for anyone offering several.
+  const allDomainIds = [
+    ...new Set(
+      bookings
+        .map((b: Record<string, unknown>) => b.domain_id as string | null)
+        .filter((id): id is string => Boolean(id))
+    ),
+  ];
 
   let domainMap = new Map<string, string>();
   if (allDomainIds.length > 0) {
@@ -186,10 +213,10 @@ export async function fetchMyBookings(): Promise<{
   const mapBooking = (b: Record<string, unknown>): BookingItem => {
     const profile = b.practitioner_profiles as Record<string, unknown>;
     const practUser = profile?.users as { full_name: string };
-    const domainIds = (profile?.domain_ids as string[]) ?? [];
     const isPendingApproval =
       b.status === "requested" || b.status === "pending_practitioner_approval";
     const hours = hoursUntil(b);
+    const usesPackage = Boolean(b.patient_package_id);
 
     return {
       id: b.id as string,
@@ -198,17 +225,29 @@ export async function fetchMyBookings(): Promise<{
       orderNumber: (b.id as string).slice(0, 8).toUpperCase(),
       practitionerName: practUser?.full_name ?? "",
       practitionerImage: (profile?.profile_photo_url as string) ?? "",
-      domain: domainIds.map((id: string) => domainMap.get(id)).filter(Boolean)[0] ?? "",
+      domain: domainMap.get(b.domain_id as string) ?? "",
       scheduledDate: b.scheduled_date as string,
-      scheduledTime: b.scheduled_time as string,
-      city: (profile?.city as string) ?? "",
-      price: Number(b.price_at_booking),
+      scheduledTime: String(b.scheduled_time).slice(0, 5),
+      location: clinicLocation(profile ?? {}),
+      durationMinutes: sessionMinutes(b.duration_minutes),
+      minor: b.for_minor
+        ? {
+            name: (b.minor_name as string) ?? "",
+            age: Number(b.minor_age),
+            guardianName: (b.guardian_name as string) ?? "",
+          }
+        : null,
+      atSpa: Boolean(b.spa_terms_accepted_at),
+      // A package session stores the list price for the therapist's pay, but
+      // the patient paid nothing for it — showing "₪300 paid" was wrong.
+      price: usesPackage ? 0 : Number(b.price_at_booking),
+      appliedCredit: Number(b.applied_credit_amount) || 0,
       status: b.status as string,
       canCancel: hours > 0,
       // Only a session the therapist confirmed is charged for a late
       // cancellation; withdrawing a request still waiting on them never is.
       lateCancel: b.status === "confirmed" && hours > 0 && hours < FREE_CANCELLATION_HOURS,
-      usesPackage: Boolean(b.patient_package_id),
+      usesPackage,
       canReschedule: hours > FREE_CANCELLATION_HOURS && !b.rescheduled_at,
       isPendingApproval,
       approvalDeadline: isPendingApproval
@@ -310,7 +349,11 @@ export async function cancelBooking(
   // Conditioned on the status that was read, too: a request the therapist
   // confirms in the same instant may have just become a late cancellation, and
   // must not be cancelled for free on the strength of the earlier read.
-  const { data: claimed, error: cancelError } = await supabase
+  //
+  // Service role — booking status is the server's to write (see
+  // db/migrations/2026-10-security.sql); the ownership check above still
+  // decides, and the patient filter repeats it on the write itself.
+  const { data: claimed, error: cancelError } = await createAdminClient()
     .from("bookings")
     .update({
       status: "canceled",
@@ -318,6 +361,7 @@ export async function cancelBooking(
       updated_at: new Date().toISOString(),
     })
     .eq("id", bookingId)
+    .eq("patient_id", user.id)
     .eq("status", booking.status)
     .select("id");
   if (cancelError) return { success: false, error: t("bookingCancelFailed") };

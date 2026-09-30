@@ -26,6 +26,19 @@ const LANGUAGE_KEYS: Record<string, string> = Object.fromEntries(
   AVAILABLE_LANGUAGES.map((item) => [item.value, item.key])
 );
 
+/**
+ * A stored language value, labelled in the reader's language. A profile may
+ * hold a language an admin typed in that isn't on the list above; that falls
+ * back to the stored Hebrew so it still renders. Shared with the review step.
+ */
+export function useLanguageLabel() {
+  const tLang = useTranslations("sharedUi.languages");
+  return (lang: string) => {
+    const key = LANGUAGE_KEYS[lang];
+    return key ? tLang(key) : lang;
+  };
+}
+
 interface StepLanguagesProps {
   initialSelected: string[];
   onNext: (languages: string[]) => void;
@@ -36,12 +49,7 @@ export function StepLanguages({ initialSelected, onNext, onBack }: StepLanguages
   const t = useTranslations("onboarding.practitioner");
   const tCommon = useTranslations("common");
   const tLang = useTranslations("sharedUi.languages");
-  // A profile may already hold a language typed in by an admin that is not on the
-  // list above; fall back to the stored Hebrew so it still renders.
-  const labelFor = (lang: string) => {
-    const key = LANGUAGE_KEYS[lang];
-    return key ? tLang(key) : lang;
-  };
+  const labelFor = useLanguageLabel();
   // Hebrew is pre-selected on a Hebrew-first platform; a therapist who works in
   // another language deselects it. Still guarded — at least one is required.
   const [selected, setSelected] = useState<string[]>(

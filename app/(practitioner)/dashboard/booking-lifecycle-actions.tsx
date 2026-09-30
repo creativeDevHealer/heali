@@ -9,29 +9,18 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { TherapistReport } from "@/lib/bookings/lifecycle";
 import {
+  approveBooking,
+  declineBooking,
   practitionerCancelBooking,
   reportBookingOutcome,
   type RecentBooking,
-  type fetchDashboardData,
 } from "./actions";
-
-type DashboardData = Awaited<ReturnType<typeof fetchDashboardData>>;
-
-const QUERY_KEY = ["practitioner-dashboard"];
-
-/** Apply `patch` to one booking wherever the dashboard lists it. */
-function patchBooking(
-  data: DashboardData,
-  bookingId: string,
-  patch: Partial<RecentBooking>
-): DashboardData {
-  return {
-    ...data,
-    recentBookings: data.recentBookings.map((b) => (b.id === bookingId ? { ...b, ...patch } : b)),
-    // Reported or cancelled, it no longer waits for a report.
-    awaitingReport: data.awaitingReport.filter((b) => b.id !== bookingId),
-  };
-}
+import {
+  DASHBOARD_QUERY_KEY,
+  patchBookingEverywhere,
+  restoreSnapshot,
+  type DashboardSnapshot,
+} from "./dashboard-cache";
 
 /**
  * The therapist's side of the booking lifecycle (Terms §6, §10.4; Agreement
@@ -46,15 +35,12 @@ export function useBookingLifecycleActions() {
   const [reportTarget, setReportTarget] = useState<{ booking: RecentBooking; kind: TherapistReport } | null>(null);
   const [cancelTarget, setCancelTarget] = useState<RecentBooking | null>(null);
 
-  const optimistic = async (bookingId: string, patch: Partial<RecentBooking>) => {
-    await queryClient.cancelQueries({ queryKey: QUERY_KEY });
-    const previous = queryClient.getQueryData<DashboardData>(QUERY_KEY);
-    if (previous) queryClient.setQueryData(QUERY_KEY, patchBooking(previous, bookingId, patch));
-    return { previous };
-  };
-  const rollback = (context?: { previous?: DashboardData }) => {
-    if (context?.previous) queryClient.setQueryData(QUERY_KEY, context.previous);
-  };
+  // Reported or cancelled, it no longer waits for a report — wherever it's listed.
+  const optimistic = async (bookingId: string, patch: Partial<RecentBooking>) => ({
+    snapshot: await patchBookingEverywhere(queryClient, bookingId, patch, { awaitingReport: true }),
+  });
+  const rollback = (context?: { snapshot?: DashboardSnapshot }) =>
+    restoreSnapshot(queryClient, context?.snapshot);
 
   const report = useMutation({
     mutationFn: (args: { bookingId: string; kind: TherapistReport; note: string }) =>
@@ -75,7 +61,7 @@ export function useBookingLifecycleActions() {
       toast.success(t("reportSent"));
       setReportTarget(null);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: QUERY_KEY }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: DASHBOARD_QUERY_KEY }),
   });
 
   const cancel = useMutation({
@@ -102,7 +88,7 @@ export function useBookingLifecycleActions() {
       toast.success(t("cancelDone"));
       setCancelTarget(null);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: QUERY_KEY }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: DASHBOARD_QUERY_KEY }),
   });
 
   /** Extra three-dots items for a row — empty when neither action applies. */
@@ -148,6 +134,51 @@ export function useBookingLifecycleActions() {
     menuItemsFor,
     openReport: (booking: RecentBooking, kind: TherapistReport) => setReportTarget({ booking, kind }),
     dialogs,
+  };
+}
+
+/**
+ * Approve or decline a request (Terms §5; Agreement §4.2). The row changes and
+ * leaves the "waiting for your approval" list at once; an error puts it back.
+ * These used to wait for the server and then refetch the whole dashboard.
+ */
+export function useBookingDecisions() {
+  const t = useTranslations("practitioner.core");
+  const tCommon = useTranslations("common");
+  const queryClient = useQueryClient();
+
+  const decide = useMutation({
+    mutationFn: (args: { bookingId: string; approve: boolean }) =>
+      args.approve ? approveBooking(args.bookingId) : declineBooking(args.bookingId),
+    onMutate: async ({ bookingId, approve }) => ({
+      snapshot: await patchBookingEverywhere(
+        queryClient,
+        bookingId,
+        approve ? { status: "confirmed" } : { status: "declined", canCancel: false },
+        { pendingApprovals: true }
+      ),
+    }),
+    onError: (err, _args, context) => {
+      console.error("[bookingDecision]", err);
+      restoreSnapshot(queryClient, context?.snapshot);
+      toast.error(tCommon("error"));
+    },
+    onSuccess: (result, { approve }, context) => {
+      if (!result.success) {
+        restoreSnapshot(queryClient, context?.snapshot);
+        toast.error(result.error ?? tCommon("error"));
+        return;
+      }
+      toast.success(approve ? t("bookingApproved") : t("bookingDeclined"));
+    },
+    // The KPI figures move too; re-read the therapist's booking queries only.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: DASHBOARD_QUERY_KEY }),
+  });
+
+  return {
+    approve: (bookingId: string) => decide.mutate({ bookingId, approve: true }),
+    decline: (bookingId: string) => decide.mutate({ bookingId, approve: false }),
+    isPending: decide.isPending,
   };
 }
 

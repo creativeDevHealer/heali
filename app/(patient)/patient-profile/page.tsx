@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
+import { ISRAEL_CITIES } from "@/lib/constants/israel-cities";
 import { Upload } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { FormField } from "@/components/ui/form-field";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
-import { updatePatientProfile, type PatientProfileUpdate } from "./actions";
+import { changePatientPassword, updatePatientProfile, type PatientProfileUpdate } from "./actions";
 
 interface PatientProfile {
   name: string;
@@ -48,7 +49,6 @@ export default function PatientProfilePage() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [isChangingPw, setIsChangingPw] = useState(false);
 
   const { data: profile, isLoading, isError, refetch } = useQuery({
     queryKey: ["patient-profile"],
@@ -106,7 +106,9 @@ export default function PatientProfilePage() {
         setAvatarUrl(data.url);
         toast.success(t("photoUpdated"));
       } else {
-        toast.error(t("photoUploadFailed"));
+        // The route explains a refused file (type or size) in the reader's
+        // language; anything else falls back to the generic message.
+        toast.error(data.error ?? t("photoUploadFailed"));
       }
     } catch {
       toast.error(t("photoUploadFailed"));
@@ -114,15 +116,29 @@ export default function PatientProfilePage() {
     setIsUploadingAvatar(false);
   };
 
-  const handleChangePassword = async () => {
+  // PRD §12.1 — the current password is verified on the server before the new
+  // one is set (it used to be collected and ignored). Nothing cached depends on
+  // the password, so there is no optimistic state to write or roll back.
+  const changePassword = useMutation({
+    mutationFn: () => changePatientPassword(currentPassword, newPassword),
+    onSuccess: (result) => {
+      if (!result.success) {
+        toast.error(result.error ?? tCommon("error"));
+        return;
+      }
+      toast.success(t("passwordChanged"));
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    },
+    onError: () => toast.error(tCommon("error")),
+  });
+  const isChangingPw = changePassword.isPending;
+
+  const handleChangePassword = () => {
     if (newPassword.length < 8) { toast.error(tErrors("passwordTooShort")); return; }
     if (newPassword !== confirmPassword) { toast.error(tErrors("passwordsDoNotMatch")); return; }
-    setIsChangingPw(true);
-    const supabase = createClient();
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    if (error) toast.error(error.message);
-    else { toast.success(t("passwordChanged")); setCurrentPassword(""); setNewPassword(""); setConfirmPassword(""); }
-    setIsChangingPw(false);
+    changePassword.mutate();
   };
 
   if (isLoading) return <div className="flex min-h-[60vh] items-center justify-center"><Spinner /></div>;
@@ -190,10 +206,18 @@ export default function PatientProfilePage() {
                 <FormField label={tAuth("cityLabel")} htmlFor="patientCity">
                   <Input
                     id="patientCity"
+                    list="patientCityOptions"
+                    autoComplete="off"
                     value={form.city}
                     onChange={(e) => setDraft({ ...form, city: e.target.value })}
                     placeholder={tAuth("typeHerePlaceholder")}
                   />
+                  {/* Suggestions from the fixed list; the server keeps only a listed city. */}
+                  <datalist id="patientCityOptions">
+                    {ISRAEL_CITIES.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
                 </FormField>
                 <FormField label={tAuth("genderLabel")} htmlFor="patientGender">
                   <div className="flex gap-2">

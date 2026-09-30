@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getTranslations } from "next-intl/server";
 import { NextResponse } from "next/server";
+import { checkUploadFile, uploadProblemMessage } from "@/lib/storage/upload-validation";
 
 // PRIVATE bucket — must exist in Supabase with "public: false". Client
 // references contain real patient names and phone numbers, so we never
@@ -22,19 +23,25 @@ export async function POST(request: Request) {
     if (!user) return NextResponse.json({ error: t("notSignedIn") }, { status: 401 });
 
     const formData = await request.formData();
-    const file = formData.get("file") as File | null;
-    if (!file) return NextResponse.json({ error: t("noFileSelected") }, { status: 400 });
+    const entry = formData.get("file");
 
-    const ext = (file.name.split(".").pop() ?? "jpg")
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, "");
-    const path = `${SUBPATH}/${user.id}/${Date.now()}.${ext}`;
-    const buffer = Buffer.from(await file.arrayBuffer());
+    // PRD §12.1 — a PDF or a photo, up to 10 MB, checked from the file's own
+    // bytes; the stored extension and content type come from that check,
+    // never from the name the browser sent.
+    const upload = await checkUploadFile(entry, "document");
+    if (!upload.ok) {
+      return NextResponse.json(
+        { error: await uploadProblemMessage(upload.problem, "document") },
+        { status: upload.problem === "tooLarge" ? 413 : 400 }
+      );
+    }
+
+    const path = `${SUBPATH}/${user.id}/${Date.now()}.${upload.extension}`;
 
     const admin = createAdminClient();
     const { error: uploadError } = await admin.storage
       .from(BUCKET)
-      .upload(path, buffer, { contentType: file.type });
+      .upload(path, upload.buffer, { contentType: upload.contentType });
 
     if (uploadError) {
       console.error("[upload-client-reference] storage upload failed:", uploadError);
@@ -44,7 +51,7 @@ export async function POST(request: Request) {
     // Return the storage PATH — not a public URL. The path is persisted to
     // practitioner_client_references.file_url. Display sites resolve it to a
     // short-lived signed URL via getSignedClientDocumentUrl.
-    return NextResponse.json({ path, name: file.name });
+    return NextResponse.json({ path, name: (entry as File).name.slice(0, 200) });
   } catch (err) {
     console.error("[upload-client-reference] route threw:", err);
     return NextResponse.json({ error: t("fileUploadFailed") }, { status: 500 });

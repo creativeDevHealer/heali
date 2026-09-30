@@ -14,6 +14,7 @@ import { FormField } from "@/components/ui/form-field";
 import { Spinner } from "@/components/ui/spinner";
 import { makeLoginSchema, type LoginValues } from "@/lib/validations/auth";
 import { trackEvent } from "@/lib/analytics/events";
+import { rememberReturnPath } from "@/lib/auth/return-path";
 import { resendEmailOtp, signIn, signInWithGoogle } from "../auth/actions";
 
 function LoginInner() {
@@ -81,6 +82,9 @@ function LoginInner() {
       setError("acceptTerms", { message: tValidation("acceptTermsRequired") });
       return;
     }
+    // Google returns to /auth/callback, not here, so a `?next=` (the checkout
+    // gate's "log in") rides along in a cookie the callback reads.
+    if (nextPath) rememberReturnPath(nextPath);
     // The action hands back Google's address and the browser goes there
     // itself — a redirect thrown from inside the action surfaced here as a
     // failure even when nothing was wrong.

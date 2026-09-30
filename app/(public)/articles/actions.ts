@@ -25,17 +25,39 @@ export interface PublicArticle {
   createdAt: string;
 }
 
+/** Articles per page on /articles. Not exported: a "use server" file exports functions only. */
+const ARTICLES_PAGE_SIZE = 12;
+
+/**
+ * The visitor's search text, made safe to put inside a PostgREST `.or()` filter.
+ *
+ * That filter is a small language of its own — commas separate conditions,
+ * parentheses group them, `%`/`*` are wildcards — so raw text could rewrite the
+ * query (`x%,status.neq.approved` is a condition, not a search). Only letters,
+ * digits, spaces and the few marks that appear in names and Hebrew
+ * abbreviations (hyphen, apostrophe, geresh, gershayim) are kept; everything
+ * else becomes a space. The result is also quoted where it is used.
+ */
+function sanitizeSearch(raw: string | undefined): string {
+  return (raw ?? "")
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{M}\p{N}\s'\u05F3\u05F4-]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+}
+
 export async function fetchPublicArticles(params?: {
   search?: string;
   categoryId?: string;
   page?: number;
   limit?: number;
-}): Promise<{ articles: PublicArticle[]; total: number }> {
+}): Promise<{ articles: PublicArticle[]; total: number; page: number; totalPages: number }> {
   const supabase = await createClient();
   const admin = createAdminClient();
   const locale = (await getLocale()) as Locale;
-  const page = params?.page ?? 1;
-  const limit = params?.limit ?? 12;
+  const limit = Math.min(Math.max(Math.floor(params?.limit ?? ARTICLES_PAGE_SIZE), 1), 48);
+  const page = Math.max(Math.floor(params?.page ?? 1), 1);
   const offset = (page - 1) * limit;
 
   let query = supabase
@@ -47,16 +69,47 @@ export async function fetchPublicArticles(params?: {
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
-  if (params?.categoryId) {
+  // Only a real id reaches the filter; anything else would be a query error.
+  if (params?.categoryId && /^[0-9a-f-]{36}$/i.test(params.categoryId)) {
     query = query.eq("category_id", params.categoryId);
   }
 
-  if (params?.search) {
-    query = query.or(`title.ilike.%${params.search}%,content.ilike.%${params.search}%`);
+  const search = sanitizeSearch(params?.search);
+  if (search) {
+    // PRD §11.1 — search covers the author's name too. Resolved to ids first,
+    // among the authors of published articles only, so a patient who happens to
+    // share the name can't crowd the real authors out of the id list.
+    const { data: published } = await admin.from("articles").select("author_id").eq("status", "approved");
+    const authorIds = [...new Set((published ?? []).map((a) => a.author_id as string).filter(Boolean))];
+    let matchingAuthors: string[] = [];
+    if (authorIds.length > 0) {
+      const { data: authors } = await admin
+        .from("users")
+        .select("id")
+        .in("id", authorIds)
+        .ilike("full_name", `%${search}%`);
+      matchingAuthors = (authors ?? []).map((u) => u.id as string);
+    }
+    const pattern = `"%${search}%"`;
+    query = query.or(
+      [
+        `title.ilike.${pattern}`,
+        `content.ilike.${pattern}`,
+        ...(matchingAuthors.length > 0 ? [`author_id.in.(${matchingAuthors.join(",")})`] : []),
+      ].join(",")
+    );
   }
 
   const { data, count, error } = await query;
-  if (error) return { articles: [], total: 0 };
+  // A page past the end (the list shrank since it was opened) is a range error
+  // in PostgREST, not an empty page — start again from the first one.
+  if (error?.code === "PGRST103" && page > 1) {
+    return fetchPublicArticles({ ...params, page: 1 });
+  }
+  if (error) {
+    console.error("[fetchPublicArticles] query failed:", error);
+    return { articles: [], total: 0, page, totalPages: 0 };
+  }
 
   // Fetch category names
   const catIds = [...new Set((data ?? []).map((a: Record<string, unknown>) => a.category_id as string).filter(Boolean))];
@@ -94,7 +147,8 @@ export async function fetchPublicArticles(params?: {
     };
   });
 
-  return { articles, total: count ?? 0 };
+  const total = count ?? 0;
+  return { articles, total, page, totalPages: Math.ceil(total / limit) };
 }
 
 export async function fetchArticleBySlug(slug: string): Promise<PublicArticle | null> {

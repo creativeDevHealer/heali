@@ -12,6 +12,7 @@ import {
 } from "@/lib/taxonomy/localised";
 import { sessionMinutes } from "@/lib/availability/duration";
 import { trackStateOf } from "@/lib/tracks";
+import { clinicLocation } from "@/lib/utils/calendar-link";
 
 export interface PractitionerProfile {
   id: string;
@@ -22,6 +23,8 @@ export interface PractitionerProfile {
   price: number;
   pricingModel: string;
   city: string;
+  /** PRD §9.4 — the clinic address for Waze ("street, city"), or the city. */
+  navigationAddress: string;
   area: string;
   rating: string;
   reviews: number;
@@ -100,6 +103,7 @@ export async function fetchPractitionerById(id: string): Promise<PractitionerPro
     price: Number(data.price),
     pricingModel: data.pricing_model,
     city: data.city ?? "",
+    navigationAddress: clinicLocation(data),
     area: data.area ?? "",
     rating: `${avgRating.toFixed(1)}/5`,
     reviews: data.total_reviews ?? 0,
