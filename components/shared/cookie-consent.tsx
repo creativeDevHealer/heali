@@ -1,61 +1,87 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 
 const STORAGE_KEY = "heali_cookie_notice";
+/** A year: long enough that a returning visitor is not asked again. */
+const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
-/** Another tab acknowledging the notice closes it here too. */
-function subscribe(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  return () => window.removeEventListener("storage", onChange);
+/**
+ * The choice lives in a cookie first and localStorage second.
+ *
+ * QA, 2026-09-28: the bar came back on every navigation. localStorage alone is
+ * not enough — a browser that blocks it (private mode, strict tracking
+ * settings, an embedded webview) throws on write, so the acknowledgement was
+ * never remembered and the bar reappeared on the next mount.
+ */
+function readChoice(): string | null {
+  if (typeof document === "undefined") return null;
+  const fromCookie = document.cookie
+    .split("; ")
+    .find((row) => row.startsWith(`${STORAGE_KEY}=`));
+  if (fromCookie) return decodeURIComponent(fromCookie.slice(STORAGE_KEY.length + 1));
+  try {
+    return localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
 }
 
-function readAcknowledged(): boolean {
+function writeChoice(choice: "accepted" | "declined") {
+  const secure = window.location.protocol === "https:" ? "; secure" : "";
+  document.cookie = `${STORAGE_KEY}=${choice}; path=/; max-age=${COOKIE_MAX_AGE}; samesite=lax${secure}`;
   try {
-    return localStorage.getItem(STORAGE_KEY) !== null;
+    localStorage.setItem(STORAGE_KEY, choice);
   } catch {
-    // Storage blocked (private mode, strict settings): show the notice, and
-    // the acknowledgement simply isn't remembered.
-    return false;
+    // The cookie above is the one that matters; this is only a fallback.
   }
+  // The storage event never fires in the tab that wrote it, so tell this one.
+  window.dispatchEvent(new Event(CHOICE_EVENT));
+}
+
+const CHOICE_EVENT = "heali:cookie-choice";
+
+function subscribe(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(CHOICE_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(CHOICE_EVENT, onChange);
+  };
 }
 
 /**
  * The cookie notice (client request, 2026-09-16): visitors are told the site
  * uses cookies to understand how it is used, with a link to the privacy
- * policy, and acknowledge it once.
+ * policy, and choose whether to allow the analytics ones.
  *
  * A bar at the bottom rather than a blocking dialog: it never traps keyboard
  * focus or hides the page, which a screen-reader user would have to fight.
- * The choice is remembered in this browser only — nothing is sent anywhere.
+ * The choice stays in this browser — nothing is sent anywhere.
  */
 export function CookieConsent() {
   const t = useTranslations("legal.cookies");
   // The server can't know what this browser stored; it renders nothing, and
   // the first client render decides — so the bar never flashes at someone who
-  // has already acknowledged it.
-  const acknowledged = useSyncExternalStore(subscribe, readAcknowledged, () => true);
-  const [dismissed, setDismissed] = useState(false);
+  // has already answered.
+  const choice = useSyncExternalStore(subscribe, readChoice, () => "accepted");
 
-  const accept = () => {
-    try {
-      localStorage.setItem(STORAGE_KEY, new Date().toISOString());
-    } catch {
-      // Nothing to remember it with — hiding it for this visit is still right.
-    }
-    // Google Consent Mode already defaults analytics on and ads off (see
-    // components/analytics/google-analytics.tsx); this records the choice.
+  const decide = (next: "accepted" | "declined") => {
+    writeChoice(next);
+    // Google Consent Mode (components/analytics/google-analytics.tsx) starts
+    // with ads storage denied; this records what the visitor chose.
     const gtag = (window as unknown as { gtag?: (...args: unknown[]) => void }).gtag;
     if (typeof gtag === "function") {
-      gtag("consent", "update", { analytics_storage: "granted" });
+      gtag("consent", "update", {
+        analytics_storage: next === "accepted" ? "granted" : "denied",
+      });
     }
-    setDismissed(true);
   };
 
-  if (acknowledged || dismissed) return null;
+  if (choice) return null;
 
   return (
     <div
@@ -70,9 +96,12 @@ export function CookieConsent() {
             {t("privacyLink")}
           </Link>
         </p>
-        <Button onClick={accept} className="shrink-0">
-          {t("accept")}
-        </Button>
+        <div className="flex shrink-0 gap-2">
+          <Button onClick={() => decide("accepted")}>{t("accept")}</Button>
+          <Button variant="outline" onClick={() => decide("declined")}>
+            {t("decline")}
+          </Button>
+        </div>
       </div>
     </div>
   );

@@ -28,6 +28,7 @@ export const paymentStatusEnum = pgEnum("payment_status", [
   "failed",
   "refunded",
   "credited",
+  "paid", // covered by a package: no money moved, the therapist is still owed
 ]);
 
 export const reviewStatusEnum = pgEnum("review_status", [

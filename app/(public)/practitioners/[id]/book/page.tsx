@@ -256,8 +256,7 @@ function BookingPageContent() {
   const creditDiscount =
     applyCredits && !paidWithPackage ? Math.min(activeCreditBalance, listedPrice) : 0;
   const priceAfterCredit = Math.max(0, listedPrice - creditDiscount);
-  const vat = Math.round(priceAfterCredit * 0.17);
-  const total = priceAfterCredit + vat;
+  const total = priceAfterCredit;
 
   if (!practitioner) {
     if (practitionerMissing) {
@@ -477,9 +476,8 @@ function BookingPageContent() {
                 <span>{t("creditApplied")}</span>
               </div>
             )}
-            {/* #34 — VAT is no longer broken out; the patient sees one final
-                price. `vat` is still computed above because the total (and the
-                amount sent to the payment provider) includes it. */}
+            {/* #34 — the patient sees one final price: the session price, which
+                is exactly what the payment provider is asked to charge. */}
             {paidWithPackage && (
               <div className="flex justify-between text-[16px] font-medium text-[#13D464]">
                 <span>{t("oneFromPackage")}</span>
