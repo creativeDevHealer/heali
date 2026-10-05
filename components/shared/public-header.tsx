@@ -36,17 +36,20 @@ export function PublicHeader() {
       <div className={cn(PAGE_CONTAINER, "flex h-full items-center justify-between gap-4")}>
 
         {/* RIGHT side in RTL (first in DOM): logo + nav grouped */}
-        <div className="flex min-w-0 items-center gap-6 xl:gap-10 2xl:gap-[60px]">
+        <div className="flex min-w-0 items-center gap-6 xl:gap-6">
           <Logo />
           {/* min-w-0 lets this shrink instead of pushing the auth group off the
               edge; the nav scrolls inside itself if it ever runs out of room. */}
-          <nav className="hidden min-w-0 items-center gap-5 overflow-x-auto xl:flex xl:gap-6 2xl:gap-[40px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {/* Tighter and a size smaller between 1280px and 1536px (client,
+              2026-10-05): at the header's own width the last item used to fall
+              off the edge there. 2xl keeps the roomier original scale. */}
+          <nav className="hidden min-w-0 items-center gap-5 overflow-x-auto xl:flex xl:gap-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {NAV_ITEMS.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "text-[16px] 2xl:text-[18px] text-foreground transition-colors hover:text-primary whitespace-nowrap leading-[1.2]",
+                  "text-[16px] text-foreground transition-colors hover:text-primary whitespace-nowrap leading-[1.2]",
                   pathname.startsWith(item.href) ? "font-medium" : "font-normal"
                 )}
               >
@@ -54,10 +57,13 @@ export function PublicHeader() {
               </Link>
             ))}
             {/* #69 — therapist entry point. Deliberately a text link, not a
-                button, so it doesn't compete with the patient CTAs opposite. */}
+                button, so it doesn't compete with the patient CTAs opposite.
+                It is the longest item in the bar and sits last, so it is the
+                one an overflow cuts off (client, 2026-10-06) — hence the tight
+                spacing around it rather than a shorter wording. */}
             <Link
               href="/for-therapists"
-              className="text-[16px] 2xl:text-[18px] font-normal text-primary underline-offset-4 transition-colors hover:underline whitespace-nowrap leading-[1.2]"
+              className="shrink-0 text-[16px] font-normal text-primary underline-offset-4 transition-colors hover:underline whitespace-nowrap leading-[1.2]"
             >
               {t("joinAsTherapist")}
             </Link>
@@ -65,19 +71,19 @@ export function PublicHeader() {
         </div>
 
         {/* LEFT side in RTL (last in DOM): auth controls, never compressed */}
-        <div className="relative z-[1] hidden shrink-0 items-center gap-[11px] xl:flex">
+        <div className="relative z-[1] hidden shrink-0 items-center gap-2 xl:flex">
           {/* P3/T1 — a visitor who can't read Hebrew meets this header first, so
               the switch has to be here rather than only behind a login. */}
           <LanguageToggle />
           <Link
             href={loginHrefFor(pathname)}
-            className="flex h-[42px] w-[125px] items-center justify-center rounded-full bg-[#7de4a8] text-[16px] text-[#102424] whitespace-nowrap"
+            className="flex h-[42px] w-[104px] items-center justify-center rounded-full bg-[#7de4a8] text-[16px] text-[#102424] whitespace-nowrap"
           >
             {t("login")}
           </Link>
           <Link
             href="/register"
-            className="flex h-[42px] w-[125px] items-center justify-center rounded-full bg-[#f4f7f7] text-[16px] text-[#102424] whitespace-nowrap"
+            className="flex h-[42px] w-[104px] items-center justify-center rounded-full bg-[#f4f7f7] text-[16px] text-[#102424] whitespace-nowrap"
           >
             {t("register")}
           </Link>

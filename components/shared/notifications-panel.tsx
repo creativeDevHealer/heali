@@ -120,11 +120,13 @@ export function NotificationsPanel({ open, onClose, userId, role }: Notification
       case "new_specialty_pending":
         return {
           title: t("newSpecialtyPendingTitle"),
+          // The onboarding action writes `{ specialtyId, name }` — `name` is the
+          // specialty. `specialtyName` is read first for any row written with
+          // the fuller shape; both kinds render. (The comment lives here rather
+          // than inside the call: the i18n checker reads the argument object
+          // literally and a comment between its keys makes it miss one.)
           description: t("newSpecialtyPendingDescription", {
             name: String(payload.practitionerName || t("defaultPractitionerName")),
-            // The onboarding action writes `{ specialtyId, name }` — `name` is
-            // the specialty. `specialtyName` is read first for any row written
-            // with the fuller shape; both kinds render.
             specialty: String(payload.specialtyName || payload.name || ""),
           }),
           href: "/admin/specialties",
