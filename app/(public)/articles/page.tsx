@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { EmptyState } from "@/components/shared/empty-state";
+import { ARTICLE_GRID, PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 import { stripHtmlToText } from "@/lib/utils/html-sanitize";
 import { fetchPublicArticles, fetchArticleCategories, type PublicArticle } from "./actions";
 
@@ -74,14 +75,14 @@ export default function ArticlesPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <div className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-6 md:py-10">
+      <div className={`${PAGE_CONTAINER} ${PAGE_BODY_Y}`}>
         <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-2">{t("title")}</h1>
         <p className="text-[16px] text-muted-foreground mb-6">{t("count", { count: total })}</p>
 
         {/* Filters */}
         <div className="flex flex-col sm:flex-row gap-3 mb-8">
           <div className="relative flex-1 max-w-[400px]">
-            <Search className="absolute top-1/2 start-3 -translate-y-1/2 size-[18px] text-muted-foreground" />
+            <Search className="pointer-events-none absolute top-1/2 start-3 -translate-y-1/2 size-[18px] text-muted-foreground" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -114,7 +115,7 @@ export default function ArticlesPage() {
         )}
 
         {!isLoading && articles.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
+          <div className={ARTICLE_GRID}>
             {articles.map((article) => (
               <ArticleCard key={article.id} article={article} />
             ))}
@@ -183,7 +184,7 @@ function ArticleCard({ article }: { article: PublicArticle }) {
           ) : (
             <div className="w-full h-full bg-gradient-to-br from-primary/20 to-accent/20" />
           )}
-          <div className="absolute bottom-2 right-2 flex gap-1.5">
+          <div className="absolute bottom-2 start-2 flex gap-1.5">
             {article.categoryName && (
               <span className="text-[11px] px-2 py-0.5 rounded-full border border-[#9f9f9f]/40 bg-white/90 text-black">
                 {article.categoryName}

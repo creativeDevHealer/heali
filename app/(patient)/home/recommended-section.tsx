@@ -2,6 +2,7 @@
 
 import { PractitionerCard, type PractitionerCardData } from "@/components/shared/practitioner-card";
 import { useClaimPendingMatches, usePatientMatches } from "@/lib/queries/matches";
+import { CARD_GRID_WITH_SIDEBAR } from "@/components/shared/page-container";
 
 /**
  * "Recommended for you" — the patient's saved assistant matches (PRD §8.1,
@@ -30,7 +31,7 @@ export function RecommendedSection({
   return (
     <section>
       <h2 className="mb-5 text-[20px] font-medium text-black md:text-[22px]">{title}</h2>
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      <div className={CARD_GRID_WITH_SIDEBAR}>
         {items.map((p) => (
           <PractitionerCard key={`recommended-${p.id}`} practitioner={p} />
         ))}

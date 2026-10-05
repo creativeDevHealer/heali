@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useLocale } from "next-intl";
 import {
   searchPractitioners,
@@ -13,6 +13,9 @@ export function usePractitioners(params: PractitionerSearchParams) {
   return useQuery({
     queryKey: ["practitioners", params],
     queryFn: () => searchPractitioners(params),
+    // A new filter or page keeps the current results on screen until the new
+    // ones arrive (client notes 2026-10-04 §6 — no reload-like blink).
+    placeholderData: keepPreviousData,
   });
 }
 

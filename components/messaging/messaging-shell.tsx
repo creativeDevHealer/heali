@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/shared/empty-state";
+import { PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 import { createClient } from "@/lib/supabase/client";
 import {
   fetchConversations,
@@ -26,6 +27,11 @@ interface MessagingShellProps {
    * silently overrides the translated version.
    */
   role: "patient" | "practitioner";
+  /**
+   * The conversation to open on arrival — "send a message" on a therapist's
+   * card or profile lands here with it (client notes 2026-10-04 §4).
+   */
+  initialConversationId?: string | null;
 }
 
 function formatClock(iso: string | null, locale: string): string {
@@ -84,7 +90,7 @@ function upsertSaved(
   return next;
 }
 
-export function MessagingShell({ currentUserId, role }: MessagingShellProps) {
+export function MessagingShell({ currentUserId, role, initialConversationId = null }: MessagingShellProps) {
   const t = useTranslations("messaging");
   const tPlus = useTranslations("practitionerPlus.messaging");
   const locale = useLocale();
@@ -93,7 +99,8 @@ export function MessagingShell({ currentUserId, role }: MessagingShellProps) {
   const resolvedEmptyDescription =
     role === "patient" ? t("emptyDescriptionPatient") : t("emptyDescriptionPractitioner");
   const [conversations, setConversations] = useState<ConversationListItem[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Dropped again below if the list doesn't contain it (not this user's).
+  const [selectedId, setSelectedId] = useState<string | null>(initialConversationId);
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState("");
@@ -115,8 +122,12 @@ export function MessagingShell({ currentUserId, role }: MessagingShellProps) {
     void fetchConversations().then((list) => {
       setConversations(list);
       setIsLoadingConvos(false);
+      // A conversation id from the URL that isn't one of theirs opens nothing.
+      if (initialConversationId && !list.some((c) => c.id === initialConversationId)) {
+        setSelectedId((current) => (current === initialConversationId ? null : current));
+      }
     });
-  }, []);
+  }, [initialConversationId]);
 
   // Realtime: any message INSERT might affect us. Refresh convo list and,
   // if the new message belongs to the open thread, append it locally.
@@ -269,7 +280,7 @@ export function MessagingShell({ currentUserId, role }: MessagingShellProps) {
 
   return (
     <div className="min-h-screen bg-background">
-      <div className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-6 md:py-10">
+      <div className={`${PAGE_CONTAINER} ${PAGE_BODY_Y}`}>
         <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-6">{resolvedTitle}</h1>
 
         <div className="flex h-[600px] rounded-[12px] border border-border bg-white overflow-hidden">
@@ -282,12 +293,12 @@ export function MessagingShell({ currentUserId, role }: MessagingShellProps) {
           >
             <div className="p-3 border-b border-border">
               <div className="relative">
-                <Search className="absolute top-1/2 right-3 -translate-y-1/2 size-4 text-muted-foreground" />
+                <Search className="pointer-events-none absolute top-1/2 start-3 -translate-y-1/2 size-4 text-muted-foreground" />
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={t("searchPlaceholder")}
-                  className="pe-9 h-[40px] text-[14px]"
+                  className="ps-9 h-[40px] text-[14px]"
                 />
               </div>
             </div>

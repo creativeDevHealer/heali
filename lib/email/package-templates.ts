@@ -10,6 +10,20 @@
 
 import { emailDirection, type Locale } from "@/lib/email/locale";
 
+/**
+ * Names and the personal message are typed by the buyer — a signed-out guest
+ * among them — and this mail goes to any address they name, so none of it may
+ * reach the markup as HTML (client notes 2026-10-04 email review).
+ */
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 /** Wrapper direction follows the language — an English mail laid out RTL reads worse than an untranslated one. */
 function shellOpen(locale: Locale) {
   return `<div dir="${emailDirection(locale)}" style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">`;
@@ -34,30 +48,33 @@ export function packageGiftEmail(params: {
   const locale = params.locale ?? "he";
   const he = locale !== "en";
   // An anonymous buyer still needs a grammatical subject in the sentence.
-  const buyer = params.buyerName || (he ? "מישהו" : "someone");
+  const buyerPlain = params.buyerName || (he ? "מישהו" : "someone");
+  const buyer = escapeHtml(buyerPlain);
+  const recipient = escapeHtml(params.recipientName);
+  const packageName = escapeHtml(params.packageName);
   const sessionCount = he
     ? `${params.sessions} טיפולים`
     : `${params.sessions} session${params.sessions === 1 ? "" : "s"}`;
   return {
     subject: he
-      ? `${buyer} שלח/ה לך חבילת טיפולים ב-Heali`
-      : `${buyer} sent you a treatment package on Heali`,
+      ? `${buyerPlain} שלח/ה לך חבילת טיפולים ב-Heali`
+      : `${buyerPlain} sent you a treatment package on Heali`,
     html: `${shellOpen(locale)}
       <h1 style="color: #21544E;">${
         he ? "קיבלת חבילת טיפולים 🎁" : "You have received a treatment package 🎁"
       }</h1>
-      <p>${he ? `שלום ${params.recipientName},` : `Hello ${params.recipientName},`}</p>
+      <p>${he ? `שלום ${recipient},` : `Hello ${recipient},`}</p>
       <p>${
         he
-          ? `<strong>${buyer}</strong> רכש/ה עבורך חבילת <strong>${params.packageName}</strong> — ${sessionCount}.`
-          : `<strong>${buyer}</strong> bought you the <strong>${params.packageName}</strong> package — ${sessionCount}.`
+          ? `<strong>${buyer}</strong> רכש/ה עבורך חבילת <strong>${packageName}</strong> — ${sessionCount}.`
+          : `<strong>${buyer}</strong> bought you the <strong>${packageName}</strong> package — ${sessionCount}.`
       }</p>
       ${
         params.personalMessage
-          ? `<blockquote style="margin:16px 0;padding:12px 16px;border-inline-start:3px solid #7DE4A8;background:#f4f7f7;">${params.personalMessage}</blockquote>`
+          ? `<blockquote style="margin:16px 0;padding:12px 16px;border-inline-start:3px solid #7DE4A8;background:#f4f7f7;">${escapeHtml(params.personalMessage)}</blockquote>`
           : ""
       }
-      <a href="${params.claimLink}" style="display:inline-block;padding:12px 24px;background:#7DE4A8;color:#08190C;border-radius:8px;text-decoration:none;margin-top:16px;">${
+      <a href="${escapeHtml(params.claimLink)}" style="display:inline-block;padding:12px 24px;background:#7DE4A8;color:#08190C;border-radius:8px;text-decoration:none;margin-top:16px;">${
         he ? "קבלת החבילה" : "Claim your package"
       }</a>
       <p style="margin-top:16px;">${

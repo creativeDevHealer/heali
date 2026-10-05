@@ -18,6 +18,7 @@ import {
 } from "@/lib/packages/cancellation";
 import { MAX_FAMILY_MEMBERS, conversionOutcome } from "@/lib/packages/rules";
 import { scopeSnapshot } from "@/lib/packages/scope";
+import { packageOrderNumber } from "@/lib/packages/order-number";
 import {
   notifyAdminsOfCancellationRequest,
   notifyFamilyMemberAdded,
@@ -73,6 +74,8 @@ export interface WalletOwnedPackage {
   scopeLabel: string;
   /** "self" | "gift" | "conversion" | … */
   source: string;
+  /** The order number quoted in the confirmation email (client notes 2026-10-04). */
+  orderNumber: string;
   createdAt: string;
   canceled: boolean;
   /** This package's sessions were converted into that one. */
@@ -269,6 +272,7 @@ export async function fetchWalletPackages(): Promise<WalletPackagesData> {
         pricePerSession: Number(p.price_per_session) || 0,
         scopeLabel: scopeOf(p),
         source: (p.source as string) ?? "",
+        orderNumber: packageOrderNumber({ id, order_number: p.order_number }),
         createdAt: p.created_at as string,
         canceled: Boolean(p.canceled_at),
         convertedToName: convertedTo.get(id) ?? null,

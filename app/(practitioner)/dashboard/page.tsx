@@ -23,6 +23,7 @@ import {
 } from "./booking-lifecycle-actions";
 import { DashboardBookingsTable, PendingApprovalsSection, Pager } from "./bookings-table";
 import { DASHBOARD_QUERY_KEY } from "./dashboard-cache";
+import { PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 
 /** Translation key for the time-of-day greeting, resolved at render time. */
 function getGreetingKey(): string {
@@ -127,7 +128,7 @@ export default function PractitionerDashboardPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-6 md:py-10">
+    <div className={`${PAGE_CONTAINER} ${PAGE_BODY_Y}`}>
       <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-6">
         {t(greetingKey)}, <span className="text-primary">{practitionerName}</span>
       </h1>

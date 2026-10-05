@@ -4473,5 +4473,57 @@
       "saveFailed": "לא הצלחנו לשמור את הפרטים. אפשר לנסות שוב.",
       "notYou": "זה לא החשבון שלך?"
     }
+  },
+  "accountFix": {
+    "emailTaken": "כתובת המייל הזו כבר רשומה ב-Heali.",
+    "emailTakenActions": "אפשר <login>להתחבר</login> או <reset>לאפס סיסמה</reset>.",
+    "codeNotSent": "לא הצלחנו לשלוח את קוד האימות כרגע. לחצו על \"שלח קוד חדש\" כדי לנסות שוב.",
+    "businessSignedInHint": "את/ה מחובר/ת כ-{email} — הארגון יירשם עם החשבון הזה, בלי להירשם מחדש.",
+    "orderNumberLabel": "הזמנה מס׳",
+    "redeemTreatment": "מימוש טיפול",
+    "redeemBannerTitle": "מטפלים שאפשר לממש אצלם את החבילה \"{name}\"",
+    "redeemBannerDetails": "{coverage} · {count, plural, one {נותר טיפול אחד} other {נותרו # טיפולים}}",
+    "redeemBannerUnavailable": "החבילה הזו לא זמינה למימוש בחשבון הזה.",
+    "redeemBannerShowAll": "הצגת כל המטפלים",
+    "heldPackagesTitle": "החבילות שלי",
+    "heldPackagesToWallet": "לארנק",
+    "sessionsLeft": "{count, plural, one {נותר טיפול אחד} other {נותרו # טיפולים}} מתוך {total}"
+  },
+  "discoveryFix": {
+    "ratingsCount": "{count, plural, =0 {אין דירוגים עדיין} one {דירוג אחד} other {# דירוגים}}",
+    "ratingOutOfFive": "דירוג {rating} מתוך 5",
+    "priceFrom": "החל מ-{price}₪",
+    "treatmentsAndPrices": "טיפולים ומחירים",
+    "showFewerReviews": "הצגת פחות תגובות",
+    "reviewsLoadFailed": "לא הצלחנו לטעון את כל התגובות. נסו שוב.",
+    "messagePatientsOnly": "שליחת הודעות למטפלים זמינה לחשבונות מטופלים בלבד",
+    "locating": "מאתרים את המיקום שלך…",
+    "nearCity": "קרוב אליך · {city}",
+    "locationDenied": "הגישה למיקום חסומה בדפדפן. אפשר לאשר אותה בהגדרות האתר, או לבחור עיר מהרשימה."
+  },
+  "layoutPlus": {},
+  "discoveryMore": {
+    "protectedSpace": "מרחב מוגן",
+    "priceRange": "{min}–{max}₪",
+    "moreTags": "+{count}",
+    "moreTagsLabel": "ועוד {count}: {names}",
+    "packageSectionTitle": "מטפלים שאפשר לממש מתוך החבילה \"{name}\"",
+    "packageSectionSeeAll": "לכל המטפלים בחבילה"
+  },
+  "walletMore": {
+    "myPackagesInWallet": "החבילות שלי נמצאות בארנק",
+    "unsubscribeTitle": "הסרה מדיוור של Heali",
+    "unsubscribeBody": "לא נשלח לך יותר מיילים שיווקיים — טיפים לשימוש בחבילה, תזכורות ידידותיות והצעות. מיילים חיוניים על טיפולים, הזמנות ותשלומים ימשיכו להגיע.",
+    "unsubscribeConfirm": "להסרה מהדיוור",
+    "unsubscribedTitle": "הוסרת מהדיוור",
+    "alreadyUnsubscribedTitle": "כבר הוסרת מהדיוור",
+    "unsubscribedBody": "לא נשלח לך יותר מיילים שיווקיים. מיילים על טיפולים, הזמנות ותשלומים ימשיכו להגיע. אפשר לחזור לדיוור בכל עת.",
+    "resubscribe": "חזרה לדיוור",
+    "resubscribedTitle": "חזרת לדיוור",
+    "resubscribedBody": "שמחים שחזרת! נמשיך לשלוח לך טיפים, תזכורות והצעות מדי פעם.",
+    "unsubscribeError": "לא הצלחנו לשמור את הבחירה. אפשר לנסות שוב בעוד רגע.",
+    "invalidLinkTitle": "הקישור לא תקין",
+    "invalidLinkBody": "ייתכן שהקישור נקטע בדרך. אפשר לפתוח אותו שוב ישירות מהמייל, או לפנות אלינו ונסיר אותך מהדיוור.",
+    "backHome": "לדף הבית"
   }
 }

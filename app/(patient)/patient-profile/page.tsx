@@ -6,9 +6,11 @@ import { useTranslations } from "next-intl";
 import { ISRAEL_CITIES } from "@/lib/constants/israel-cities";
 import { Upload } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { FormField } from "@/components/ui/form-field";
+import { PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { changePatientPassword, updatePatientProfile, type PatientProfileUpdate } from "./actions";
@@ -152,8 +154,8 @@ export default function PatientProfilePage() {
   if (!profile) return <div className="flex min-h-[60vh] items-center justify-center text-muted-foreground">{t("notFound")}</div>;
 
   return (
-    <div className="min-h-screen bg-background">
-      <div className="mx-auto max-w-[1100px] px-4 md:px-[50px] py-6 md:py-10">
+    <div className={`min-h-screen bg-background ${PAGE_CONTAINER}`}>
+      <div className={`w-full max-w-[1100px] me-auto ${PAGE_BODY_Y}`}>
         <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-8">{t("title")}</h1>
 
         <div className="flex flex-col lg:flex-row gap-8">
@@ -248,13 +250,13 @@ export default function PatientProfilePage() {
 
               <div className="flex flex-col gap-4 max-w-[400px]">
                 <FormField label={t("currentPassword")} htmlFor="curPw">
-                  <Input id="curPw" type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder={tAuth("typeHerePlaceholder")} />
+                  <PasswordInput id="curPw" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder={tAuth("typeHerePlaceholder")} />
                 </FormField>
                 <FormField label={t("newPassword")} htmlFor="newPw">
-                  <Input id="newPw" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder={tAuth("typeHerePlaceholder")} />
+                  <PasswordInput id="newPw" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder={tAuth("typeHerePlaceholder")} />
                 </FormField>
                 <FormField label={t("confirmNewPassword")} htmlFor="confPw">
-                  <Input id="confPw" type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder={tAuth("typeHerePlaceholder")} />
+                  <PasswordInput id="confPw" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder={tAuth("typeHerePlaceholder")} />
                 </FormField>
 
                 <button

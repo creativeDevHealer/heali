@@ -2,6 +2,7 @@
 
 import { Search, CalendarCheck, Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { PAGE_CONTAINER, SECTION_Y } from "@/components/shared/page-container";
 
 const STEPS = [
   {
@@ -28,7 +29,7 @@ export function HowItWorks() {
   const t = useTranslations("home.howItWorks");
 
   return (
-    <section className="w-full px-4 md:px-[40px] xl:px-[60px] py-10 md:py-16">
+    <section className={`${PAGE_CONTAINER} ${SECTION_Y}`}>
       <div className="mb-8 md:mb-12 text-center">
         <h2 className="text-[24px] md:text-[32px] font-medium text-foreground">
           {t("title")}

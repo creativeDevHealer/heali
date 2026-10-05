@@ -6,6 +6,8 @@ import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { publicSiteUrl } from "@/lib/site-url";
 import { insertUserRow } from "@/lib/auth/orphaned-email";
+import { findAuthUserByEmail, findAuthUserViaProfile } from "@/lib/auth/account-lookup";
+import { queueWelcomeEmail } from "@/lib/auth/welcome-email";
 import { ORG_HOME, isOrgMember } from "@/lib/business/membership";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { SESSION_ONLY_COOKIE } from "@/lib/supabase/session-cookie";
@@ -21,6 +23,12 @@ interface ActionResult {
   error?: string;
   needsVerification?: boolean;
   canResume?: boolean;
+  /**
+   * False when the account was created but its verification code couldn't be
+   * sent — the code screen then says so and points at "send again" instead of
+   * leaving them waiting for a mail that isn't coming (client notes 2026-10-04).
+   */
+  codeSent?: boolean;
 }
 
 /**
@@ -55,14 +63,10 @@ async function recoverOrphanUnconfirmedAuthUser(
   email: string
 ): Promise<boolean> {
   try {
-    // listUsers is paginated; the lowest-pain way to find by email is the
-    // page-1 default which Supabase sorts by created_at desc. Most orphans
-    // sit on the first page; fall back to no-op if not found there.
-    const { data: list } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
-    const lower = email.trim().toLowerCase();
-    const orphan = list?.users?.find(
-      (u) => (u.email ?? "").toLowerCase() === lower
-    );
+    // Found through the users row, then by paging every account — it used to
+    // look at the first 200 only, so past that an abandoned sign-up was
+    // reported as "already registered" forever (client notes 2026-10-04).
+    const orphan = await findAuthUserByEmail(admin, email);
     if (!orphan) return false;
     if (orphan.email_confirmed_at) return false; // genuine confirmed user — don't delete
     // Drop the public.users mirror first (FKs cascade from auth.users delete
@@ -73,6 +77,37 @@ async function recoverOrphanUnconfirmedAuthUser(
   } catch (err) {
     console.error("[recoverOrphanUnconfirmedAuthUser] failed:", err);
     return false;
+  }
+}
+
+export type EmailAvailability = "available" | "taken" | "unknown";
+
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/**
+ * Client notes 2026-10-04 — say an address is already registered as soon as
+ * it's typed (the registration forms check it after a pause), not only once
+ * the whole form has been filled in and sent.
+ *
+ * It tells nothing registration doesn't already: registering with a confirmed
+ * address answers "already registered", and an unconfirmed one is recovered by
+ * registration (recoverOrphanUnconfirmedAuthUser), so it reads as available
+ * here too. Throttled per IP far below what sweeping a list of addresses would
+ * need; throttled or unsure, it answers "unknown" and the form shows nothing —
+ * submitting still gives the definitive answer.
+ */
+export async function checkEmailAvailability(email: string): Promise<{ status: EmailAvailability }> {
+  const address = email.trim();
+  if (address.length > 254 || !EMAIL_SHAPE.test(address)) return { status: "unknown" };
+  const rl = await checkRateLimit({ bucket: "auth-email-check", max: 20, windowSeconds: 300 });
+  if (!rl.success) return { status: "unknown" };
+
+  try {
+    const account = await findAuthUserViaProfile(createAdminClient(), address);
+    return { status: account?.email_confirmed_at ? "taken" : "available" };
+  } catch (err) {
+    console.error("[checkEmailAvailability] lookup failed:", err);
+    return { status: "unknown" };
   }
 }
 
@@ -328,10 +363,12 @@ export async function signUpPatient(
             console.error("[signUpPatient] details after recovery failed:", detailsError);
             return { success: false, error: `DB error: ${detailsError}` };
           }
-          await sendVerificationCode(email, chosenLocale ?? ((await getLocale()) as Locale));
+          const sent = await sendVerificationCode(email, chosenLocale ?? ((await getLocale()) as Locale));
+          if (!sent.success) console.error("[signUpPatient] verification email send failed");
           // Privacy Policy §12.2 — the new contact goes to the CRM. Queued
           // after the response; never affects the sign-up.
           syncLeadToCrm("patient_signup", { email, fullName, phone: details.phone, city: details.city });
+          return { success: true, needsVerification: true, codeSent: sent.success };
         }
         return { success: true, needsVerification: true };
       }
@@ -371,11 +408,13 @@ export async function signUpPatient(
     }
 
     // Best-effort: a failed send doesn't fail the signup — the account exists
-    // and the code screen can send a fresh one.
-    await sendVerificationCode(email, chosenLocale ?? ((await getLocale()) as Locale));
+    // and the code screen can send a fresh one (it is told, via codeSent).
+    const sent = await sendVerificationCode(email, chosenLocale ?? ((await getLocale()) as Locale));
+    if (!sent.success) console.error("[signUpPatient] verification email send failed");
     // Privacy Policy §12.2 — the new contact goes to the CRM. Queued after the
     // response; never affects the sign-up.
     syncLeadToCrm("patient_signup", { email, fullName, phone: details.phone, city: details.city });
+    return { success: true, needsVerification: true, codeSent: sent.success };
   }
 
   return { success: true, needsVerification: true };
@@ -550,6 +589,7 @@ export async function signUpPractitioner(
     // Privacy Policy §12.2 — the new therapist goes to the CRM. Queued after
     // the response; never affects the sign-up.
     syncLeadToCrm("therapist_signup", { email, fullName, phone, city: cities[0] ?? null }, { gender });
+    return { success: true, needsVerification: true, codeSent: sent.success };
   }
 
   return { success: true, needsVerification: true };
@@ -576,13 +616,15 @@ export async function verifyEmailOtp(email: string, token: string): Promise<Acti
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.verifyOtp({ email, token, type: "email" });
+  const { data, error } = await supabase.auth.verifyOtp({ email, token, type: "email" });
   if (error) {
     if (error.message.toLowerCase().includes("expired")) {
       return { success: false, error: t("codeExpired") };
     }
     return { success: false, error: t("codeInvalidOrExpired") };
   }
+  // Client notes 2026-10-04 — the "registration complete" mail, once.
+  if (data.user) queueWelcomeEmail(data.user.id);
   return { success: true };
 }
 
@@ -603,7 +645,7 @@ export async function resendEmailOtp(email: string): Promise<ActionResult> {
   // Written in the language of the page they asked from.
   const sent = await sendVerificationCode(email, (await getLocale()) as Locale);
   if (sent.alreadyVerified) return { success: false, error: t("emailAlreadyVerified") };
-  if (!sent.success) return { success: false, error: t("codeSendFailed") };
+  if (!sent.success) return { success: false, error: t("codeSendFailed"), codeSent: false };
   return { success: true };
 }
 

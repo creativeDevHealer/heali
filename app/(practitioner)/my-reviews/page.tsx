@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { EmptyState } from "@/components/shared/empty-state";
 import { fetchMyReviews } from "./actions";
+import { NARROW_COLUMN, PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 
 /** Dates follow the active UI language, not the Hebrew-first default. */
 function formatReviewDate(iso: string, locale: string) {
@@ -69,7 +70,8 @@ export default function MyReviewsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-[800px] px-4 md:px-[50px] py-6 md:py-10">
+    <div className={`${PAGE_CONTAINER} ${PAGE_BODY_Y}`}>
+      <div className={NARROW_COLUMN}>
       <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-2">
         {t("reviews.title")}
       </h1>
@@ -109,6 +111,7 @@ export default function MyReviewsPage() {
           ))}
         </div>
       )}
+      </div>
     </div>
   );
 }

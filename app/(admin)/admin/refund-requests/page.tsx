@@ -126,7 +126,7 @@ export default function AdminRefundRequestsPage() {
                     {r.patientEmail} · {formatDate(r.createdAt)}
                   </p>
                 </div>
-                <div className="text-left shrink-0">
+                <div className="text-end shrink-0">
                   <span className="text-[22px] font-bold text-black">
                     ₪{r.amount.toFixed(2)}
                   </span>

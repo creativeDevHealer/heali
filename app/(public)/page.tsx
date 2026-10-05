@@ -2,6 +2,7 @@ import { getLocale } from "next-intl/server";
 import type { Locale } from "@/i18n/request";
 import { fetchSiteCopy } from "@/lib/settings/site-copy";
 import { searchPractitioners } from "./discovery/actions";
+import { cardFromListItem } from "@/lib/search/card-data";
 import { Hero } from "./_sections/hero";
 import { DomainsCarousel } from "./_sections/domains-carousel";
 import { HowItWorks } from "./_sections/how-it-works";
@@ -13,6 +14,8 @@ import { Newsletter } from "./_sections/newsletter";
 import { Testimonials } from "./_sections/testimonials";
 import { fetchPublishedTestimonials } from "./_sections/testimonials-data";
 import { fetchGoogleReviews } from "@/lib/maps/google-reviews";
+import { fetchPublicArticles } from "./articles/actions";
+import { stripHtmlToText } from "@/lib/utils/html-sanitize";
 
 export default async function HomePage() {
   // Admin requirements 2026-09 — texts edited in /admin/site-content; any not
@@ -22,9 +25,13 @@ export default async function HomePage() {
   const featured = await searchPractitioners({ limit: 8 });
   // Section 6.8 — real Google reviews (QA 2026-09-28 §5) and approved patient
   // testimonials (client notes 2026-09-28 §3). Either may be empty.
-  const [googleReviews, testimonials] = await Promise.all([
+  // Client notes 2026-10-04 §2 — the articles row shows real published
+  // articles, each opening its own page (it was three placeholders that all
+  // led to the list).
+  const [googleReviews, testimonials, latestArticles] = await Promise.all([
     fetchGoogleReviews((await getLocale()) as Locale),
     fetchPublishedTestimonials(),
+    fetchPublicArticles({ limit: 3 }),
   ]);
 
   return (
@@ -42,20 +49,7 @@ export default async function HomePage() {
       <PractitionersGrid
         copy={copy}
         total={featured.total}
-        practitioners={featured.practitioners.map((p) => ({
-          id: p.id,
-          name: p.name,
-          domain: p.domainNames[0] ?? "",
-          price: p.price,
-          city: p.city,
-          rating: p.rating,
-          reviews: p.reviews,
-          availability: p.availability,
-          isRecommended: p.isRecommended,
-          isSpa: p.isSpa,
-          bio: p.bio,
-          image: p.image,
-        }))}
+        practitioners={featured.practitioners.map((p) => cardFromListItem(p))}
       />
 
       {/* Section 6.6 — Treatment Packages Teaser */}
@@ -69,7 +63,18 @@ export default async function HomePage() {
       <Testimonials google={googleReviews} testimonials={testimonials} />
 
       {/* Section 6.9 — Articles Teaser */}
-      <ArticlesTeaser />
+      <ArticlesTeaser
+        articles={latestArticles.articles.map((a) => ({
+          id: a.id,
+          slug: a.slug,
+          title: a.title,
+          excerpt: stripHtmlToText(a.content).slice(0, 220),
+          categoryName: a.categoryName,
+          authorName: a.authorName,
+          createdAt: a.createdAt,
+          image: a.backgroundImageUrl,
+        }))}
+      />
 
       {/* Section 6.10 — FAQ */}
       <Faq />

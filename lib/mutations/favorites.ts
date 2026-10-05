@@ -10,6 +10,11 @@ interface ActionResult {
   success: boolean;
   error?: string;
   isFavorite?: boolean;
+  /**
+   * Why it was refused, for the heart to act on (client notes 2026-10-04 §5):
+   * signed out → log in and come back; any account but a patient → a notice.
+   */
+  code?: "unauthenticated" | "not_patient";
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -32,14 +37,18 @@ export async function setFavorite(
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) return { success: false, error: t("notSignedIn") };
+  if (!user) return { success: false, code: "unauthenticated", error: t("notSignedIn") };
   if (!UUID.test(practitionerId)) return { success: false, error: t("practitionerNotFound") };
 
   // Favorites are the patient's list; a therapist or admin account has no
   // favorites page to find them on again.
   const { data: account } = await supabase.from("users").select("role").eq("id", user.id).single();
   if (account?.role !== "patient") {
-    return { success: false, error: (await getTranslations("discoveryPlus"))("favoritesPatientsOnly") };
+    return {
+      success: false,
+      code: "not_patient",
+      error: (await getTranslations("discoveryPlus"))("favoritesPatientsOnly"),
+    };
   }
 
   if (!favorite) {

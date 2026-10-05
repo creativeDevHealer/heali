@@ -3,6 +3,7 @@
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Gift, Wallet } from "lucide-react";
 import { AuthLayout } from "@/components/shared/auth-layout";
 import { Button } from "@/components/ui/button";
@@ -15,8 +16,9 @@ import { useTranslations } from "next-intl";
  * Package gift claim — patient notes P63 and P64.
  *
  * Mirrors the B2B claim page: readable signed-out, both auth paths carry
- * `?next=` back here, and a successful claim lands on the packages wallet so
- * the recipient immediately sees what they got.
+ * `?next=` back here, and a successful claim lands in the wallet — where "my
+ * packages" lives since client notes 2026-10-04 (part 3) — so the recipient
+ * immediately sees what they got.
  */
 export default function ClaimPackageGiftPage({
   params,
@@ -25,6 +27,7 @@ export default function ClaimPackageGiftPage({
 }) {
   const { token } = use(params);
   const router = useRouter();
+  const queryClient = useQueryClient();
   const t = useTranslations("gift");
 
   const [preview, setPreview] = useState<PackageGiftPreview | null>(null);
@@ -52,8 +55,12 @@ export default function ClaimPackageGiftPage({
     setError("");
     const result = await claimPackageGift(token);
     setIsClaiming(false);
-    if (result.success) router.push("/packages?tab=mine");
-    else setError(result.error ?? t("error"));
+    if (result.success) {
+      // The wallet's cached copy predates the claim.
+      void queryClient.invalidateQueries({ queryKey: ["wallet"] });
+      void queryClient.invalidateQueries({ queryKey: ["wallet-packages"] });
+      router.push("/wallet");
+    } else setError(result.error ?? t("error"));
   };
 
   if (isLoading) {
@@ -125,7 +132,7 @@ export default function ClaimPackageGiftPage({
               {t("alreadyClaimed")}
             </p>
             <Button
-              onClick={() => router.push("/packages?tab=mine")}
+              onClick={() => router.push("/wallet")}
               className="w-full max-w-[320px]"
             >
               <Wallet className="size-4" />

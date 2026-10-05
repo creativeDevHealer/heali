@@ -58,13 +58,14 @@ export function EmployeePicker({
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-3">
         <div className="relative min-w-[200px] flex-1">
-          {/* Icon sits on the visual right, so the input is padded on that side */}
-          <Search className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          {/* Icon at the reading start (the visual right in Hebrew), and the
+              input padded on that same side */}
+          <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("searchPlaceholder")}
-            className="pe-9"
+            className="ps-9"
           />
         </div>
         <select

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { loginHrefFor } from "@/lib/auth/return-path";
 import { cn } from "@/lib/utils";
+import { PAGE_CONTAINER } from "@/components/shared/page-container";
 import { Logo } from "@/components/shared/logo";
 import { MobileNav } from "@/components/shared/mobile-nav";
 import { LanguageToggle } from "@/components/shared/language-toggle";
@@ -27,12 +28,12 @@ export function PublicHeader() {
 
   return (
     <header className="sticky top-0 z-50 h-[80px] w-full bg-white">
-      {/* Full width: no max-width and no mx-auto, so the only thing setting the
-          side spacing is this element's own padding and the two edges are equal
-          by construction. The previous centred container grew with its content —
-          once the nav outran it, the overflow ate one margin and left the other,
-          which is what made the header look off-centre. */}
-      <div className="flex h-full w-full items-center justify-between gap-4 px-4 md:px-[40px] xl:px-[60px]">
+      {/* The site-wide page container (client notes 2026-10-04 §6), so the
+          logo lines up with every page's content. It is `w-full` up to its max
+          width, so it never grows with its content — an older centred container
+          did, and once the nav outran it the overflow ate one margin and left
+          the other, which is what made the header look off-centre. */}
+      <div className={cn(PAGE_CONTAINER, "flex h-full items-center justify-between gap-4")}>
 
         {/* RIGHT side in RTL (first in DOM): logo + nav grouped */}
         <div className="flex min-w-0 items-center gap-6 xl:gap-10 2xl:gap-[60px]">

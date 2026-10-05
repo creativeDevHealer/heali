@@ -7,6 +7,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { fetchArticleBySlug } from "../actions";
 import { createClient } from "@/lib/supabase/server";
 import { sanitizeArticleHtml, stripHtmlToText } from "@/lib/utils/html-sanitize";
+import { NARROW_COLUMN, PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -50,15 +51,17 @@ export default async function ArticleDetailPage({ params }: PageProps) {
   });
 
   return (
-    <div className="min-h-screen bg-background">
-      <div className="mx-auto max-w-[800px] px-4 md:px-[30px] py-6 md:py-10">
+    // The outer element has the body's own background, so it can be the page
+    // container and the inner one the start-aligned reading column.
+    <div className={`min-h-screen bg-background ${PAGE_CONTAINER}`}>
+      <div className={`${NARROW_COLUMN} ${PAGE_BODY_Y}`}>
         {/* Back */}
         <Link
           href="/articles"
           className="inline-flex items-center gap-2 mb-6 text-[16px] text-muted-foreground hover:text-black transition-colors"
         >
           <div className="size-[36px] rounded-full border border-border flex items-center justify-center">
-            <ArrowRight className="size-4" />
+            <ArrowRight className="size-4 ltr:rotate-180" />
           </div>
           {t("back")}
         </Link>

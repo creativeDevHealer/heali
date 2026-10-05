@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { syncLeadToCrm } from "@/lib/crm/gohighlevel";
 import { makePatientCompletionSchema } from "@/lib/validations/auth";
+import { queueWelcomeEmail } from "@/lib/auth/welcome-email";
 
 interface ActionResult {
   success: boolean;
@@ -131,6 +132,9 @@ export async function completePatientProfile(input: CompleteProfileInput): Promi
       },
       { signup_method: "google" }
     );
+    // Client notes 2026-10-04 — a Google sign-up got no email at all; this
+    // is its "registration complete" mail (once per account).
+    queueWelcomeEmail(user.id);
   }
 
   return { success: true };

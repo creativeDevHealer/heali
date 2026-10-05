@@ -21,6 +21,7 @@ const MAX_CODE_LENGTH = 10;
 function VerifyInner() {
   const t = useTranslations("authPages");
   const tCommon = useTranslations("common");
+  const tAccount = useTranslations("accountFix");
   const router = useRouter();
   const searchParams = useSearchParams();
   const email = searchParams.get("email") ?? "";
@@ -34,6 +35,10 @@ function VerifyInner() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  // `sent=0` — registration created the account but the code mail failed
+  // (client notes 2026-10-04: "no registration email arrived"). Say so, so
+  // nobody waits for a mail that isn't coming; a successful resend clears it.
+  const [sendFailed, setSendFailed] = useState(searchParams.get("sent") === "0");
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   // Cooldown timer ticker
@@ -87,6 +92,7 @@ function VerifyInner() {
     setIsResending(false);
     if (result.success) {
       toast.success(t("newCodeSent"));
+      setSendFailed(false);
       setResendCooldown(60);
     } else {
       toast.error(result.error ?? tCommon("error"));
@@ -107,6 +113,15 @@ function VerifyInner() {
           {t("verifySubtitle")}
           {email ? <><br /><strong className="text-foreground">{email}</strong></> : null}
         </p>
+
+        {sendFailed && (
+          <p
+            role="alert"
+            className="mt-6 w-full max-w-[360px] rounded-[10px] bg-destructive/10 px-4 py-3 text-[14px] text-destructive"
+          >
+            {tAccount("codeNotSent")}
+          </p>
+        )}
 
         <div className="mt-8 w-full max-w-[360px]" dir="ltr">
           <input

@@ -11,6 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatIsoDate, formatPeriodLabel } from "@/lib/income/period";
+import { PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 import {
   fetchIncome,
   saveBusinessNumber,
@@ -78,8 +79,10 @@ export default function IncomePage() {
 
   if (!data) {
     return (
-      <div className="rounded-[12px] border border-border bg-white py-12 text-center text-muted-foreground">
-        {t("therapistsOnly")}
+      <div className={`${PAGE_CONTAINER} ${PAGE_BODY_Y}`}>
+        <div className="rounded-[12px] border border-border bg-white py-12 text-center text-muted-foreground">
+          {t("therapistsOnly")}
+        </div>
       </div>
     );
   }
@@ -96,7 +99,8 @@ export default function IncomePage() {
   const openOffsets = data.offsets.filter((o) => !o.appliedAt && !o.releasedAt);
 
   return (
-    <div className="flex flex-col gap-6">
+    // The site container — this page had none, so it ran edge to edge.
+    <div className={`${PAGE_CONTAINER} ${PAGE_BODY_Y} flex flex-col gap-6`}>
       <div>
         <h1 className="text-[28px] font-semibold text-foreground md:text-[34px]">{t("title")}</h1>
         {/* T58 — say what the page is for and what makes a session payable */}

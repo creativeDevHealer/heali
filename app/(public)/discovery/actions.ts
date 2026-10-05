@@ -14,12 +14,15 @@ import {
 } from "@/lib/taxonomy/localised";
 import { geocodeCity, isGeocodingEnabled, type GeoPoint } from "@/lib/maps/geocoding";
 import {
-  practitionerIdsWithin,
+  practitionerIdsNearPoint,
   practitionerPoints,
   type ClinicPoint,
   type PractitionerGeoRow,
 } from "@/lib/maps/clinic-locations";
-import { isRadiusKm } from "@/lib/maps/radius";
+import { isRadiusKm, NEAR_ME_DEFAULT_RADIUS_KM } from "@/lib/maps/radius";
+import { cityCentre } from "@/lib/constants/city-coordinates";
+import { redeemablePackageFor } from "@/lib/packages/redeem";
+import { fetchCardExtras } from "@/lib/search/card-extras";
 import {
   citiesMatching,
   fetchAreas,
@@ -39,6 +42,13 @@ export interface PractitionerSearchParams {
    */
   packageId?: string;
   /**
+   * Client notes 2026-10-04 — "מימוש טיפול" from a package the patient holds
+   * (a patient_packages id): the therapists that package can be booked with,
+   * read from the package's own snapshot rather than the catalogue row. See
+   * lib/packages/redeem.ts.
+   */
+  walletPackageId?: string;
+  /**
    * PRD §6.2 — an `areas` row id: therapists with a clinic in any of the
    * area's cities (from the seeded `cities` table).
    */
@@ -51,6 +61,13 @@ export interface PractitionerSearchParams {
    * key, where the city filter stays an exact match.
    */
   radiusKm?: number;
+  /**
+   * "Near my location" — client notes 2026-10-04 §6: the position the
+   * patient's browser reported. With `radiusKm`, therapists with a clinic
+   * within that distance of it; takes the place of the city filter.
+   */
+  nearLat?: number;
+  nearLng?: number;
   /** "male" | "female" — practitioner_profiles.gender (2026-10-discovery.sql). */
   gender?: string;
   language?: string;
@@ -78,6 +95,12 @@ export interface PractitionerListItem {
   isRecommended: boolean;
   /** Terms §11.1 — a spa venue; the card shows the spa badge. */
   isSpa: boolean;
+  /** Admin requirements 2026-09 — the clinic has a protected space (מרחב מוגן). */
+  hasProtectedSpace: boolean;
+  /** Client notes 2026-10-04 (part 3) — the card's specialty chips; see lib/search/card-extras.ts. */
+  specialtyNames: string[];
+  /** Lowest–highest approved treatment-type price; null falls back to `price`. */
+  priceRange: { min: number; max: number } | null;
   bio: string;
   image: string;
   languages: string[];
@@ -111,11 +134,15 @@ async function searchClauses(term: string, areas: AreaOption[]): Promise<string[
       )
     );
 
-  const [domainRes, specialtyRes, nameRes, cityRes, clinicCityIds] = await Promise.all([
+  const [domainRes, specialtyRes, nameRes, cityRes, bioRes, clinicCityIds] = await Promise.all([
     taxonomyByName("treatment_domains"),
     taxonomyByName("specialties"),
     admin.from("practitioner_profiles").select("id").ilike("display_name", pattern).limit(200),
     admin.from("practitioner_profiles").select("id").ilike("city", pattern).limit(200),
+    // Client notes 2026-10-04 §1 — what people type is often what they need
+    // help with ("כאבי גב") rather than a treatment's name, and that is in
+    // the therapist's own description.
+    admin.from("practitioner_profiles").select("id").ilike("bio", pattern).limit(200),
     // #7 — `city` above is only a therapist's first city. An array column
     // can't be `ilike`d, so the term is turned into the listed city names it
     // could mean and those are matched against every clinic city.
@@ -127,7 +154,9 @@ async function searchClauses(term: string, areas: AreaOption[]): Promise<string[
   ];
   const domainIds = idsOf(domainRes as IdRows[]);
   const specialtyIds = idsOf(specialtyRes as IdRows[]);
-  const practitionerIds = [...new Set([...idsOf([nameRes, cityRes] as IdRows[]), ...clinicCityIds])];
+  const practitionerIds = [
+    ...new Set([...idsOf([nameRes, cityRes, bioRes] as IdRows[]), ...clinicCityIds]),
+  ];
 
   const clauses: string[] = [];
   if (domainIds.length > 0) clauses.push(`domain_ids.ov.{${domainIds.join(",")}}`);
@@ -144,6 +173,16 @@ async function searchClauses(term: string, areas: AreaOption[]): Promise<string[
  * search uses, so a column that client can't read is skipped too, rather than
  * emptying the results.
  */
+/** The "near my location" point, when both coordinates are real ones. */
+function nearPointOf(params: PractitionerSearchParams): GeoPoint | null {
+  const { nearLat: lat, nearLng: lng } = params;
+  if (typeof lat !== "number" || typeof lng !== "number") return null;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return null;
+  }
+  return { lat, lng };
+}
+
 async function hasGenderColumn(supabase: Awaited<ReturnType<typeof createClient>>): Promise<boolean> {
   const { error } = await supabase.from("practitioner_profiles").select("gender").limit(0);
   return !error;
@@ -231,7 +270,8 @@ export async function searchPractitioners(
       created_at,
       display_name,
       is_recommended,
-      is_spa
+      is_spa,
+      has_protected_space
     `, { count: "exact" })
     .eq("verification_status", "approved")
     .eq("is_publicly_visible", true);
@@ -242,13 +282,27 @@ export async function searchPractitioners(
   // Location filters below each narrow to a set of ids. Repeated `id` filters
   // are ANDed by PostgREST, so an area and a city (or radius) intersect.
 
-  // QA 2026-09-28 §4 — city + radius. Resolved to the ids of practitioners
-  // with a clinic inside the circle; if the city can't be placed (no key, an
-  // unknown name) it falls back to the exact city match below.
+  // Client notes 2026-10-04 §6 — "near my location": the browser's position
+  // and a radius, measured to every clinic. It replaces the city filter.
+  const near = nearPointOf(params);
   let radiusIds: string[] | null = null;
-  if (params.city && isRadiusKm(params.radiusKm) && isGeocodingEnabled()) {
-    const centre = await geocodeCity(params.city);
-    radiusIds = centre ? await practitionerIdsWithin(centre, params.radiusKm) : null;
+  if (near) {
+    radiusIds = await practitionerIdsNearPoint(
+      near,
+      isRadiusKm(params.radiusKm) ? params.radiusKm : NEAR_ME_DEFAULT_RADIUS_KM
+    );
+    if (radiusIds.length === 0) {
+      return { practitioners: [], total: 0, page, totalPages: 0 };
+    }
+    query = query.in("id", radiusIds);
+  } else if (params.city && isRadiusKm(params.radiusKm)) {
+    // QA 2026-09-28 §4 — city + radius. Resolved to the ids of practitioners
+    // with a clinic inside the circle — around the geocoded centre with the
+    // Maps key, the static table's centre without it. A city neither can
+    // place falls back to the exact city match below.
+    const centre =
+      (isGeocodingEnabled() ? await geocodeCity(params.city) : null) ?? cityCentre(params.city);
+    radiusIds = centre ? await practitionerIdsNearPoint(centre, params.radiusKm) : null;
     if (radiusIds && radiusIds.length === 0) {
       return { practitioners: [], total: 0, page, totalPages: 0 };
     }
@@ -257,7 +311,7 @@ export async function searchPractitioners(
 
   // Filter by city — #7: any of the therapist's clinic cities. `city` alone
   // is only the first one, so a therapist's second clinic never matched.
-  if (params.city && !radiusIds) {
+  if (params.city && !radiusIds && !near) {
     const cityIds = await practitionerIdsInCities([params.city]);
     if (cityIds.length === 0) {
       return { practitioners: [], total: 0, page, totalPages: 0 };
@@ -360,6 +414,23 @@ export async function searchPractitioners(
     }
   }
 
+  // Client notes 2026-10-04 — a package the patient holds: the same two
+  // conditions, from what that purchase covers. Only the holder (or a family
+  // member it was shared with) can filter by it; anything else shows nobody
+  // rather than silently widening back to everyone.
+  if (params.walletPackageId) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    const held = user ? await redeemablePackageFor(user, params.walletPackageId) : null;
+    if (!held) {
+      return { practitioners: [], total: 0, page, totalPages: 0 };
+    }
+    query = query.eq("package_model_enabled", true).eq("package_track_approved", true);
+    if (held.domainIds.length > 0) query = query.overlaps("domain_ids", held.domainIds);
+    if (held.specialtyIds.length > 0) query = query.overlaps("specialty_ids", held.specialtyIds);
+  }
+
   // Sorting
   switch (params.sortBy) {
     case "rating":
@@ -390,22 +461,32 @@ export async function searchPractitioners(
 
   // Fetch domain names for display
   const allDomainIds = [...new Set((data ?? []).flatMap((p: Record<string, unknown>) => (p.domain_ids as string[]) || []))];
-  let domainMap = new Map<string, string>();
-
-  if (allDomainIds.length > 0) {
-    const { data: domains } = await supabase
-      .from("treatment_domains")
-      .select(TAXONOMY_NAME_COLUMNS)
-      .in("id", allDomainIds);
-
-    domainMap = localisedNameMap(domains, locale);
-  }
-
   const practIds = (data ?? []).map((p: Record<string, unknown>) => p.id as string);
-  const availabilityMap = await fetchAvailabilityWindows(supabase, practIds);
+
+  // Names, availability badges and the card extras (specialties, price range)
+  // for the whole page at once — client notes 2026-10-04 (part 3).
+  const [domainsRes, availabilityMap, extras] = await Promise.all([
+    allDomainIds.length > 0
+      ? supabase.from("treatment_domains").select(TAXONOMY_NAME_COLUMNS).in("id", allDomainIds)
+      : Promise.resolve({ data: [] }),
+    fetchAvailabilityWindows(supabase, practIds),
+    fetchCardExtras(
+      supabase,
+      (data ?? []).map((p: Record<string, unknown>) => ({
+        id: p.id as string,
+        specialty_ids: p.specialty_ids as string[] | null,
+      })),
+      locale
+    ),
+  ]);
+  const domainMap = localisedNameMap(
+    domainsRes.data as { id: string; name: string; name_en?: string | null }[] | null,
+    locale
+  );
 
   const practitioners: PractitionerListItem[] = (data ?? []).map((p: Record<string, unknown>) => {
     const domainIds = (p.domain_ids as string[]) || [];
+    const extra = extras.get(p.id as string);
 
     return {
       id: p.id as string,
@@ -420,6 +501,9 @@ export async function searchPractitioners(
       availability: availabilityMap.get(p.id as string) ?? null,
       isRecommended: Boolean(p.is_recommended),
       isSpa: Boolean(p.is_spa),
+      hasProtectedSpace: Boolean(p.has_protected_space),
+      specialtyNames: extra?.specialtyNames ?? [],
+      priceRange: extra?.priceRange ?? null,
       bio: (p.bio as string) ?? "",
       image: (p.profile_photo_url as string) ?? "",
       languages: (p.languages as string[]) ?? [],
@@ -545,9 +629,10 @@ export async function fetchPractitionerMap(
 ): Promise<PractitionerMapResult> {
   if (!isGeocodingEnabled()) return { practitioners: [], centre: null, total: 0 };
 
+  const near = nearPointOf(params);
   const [result, centre] = await Promise.all([
     searchPractitioners({ ...params, page: 1, limit: MAP_RESULT_LIMIT }),
-    params.city ? geocodeCity(params.city) : Promise.resolve(null),
+    near ? Promise.resolve(near) : params.city ? geocodeCity(params.city) : Promise.resolve(null),
   ]);
   const ids = result.practitioners.map((p) => p.id);
   if (ids.length === 0) return { practitioners: [], centre, total: result.total };

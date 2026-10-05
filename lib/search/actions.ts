@@ -61,7 +61,7 @@ export async function fetchSearchSuggestions(query: string): Promise<SearchSugge
       .slice(0, 5);
   };
 
-  const [domains, specialties, { data: practitioners }] = await Promise.all([
+  const [allDomains, allSpecialties, { data: practitioners }, { data: offered }] = await Promise.all([
     suggestFrom("treatment_domains"),
     suggestFrom("specialties"),
     admin
@@ -71,7 +71,25 @@ export async function fetchSearchSuggestions(query: string): Promise<SearchSugge
       .eq("is_publicly_visible", true)
       .ilike("display_name", pattern)
       .limit(5),
+    // What published therapists actually offer.
+    admin
+      .from("practitioner_profiles")
+      .select("domain_ids, specialty_ids")
+      .eq("verification_status", "approved")
+      .eq("is_publicly_visible", true),
   ]);
+
+  // Client notes 2026-10-04 §1 — a suggestion nobody offers opened an empty
+  // list, which read as the search not working. Only types and specialties at
+  // least one published therapist has are suggested.
+  const offeredIds = new Set(
+    (offered ?? []).flatMap((p) => [
+      ...((p.domain_ids as string[] | null) ?? []),
+      ...((p.specialty_ids as string[] | null) ?? []),
+    ])
+  );
+  const domains = allDomains.filter((d) => offeredIds.has(d.id as string));
+  const specialties = allSpecialties.filter((s) => offeredIds.has(s.id as string));
 
   return [
     ...(domains ?? []).map((d) => ({

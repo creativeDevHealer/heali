@@ -216,12 +216,12 @@ function SendWizardInner() {
           <div className="flex flex-col gap-5">
             <div className="flex flex-wrap gap-3">
               <div className="relative min-w-[220px] flex-1">
-                <Search className="absolute top-1/2 right-3 -translate-y-1/2 size-[18px] text-muted-foreground" />
+                <Search className="pointer-events-none absolute top-1/2 start-3 -translate-y-1/2 size-[18px] text-muted-foreground" />
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={t("searchPlaceholder")}
-                  className="pe-10"
+                  className="ps-10"
                 />
               </div>
               <button

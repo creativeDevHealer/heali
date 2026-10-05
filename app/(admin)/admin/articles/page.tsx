@@ -234,7 +234,7 @@ export default function AdminArticlesPage() {
       </div>
 
       <div className="relative max-w-[400px] mb-6">
-        <Search className="absolute top-1/2 start-3 -translate-y-1/2 size-[18px] text-muted-foreground" />
+        <Search className="pointer-events-none absolute top-1/2 start-3 -translate-y-1/2 size-[18px] text-muted-foreground" />
         <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("searchPlaceholder")} className="ps-10 h-[50px]" />
       </div>
 

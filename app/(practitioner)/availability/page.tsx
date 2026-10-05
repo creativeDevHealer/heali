@@ -9,6 +9,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { MinorBookingDetails } from "@/components/shared/minor-booking-details";
 import { GoogleCalendarCard } from "./google-calendar-card";
 import { toast } from "sonner";
+import { PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 import {
   fetchAvailability,
   fetchBookingsForRange,
@@ -243,7 +244,7 @@ export default function AvailabilityPage() {
   );
 
   return (
-    <div className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-6 md:py-10">
+    <div className={`${PAGE_CONTAINER} ${PAGE_BODY_Y}`}>
       {/* #35 — the mockup puts "sync my Google calendar" on the title row,
           above the tabs, so it is reachable from every tab rather than only
           from "manage". Title first in DOM = visual right in RTL. */}

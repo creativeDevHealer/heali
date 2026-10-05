@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { getTranslations } from "next-intl/server";
 import { inngest } from "@/lib/inngest/client";
+import { emitLifecycleEvent } from "@/lib/inngest/lifecycle-events";
 import { loadBookingParties } from "@/lib/bookings/notify";
 import type { OutcomeReport } from "@/lib/bookings/lifecycle";
 
@@ -181,6 +182,13 @@ export async function reviewOutcomeReport(
     } catch (err) {
       console.error("[reviewOutcomeReport] inngest send failed:", err);
     }
+  }
+  // Client notes 2026-10-04 (part 3) — this approval is what completed the
+  // treatment: the first-treatment and package-finished emails
+  // (lib/inngest/lifecycle-emails.ts). A late scan that completed it already
+  // sent the same event.
+  if (completes && kind === "attended") {
+    await emitLifecycleEvent({ name: "booking/completed", data: { bookingId, source: "manual_report" } });
   }
 
   try {

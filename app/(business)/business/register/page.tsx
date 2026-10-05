@@ -96,7 +96,9 @@ function RegisterInner() {
       // continues straight to the organisation.
       if (result.needsVerification) {
         router.push(
-          `/verify-email?email=${encodeURIComponent(contactEmail.trim())}&next=${encodeURIComponent(destination)}`
+          `/verify-email?email=${encodeURIComponent(contactEmail.trim())}&next=${encodeURIComponent(destination)}${
+            result.codeSent === false ? "&sent=0" : ""
+          }`
         );
         return;
       }

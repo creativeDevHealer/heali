@@ -26,6 +26,12 @@ import {
   invoiceReminder,
   invoiceFinalReminder,
 } from "@/lib/inngest/income";
+import {
+  registrationFollowUpEmail,
+  firstTreatmentFollowUpEmail,
+  packageMidpointFollowUpEmail,
+  packageFinishedFollowUpEmail,
+} from "@/lib/inngest/lifecycle-emails";
 
 // Inngest receives function invocations on this endpoint and dispatches
 // to the registered handlers. Inert until INNGEST_EVENT_KEY +
@@ -53,5 +59,10 @@ export const { GET, POST, PUT } = serve({
     normalisePractitionerPhoto,
     syncGoogleCalendars,
     syncOneGoogleCalendar,
+    // Client notes 2026-10-04 (part 3) — the lifecycle emails.
+    registrationFollowUpEmail,
+    firstTreatmentFollowUpEmail,
+    packageMidpointFollowUpEmail,
+    packageFinishedFollowUpEmail,
   ],
 });

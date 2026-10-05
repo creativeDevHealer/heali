@@ -7,6 +7,7 @@ import { CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { Spinner } from "@/components/ui/spinner";
 import { subscribeToNewsletter } from "./newsletter-actions";
+import { PAGE_CONTAINER, SECTION_Y } from "@/components/shared/page-container";
 
 export function Newsletter() {
   const t = useTranslations("landing");
@@ -33,7 +34,7 @@ export function Newsletter() {
 
   return (
     <section className="w-full bg-[#08190C]">
-      <div className="w-full px-4 md:px-[40px] xl:px-[60px] py-10 md:py-16">
+      <div className={`${PAGE_CONTAINER} ${SECTION_Y}`}>
         <div className="flex flex-col items-center text-center">
           <h2 className="text-[24px] md:text-[30px] font-semibold text-white">
             {t("newsletterTitle1")}{" "}
@@ -63,7 +64,7 @@ export function Newsletter() {
                 aria-label={tPlus("emailLabel")}
                 autoComplete="email"
                 maxLength={320}
-                className="h-[48px] w-full sm:w-[340px] rounded-[10px] bg-white/10 border border-white/20 px-4 text-[14px] text-white font-[family-name:var(--font-poppins)] placeholder:text-white/40 outline-none focus:border-accent/60 transition-colors"
+                className="h-[48px] w-full sm:w-[340px] rounded-[10px] bg-white/10 border border-white/20 px-4 text-[14px] text-white placeholder:text-white/40 outline-none focus:border-accent/60 transition-colors"
                 required
               />
               {/* Button second → left in RTL */}

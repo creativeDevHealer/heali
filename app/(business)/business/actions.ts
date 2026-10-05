@@ -12,6 +12,7 @@ import { insertUserRow } from "@/lib/auth/orphaned-email";
 import type { Locale } from "@/i18n/request";
 import { getLocale, getTranslations } from "next-intl/server";
 import { syncLeadToCrm } from "@/lib/crm/gohighlevel";
+import { publicSiteUrl } from "@/lib/site-url";
 
 interface ActionResult {
   success: boolean;
@@ -122,7 +123,13 @@ export async function registerOrganization(
   input: OrgRegistrationInput,
   account?: OrgOwnerAccountInput
 ): Promise<
-  ActionResult & { orgId?: string; needsVerification?: boolean; canLogIn?: boolean }
+  ActionResult & {
+    orgId?: string;
+    needsVerification?: boolean;
+    canLogIn?: boolean;
+    /** False when the new owner's verification code couldn't be sent. */
+    codeSent?: boolean;
+  }
 > {
   const t = await getTranslations("actionErrors");
   const rl = await checkRateLimit({ bucket: "org-signup", max: 3, windowSeconds: 300 });
@@ -305,7 +312,9 @@ export async function registerOrganization(
 
   // #77 — welcome mail, sent unconditionally to every new account. It goes to
   // the HR contact address, so their own stored preference decides the language.
-  const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  // The site's address. NEXT_PUBLIC_APP_URL, read here before, isn't part of
+  // the env (NEXT_PUBLIC_SITE_URL is), so this link fell back to localhost.
+  const base = publicSiteUrl();
   const welcome = orgWelcomeEmail({
     orgName: input.tradeName.trim() || legalName,
     dashboardLink: `${base}/business/dashboard`,
@@ -342,7 +351,7 @@ export async function registerOrganization(
   if (!user) {
     const sent = await sendVerificationCode(contactEmail, (await getLocale()) as Locale);
     if (!sent.success) console.error("[registerOrganization] verification email failed");
-    return { success: true, orgId: org.id as string, needsVerification: true };
+    return { success: true, orgId: org.id as string, needsVerification: true, codeSent: sent.success };
   }
 
   return { success: true, orgId: org.id as string };

@@ -131,6 +131,8 @@ export function ConvertPackageDialog({
             pricePerSession: target?.pricePerTreatment ?? 0,
             scopeLabel: target?.buyerChoosesScope ? scopeLabel : pkg.scopeLabel,
             source: "conversion",
+            // Assigned by the database once the conversion lands.
+            orderNumber: "",
             createdAt: new Date().toISOString(),
             convertedToName: null,
             convertedFromName: pkg.packageName,

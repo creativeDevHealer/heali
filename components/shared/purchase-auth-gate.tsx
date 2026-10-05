@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { FormField } from "@/components/ui/form-field";
 import { Spinner } from "@/components/ui/spinner";
+import { EmailTakenHint } from "@/components/shared/email-taken-hint";
 import { resolveCity, searchCities } from "@/lib/constants/israel-cities";
 import { cn } from "@/lib/utils";
 import {
@@ -128,7 +129,7 @@ export function PurchaseAuthGate({
       router.push(
         `/verify-email?email=${encodeURIComponent(values.email)}&next=${encodeURIComponent(
           returnPath
-        )}`
+        )}${result.codeSent === false ? "&sent=0" : ""}`
       );
       return;
     }
@@ -189,6 +190,12 @@ export function PurchaseAuthGate({
             placeholder={t("emailPlaceholder")}
             {...register("email")}
             aria-invalid={!!errors.email}
+          />
+          {/* Client notes 2026-10-04 — an existing account logs in and comes
+              straight back to this purchase. */}
+          <EmailTakenHint
+            email={watch("email")}
+            loginHref={`/login?next=${encodeURIComponent(returnPath)}`}
           />
         </FormField>
 

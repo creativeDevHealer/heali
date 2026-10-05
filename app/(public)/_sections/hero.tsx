@@ -9,6 +9,7 @@ import { fetchSearchSuggestions, type SearchSuggestion } from "@/lib/search/acti
 import type { SiteCopy, SiteCopyKey } from "@/lib/settings/site-copy-slots";
 import { useLocale, useTranslations } from "next-intl";
 import { trackEvent } from "@/lib/analytics/events";
+import { PAGE_CONTAINER } from "@/components/shared/page-container";
 
 const HERO_VIDEOS = ["/videos/hero-1.mp4", "/videos/hero-2.mp4", "/videos/hero-3.mp4"];
 
@@ -115,10 +116,15 @@ export function Hero({ copy }: { copy?: SiteCopy } = {}) {
   }, [videoIndex]);
 
   return (
-    <div className="w-full px-4 md:px-[40px] xl:px-[60px]">
-      {/* Compact on desktop — at 880px the hero filled the whole first screen
-          and pushed every treatment below the fold. */}
-      <section className="relative h-[480px] md:h-[560px] lg:h-[620px] w-full overflow-hidden rounded-[20px]">
+    <div className={PAGE_CONTAINER}>
+      {/* Client notes 2026-10-04 §5 — the banner keeps a fixed shape, so the
+          video shows the same framing on every screen of a size class. A fixed
+          height used to give a different crop on every screen width (2.1:1 on
+          a laptop, almost 3:1 on a wide monitor). Desktop is 2:1 — the clips
+          are ~1.9:1, so almost the whole frame shows, and it stays compact (at
+          880px tall the hero hid every treatment below the fold). The smaller
+          classes are taller only because the headline and search must fit. */}
+      <section className="relative aspect-[4/5] sm:aspect-[4/3] lg:aspect-video xl:aspect-[2/1] w-full overflow-hidden rounded-[20px]">
         {/* Background video — rotates between clips */}
         <video
           ref={videoRef}
@@ -177,7 +183,18 @@ export function Hero({ copy }: { copy?: SiteCopy } = {}) {
                   {text("heroPrompt")}
                 </p>
                 <div className="w-full bg-[rgba(255,255,255,0.31)] border border-[rgba(255,255,255,0.33)] rounded-[16px] shadow-[0px_21px_44.6px_-10px_rgba(0,0,0,0.08)] p-3 md:p-4 flex items-center">
-                  <div className="w-full h-[50px] md:h-[62px] bg-white border border-[#a7d6b4] rounded-[16px] flex items-center justify-between overflow-hidden px-[10px]">
+                  {/* Client notes 2026-10-04 §1 — a real search form: Enter, the
+                      phone keyboard's "search" key and the button all submit
+                      it. The bar used to clip its own suggestions
+                      (overflow-hidden), so the autocomplete never showed. */}
+                  <form
+                    role="search"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      submitSearch(query);
+                    }}
+                    className="w-full h-[50px] md:h-[62px] bg-white border border-[#a7d6b4] rounded-[16px] flex items-center justify-between px-[10px]"
+                  >
                     {/* #4 — a real input. It used to be an animated <span>, so
                         the bar couldn't be typed in at all; clicking anywhere
                         just bounced you to /discovery unfiltered. The rotating
@@ -185,17 +202,17 @@ export function Hero({ copy }: { copy?: SiteCopy } = {}) {
                     <div className="relative flex-1 h-full flex items-center px-2 md:px-4">
                       <input
                         type="search"
+                        enterKeyHint="search"
                         value={query}
                         onChange={(e) => {
                           setQuery(e.target.value);
                           setSuggestOpen(true);
                         }}
                         onFocus={() => setSuggestOpen(true)}
+                        // Suggestions are picked on mouseDown, before this fires.
+                        onBlur={() => setSuggestOpen(false)}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            submitSearch(query);
-                          }
+                          if (e.key === "Escape") setSuggestOpen(false);
                         }}
                         aria-label={t("heroSearchAriaLabel")}
                         className="w-full bg-transparent text-[14px] md:text-[16px] text-black outline-none placeholder:text-transparent"
@@ -203,7 +220,7 @@ export function Hero({ copy }: { copy?: SiteCopy } = {}) {
                       {query === "" && (
                         <span
                           aria-hidden
-                          className={`pointer-events-none absolute inset-y-0 start-2 md:start-4 flex items-center text-[14px] md:text-[16px] font-[family-name:var(--font-poppins)] text-[#b0b0b0] transition-opacity duration-300 ${
+                          className={`pointer-events-none absolute inset-y-0 start-2 md:start-4 flex items-center text-[14px] md:text-[16px] text-[#b0b0b0] transition-opacity duration-300 ${
                             fade ? "opacity-100" : "opacity-0"
                           }`}
                         >
@@ -241,8 +258,8 @@ export function Hero({ copy }: { copy?: SiteCopy } = {}) {
                     </div>
 
                     <button
-                      type="button"
-                      onClick={() => submitSearch(query)}
+                      type="submit"
+                      aria-label={t("findMeTreatment")}
                       className="h-[36px] md:h-[42px] w-auto md:w-[191px] flex items-center justify-center gap-[6px] md:gap-[10px] rounded-[8px] shrink-0 border border-[#d2ffe5] px-3 md:px-0"
                       style={{
                         background:
@@ -261,7 +278,7 @@ export function Hero({ copy }: { copy?: SiteCopy } = {}) {
                         {t("findMeTreatment")}
                       </span>
                     </button>
-                  </div>
+                  </form>
                 </div>
               </div>
 

@@ -8,6 +8,8 @@
  *
  * Coordinates are decimal degrees, WGS84.
  */
+import { normalizeCityName } from "./israel-cities";
+
 export const CITY_COORDINATES: Record<string, { lat: number; lng: number }> = {
   "תל אביב": { lat: 32.0853, lng: 34.7818 },
   "ירושלים": { lat: 31.7683, lng: 35.2137 },
@@ -96,6 +98,21 @@ export function distanceKm(
 export interface NearbyCity {
   name: string;
   km: number;
+}
+
+let centresByKey: Map<string, { lat: number; lng: number }> | null = null;
+
+/**
+ * A city's centre from the table above, by any spelling of its name
+ * ("תל אביב - יפו" finds "תל אביב"); null when the table doesn't list it.
+ * What "near my location" measures with when the Google geocoder isn't
+ * configured (client notes 2026-10-04 §6).
+ */
+export function cityCentre(name: string): { lat: number; lng: number } | null {
+  centresByKey ??= new Map(
+    Object.entries(CITY_COORDINATES).map(([city, point]) => [normalizeCityName(city), point])
+  );
+  return centresByKey.get(normalizeCityName(name)) ?? null;
 }
 
 /** Cities nearest to a position, closest first. */

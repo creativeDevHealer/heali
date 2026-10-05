@@ -13,6 +13,7 @@ import {
 import { sessionMinutes } from "@/lib/availability/duration";
 import { trackStateOf } from "@/lib/tracks";
 import { clinicLocation } from "@/lib/utils/calendar-link";
+import { fetchCardExtras } from "@/lib/search/card-extras";
 
 export interface PractitionerProfile {
   id: string;
@@ -123,39 +124,75 @@ export async function fetchPractitionerById(id: string): Promise<PractitionerPro
   };
 }
 
-export async function fetchPractitionerReviews(practitionerId: string): Promise<PractitionerReview[]> {
+export interface PractitionerReviewsPage {
+  reviews: PractitionerReview[];
+  /** Every approved review of this therapist — what "view all" leads to. */
+  total: number;
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The most one call returns; "view all" pages through in steps of this. */
+const REVIEWS_MAX_PAGE = 50;
+
+/**
+ * Approved reviews of one therapist, newest first, plus how many there are.
+ *
+ * Client notes 2026-10-04 §3 — "view all reviews" was a button with no
+ * handler, and it showed whenever the profile's rating count was above four
+ * even when not one review could be listed. The profile now shows the first
+ * few and loads the rest through this, so it pages; the count is of reviews
+ * that can actually be shown. One query, joined through the booking, instead
+ * of reading every booking id first.
+ */
+export async function fetchPractitionerReviews(
+  practitionerId: string,
+  options: { offset?: number; limit?: number } = {}
+): Promise<PractitionerReviewsPage> {
+  if (!UUID_PATTERN.test(practitionerId)) return { reviews: [], total: 0 };
   const t = await getTranslations("profile");
   const supabase = await createClient();
   const admin = createAdminClient();
+  const limit = Math.min(Math.max(Math.floor(options.limit ?? 10), 1), REVIEWS_MAX_PAGE);
+  const offset = Math.max(Math.floor(options.offset ?? 0), 0);
 
-  // Get bookings for this practitioner, then their reviews
-  const { data: bookings } = await admin
-    .from("bookings")
+  // Only for a profile the visitor may see — RLS decides, as on the page.
+  const { data: visible } = await supabase
+    .from("practitioner_profiles")
     .select("id")
-    .eq("practitioner_id", practitionerId);
+    .eq("id", practitionerId)
+    .maybeSingle();
+  if (!visible) return { reviews: [], total: 0 };
 
-  if (!bookings || bookings.length === 0) return [];
-
-  const bookingIds = bookings.map((b: { id: string }) => b.id);
-
-  const { data: reviews } = await supabase
+  // Service role for the join: bookings aren't readable to visitors. Only the
+  // public review fields mapped below leave this action.
+  const { data: reviews, count, error } = await admin
     .from("reviews")
-    .select("id, rating, comment, reviewer_first_name, is_anonymous, created_at")
-    .in("booking_id", bookingIds)
+    .select("id, rating, comment, reviewer_first_name, is_anonymous, created_at, bookings!inner(practitioner_id)", {
+      count: "exact",
+    })
+    .eq("bookings.practitioner_id", practitionerId)
     .eq("status", "approved")
     .order("created_at", { ascending: false })
-    .limit(10);
+    .range(offset, offset + limit - 1);
+  if (error) {
+    // PGRST103: asked past the end (a review was removed meanwhile).
+    if (error.code !== "PGRST103") console.error("[fetchPractitionerReviews]", error.message);
+    return { reviews: [], total: count ?? 0 };
+  }
 
-  return (reviews ?? []).map((r: Record<string, unknown>) => ({
-    id: r.id as string,
-    reviewerName: (r.is_anonymous
-      ? t("reviewerAnonymous")
-      : r.reviewer_first_name ?? t("reviewerDefault")) as string,
-    rating: r.rating as number,
-    comment: (r.comment as string) ?? "",
-    createdAt: r.created_at as string,
-    isAnonymous: r.is_anonymous as boolean,
-  }));
+  return {
+    total: count ?? 0,
+    reviews: (reviews ?? []).map((r: Record<string, unknown>) => ({
+      id: r.id as string,
+      reviewerName: (r.is_anonymous
+        ? t("reviewerAnonymous")
+        : r.reviewer_first_name ?? t("reviewerDefault")) as string,
+      rating: r.rating as number,
+      comment: (r.comment as string) ?? "",
+      createdAt: r.created_at as string,
+      isAnonymous: r.is_anonymous as boolean,
+    })),
+  };
 }
 
 export async function fetchSimilarPractitioners(practitionerId: string, domainIds: string[]) {
@@ -177,7 +214,10 @@ export async function fetchSimilarPractitioners(practitionerId: string, domainId
       bio,
       profile_photo_url,
       display_name,
-      is_spa
+      is_spa,
+      is_recommended,
+      has_protected_space,
+      specialty_ids
     `)
     .eq("verification_status", "approved")
     .eq("is_publicly_visible", true)
@@ -198,19 +238,35 @@ export async function fetchSimilarPractitioners(practitionerId: string, domainId
   }
 
   // #19 — real badge data instead of the hardcoded `available: true` these
-  // cards used to carry.
-  const availabilityMap = await fetchAvailabilityWindows(
-    supabase,
-    (data ?? []).map((p: Record<string, unknown>) => p.id as string)
-  );
+  // cards used to carry. The card extras (specialties, price range — client
+  // notes 2026-10-04 part 3) in the same round.
+  const [availabilityMap, extras] = await Promise.all([
+    fetchAvailabilityWindows(
+      supabase,
+      (data ?? []).map((p: Record<string, unknown>) => p.id as string)
+    ),
+    fetchCardExtras(
+      supabase,
+      (data ?? []).map((p: Record<string, unknown>) => ({
+        id: p.id as string,
+        specialty_ids: p.specialty_ids as string[] | null,
+      })),
+      locale
+    ),
+  ]);
 
   return (data ?? []).map((p: Record<string, unknown>) => {
     const pDomainIds = (p.domain_ids as string[]) || [];
+    const names = pDomainIds.map((id: string) => domainMap.get(id) ?? "").filter(Boolean);
+    const extra = extras.get(p.id as string);
     return {
       id: p.id as string,
       name: (p.display_name as string) ?? "",
-      domain: pDomainIds.map((id: string) => domainMap.get(id) ?? "").filter(Boolean)[0] ?? "",
+      domain: names[0] ?? "",
+      domains: names,
+      specialties: extra?.specialtyNames ?? [],
       price: Number(p.price),
+      priceRange: extra?.priceRange ?? null,
       city: (p.city as string) ?? "",
       rating: `${Number(p.average_rating || 0).toFixed(1)}/5`,
       reviews: (p.total_reviews as number) ?? 0,
@@ -218,6 +274,9 @@ export async function fetchSimilarPractitioners(practitionerId: string, domainId
       bio: (p.bio as string) ?? "",
       image: (p.profile_photo_url as string) ?? "",
       isSpa: Boolean(p.is_spa),
+      // The recommended badge was missing from these cards only.
+      isRecommended: Boolean(p.is_recommended),
+      hasProtectedSpace: Boolean(p.has_protected_space),
     };
   });
 }

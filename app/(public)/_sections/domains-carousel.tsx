@@ -8,6 +8,7 @@ import { useTranslations } from "next-intl";
 import { useDomainHighlights } from "@/lib/queries/practitioners";
 import { domainImageFor } from "@/lib/constants/domain-images";
 import type { SiteCopy } from "@/lib/settings/site-copy-slots";
+import { PAGE_CONTAINER, SECTION_Y } from "@/components/shared/page-container";
 
 const PER_PAGE = 4;
 
@@ -30,7 +31,7 @@ export function DomainsCarousel({ copy }: { copy?: SiteCopy } = {}) {
   if (!isLoading && domains.length === 0) return null;
 
   return (
-    <section className="w-full px-4 md:px-[40px] xl:px-[60px] py-10 md:py-16">
+    <section className={`${PAGE_CONTAINER} ${SECTION_Y}`}>
 
       {/* Header */}
       <div className="mb-8 md:mb-[46px] flex flex-col items-center gap-5">

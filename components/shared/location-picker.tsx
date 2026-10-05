@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ISRAEL_CITIES } from "@/lib/constants/israel-cities";
+import { ISRAEL_CITIES, searchCities } from "@/lib/constants/israel-cities";
 import { citiesNear, type NearbyCity } from "@/lib/constants/city-coordinates";
 import { cn } from "@/lib/utils";
 
@@ -74,9 +74,10 @@ export function LocationPicker({
   };
 
   const filteredCities = useMemo(() => {
+    // Every locality is listed now (client notes 2026-10-04), so the search is
+    // the spelling-tolerant one the registration forms use.
     const q = search.trim();
-    const list = q ? ISRAEL_CITIES.filter((c) => c.includes(q)) : ISRAEL_CITIES;
-    return list.slice(0, 40);
+    return q ? searchCities(q, 40) : ISRAEL_CITIES.slice(0, 40);
   }, [search]);
 
   const pick = (city: string) => {
@@ -143,12 +144,12 @@ export function LocationPicker({
           <div className="flex flex-col gap-2">
             <span className="text-[14px] font-medium text-foreground">{t("orPickFromList")}</span>
             <div className="relative">
-              <Search className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t("citySearchPlaceholder")}
-                className="pe-9"
+                className="ps-9"
               />
             </div>
             <div className="max-h-[220px] overflow-auto rounded-[10px] border border-border-input">

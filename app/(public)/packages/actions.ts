@@ -7,7 +7,6 @@ import {
   localisedName,
   localisedNameMap,
   localisedPackage,
-  localisedSnapshotName,
 } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
 import {
@@ -74,22 +73,6 @@ export interface PackageCard {
   buyerChoosesScope: boolean;
 }
 
-export interface OwnedPackage {
-  id: string;
-  packageName: string;
-  totalSessions: number;
-  remainingSessions: number;
-  pricePerSession: number;
-  domainIds: string[];
-  domainNames: string[];
-  specialtyNames: string[];
-  isOpen: boolean;
-  source: string;
-  createdAt: string;
-  /** Cancelled and refunded (Terms §9) — shown, but no longer usable. */
-  canceled: boolean;
-}
-
 /** P60 — every package the admin defined, with its treatment types resolved. */
 export async function fetchPackageCatalogue(): Promise<PackageCard[]> {
   const locale = (await getLocale()) as Locale;
@@ -153,58 +136,6 @@ export async function fetchPackageScopeOptions(): Promise<ScopeOptionGroup[]> {
       .filter((s) => s.domain_id === d.id)
       .map((s) => ({ id: s.id as string, name: localisedName(s, locale) })),
   }));
-}
-
-/** P60 — "my packages", with what's left in each. */
-export async function fetchMyPackages(): Promise<OwnedPackage[]> {
-  const locale = (await getLocale()) as Locale;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return [];
-
-  const admin = createAdminClient();
-  const [{ data: owned }, { data: domains }, { data: specialties }, { data: catalogue }] =
-    await Promise.all([
-      admin
-        .from("patient_packages")
-        .select("*")
-        .eq("patient_id", user.id)
-        .order("created_at", { ascending: false }),
-      admin.from("treatment_domains").select(TAXONOMY_NAME_COLUMNS),
-      admin.from("specialties").select("id, name, name_en"),
-      // The catalogue supplies the English name for packages that have not been
-      // renamed since purchase; see localisedSnapshotName.
-      admin.from("treatment_packages").select("id, name, name_en"),
-    ]);
-
-  const names = localisedNameMap(domains, locale);
-  const specialtyNames = localisedNameMap(specialties, locale);
-  const catalogueById = new Map((catalogue ?? []).map((c) => [c.id as string, c]));
-
-  return (owned ?? []).map((p: Record<string, unknown>) => {
-    const domainIds = (p.domain_ids as string[]) ?? [];
-    const specialtyIds = (p.specialty_ids as string[] | undefined) ?? [];
-    return {
-      id: p.id as string,
-      packageName: localisedSnapshotName(
-        p.package_name as string,
-        catalogueById.get(p.package_id as string),
-        locale
-      ),
-      totalSessions: Number(p.total_sessions) || 0,
-      remainingSessions: Number(p.remaining_sessions) || 0,
-      pricePerSession: Number(p.price_per_session) || 0,
-      domainIds,
-      domainNames: domainIds.map((id) => names.get(id) ?? "").filter(Boolean),
-      specialtyNames: specialtyIds.map((id) => specialtyNames.get(id) ?? "").filter(Boolean),
-      isOpen: domainIds.length === 0 && specialtyIds.length === 0,
-      source: p.source as string,
-      createdAt: p.created_at as string,
-      canceled: Boolean(p.canceled_at),
-    };
-  });
 }
 
 /**

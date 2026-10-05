@@ -8,13 +8,26 @@ import { StartConversationButton } from "@/components/messaging/start-conversati
 import { FavoriteButton } from "./favorite-button";
 import { firstNameOf, initialsOf } from "@/lib/utils/names";
 import { generateWazeLink } from "@/lib/utils/calendar-link";
-import { getLocale, getTranslations } from "next-intl/server";
+import { getTranslations } from "next-intl/server";
 import { TrackOnMount } from "@/components/analytics/track-on-mount";
+import { CARD_GRID_WITH_SIDEBAR, PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 import { fetchPractitionerById, fetchPractitionerReviews, fetchSimilarPractitioners, fetchPractitionerCertificates, fetchPractitionerArticles, fetchPractitionerOfferings, fetchPackageSessionPrice } from "./actions";
+import { ReviewsSection } from "./reviews-section";
+import { BOOKING_PACKAGE_PARAM, bookingHref, carriedPackageId } from "@/lib/packages/book-with-package";
+import { redeemHref } from "@/lib/packages/redeem-link";
 
 interface PageProps {
   params: Promise<{ id: string }>;
+  /**
+   * `package` — a package the patient is redeeming, carried from the
+   * discovery card (client notes 2026-10-04, part 3); the book button passes
+   * it on. See lib/packages/book-with-package.ts.
+   */
+  searchParams?: Promise<{ [BOOKING_PACKAGE_PARAM]?: string | string[] }>;
 }
+
+/** Reviews rendered with the page; the rest load on "view all". */
+const INITIAL_REVIEWS = 4;
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params;
@@ -37,11 +50,14 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-export default async function PractitionerProfilePage({ params }: PageProps) {
+export default async function PractitionerProfilePage({ params, searchParams }: PageProps) {
   const { id } = await params;
-  const [practitioner, reviews, certificates, articles, offerings] = await Promise.all([
+  const carried = (await searchParams)?.[BOOKING_PACKAGE_PARAM];
+  const redeemPackageId = carriedPackageId(typeof carried === "string" ? carried : null);
+  const [practitioner, reviewsPage, certificates, articles, offerings] = await Promise.all([
     fetchPractitionerById(id),
-    fetchPractitionerReviews(id),
+    // The first few; "view all" loads the rest (ReviewsSection).
+    fetchPractitionerReviews(id, { limit: INITIAL_REVIEWS }),
     fetchPractitionerCertificates(id),
     fetchPractitionerArticles(id),
     fetchPractitionerOfferings(id),
@@ -58,8 +74,7 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
 
   const t = await getTranslations("profile");
   const tOptions = await getTranslations("bookingOptions");
-  // Review dates follow the reading language, not the site's default.
-  const dateLocale = (await getLocale()) === "he" ? "he-IL" : "en-GB";
+  const tFix = await getTranslations("discoveryFix");
   const pricingLabel =
     practitioner.pricingModel === "per_hour" ? t("perHour") : t("perTreatment");
 
@@ -70,14 +85,14 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
         event="view_item"
         params={{ item_id: id, item_name: practitioner.name, item_category: "therapist" }}
       />
-      <div className="mx-auto max-w-[1440px] px-4 md:px-[30px] py-6 md:py-10">
-        {/* Back button */}
+      <div className={`${PAGE_CONTAINER} ${PAGE_BODY_Y}`}>
+        {/* Back button — to the package's therapists when redeeming one */}
         <Link
-          href="/discovery"
+          href={redeemPackageId ? redeemHref(redeemPackageId) : "/discovery"}
           className="inline-flex items-center gap-2 mb-6 text-[16px] text-muted-foreground hover:text-black transition-colors"
         >
           <div className="size-[36px] rounded-full border border-border flex items-center justify-center">
-            <ArrowRight className="size-4" />
+            <ArrowRight className="size-4 ltr:rotate-180" />
           </div>
           {t("back")}
         </Link>
@@ -139,7 +154,7 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
                 <div className="flex items-center gap-1">
                   <Star className="size-[18px] fill-[#f5a623] text-[#f5a623]" />
                   <span className="text-[16px] text-[#666]">
-                    {practitioner.rating} ({t("reviews")} {practitioner.reviews})
+                    {practitioner.rating} ({tFix("ratingsCount", { count: practitioner.reviews })})
                   </span>
                 </div>
 
@@ -173,37 +188,17 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
                       <span>{t("protectedSpace")}</span>
                     </div>
                   )}
-                  {/* #29 — every approved treatment type and its price, not
-                      just the entry price. Falls back to the profile price for
-                      a practitioner whose blocks aren't approved yet. */}
-                  {offerings.length > 0 ? (
-                    <div className="flex flex-col gap-1">
-                      {offerings.map((o) => (
-                        <div key={o.id} className="flex items-center gap-1.5">
-                          <Wallet className="size-4 text-primary" />
-                          <span>
-                            {o.treatmentType}: {o.price}₪ {pricingLabel}
-                            {/* Terms §4 — the session length, before booking */}
-                            <span className="text-muted-foreground">
-                              {" "}· {tOptions("minutesValue", { minutes: o.durationMinutes })}
-                            </span>
-                            {o.specialties.length > 0 && (
-                              <span className="text-muted-foreground"> · {o.specialties.join(", ")}</span>
-                            )}
-                          </span>
-                        </div>
-                      ))}
-                      {practitioner.packageModelEnabled && (
-                        <div className="flex items-center gap-1.5">
-                          <Wallet className="size-4 text-primary" />
-                          <span>{t("inPackage")}: {packageSessionPrice}₪ {t("perTreatment")}</span>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
+                  {/* The entry price at a glance; every treatment type and its
+                      price is listed in its own section below. */}
+                  {(offerings.length > 0 || practitioner.price > 0) && (
                     <div className="flex items-center gap-1.5">
                       <Wallet className="size-4 text-primary" />
-                      <span>{t("price")} {pricingLabel}: {practitioner.price}₪</span>
+                      <span>
+                        {offerings.length > 1
+                          ? tFix("priceFrom", { price: Math.min(...offerings.map((o) => o.price)) })
+                          : `${offerings[0]?.price ?? practitioner.price}₪`}{" "}
+                        {pricingLabel}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -231,6 +226,57 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
                 </div>
               </div>
             </div>
+
+            {/* Treatments and prices — #29, client notes 2026-10-04 §8: every
+                approved treatment type with its price and session length, not
+                just the entry price. A therapist none of whose types is
+                approved yet shows the profile price instead. */}
+            {(offerings.length > 0 || practitioner.price > 0 || practitioner.packageModelEnabled) && (
+            <section className="mb-10" aria-labelledby="treatments-prices">
+              <h2 id="treatments-prices" className="text-[22px] sm:text-[26px] font-medium text-black mb-4">
+                {tFix("treatmentsAndPrices")}
+              </h2>
+              <ul className="flex flex-col divide-y divide-border rounded-[12px] border border-border bg-white">
+                {offerings.length > 0 ? (
+                  offerings.map((o) => (
+                    <li key={o.id} className="flex items-center justify-between gap-4 px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="text-[16px] font-medium text-black">{o.treatmentType}</p>
+                        <p className="text-[13px] text-muted-foreground">
+                          {/* Terms §4 — the session length, before booking */}
+                          {tOptions("minutesValue", { minutes: o.durationMinutes })}
+                          {o.specialties.length > 0 && <> · {o.specialties.join(", ")}</>}
+                        </p>
+                      </div>
+                      <p className="shrink-0 whitespace-nowrap">
+                        <span className="text-[20px] font-bold text-primary">{o.price}₪</span>
+                        <span className="ms-1 text-[13px] text-muted-foreground">{pricingLabel}</span>
+                      </p>
+                    </li>
+                  ))
+                ) : practitioner.price > 0 && (
+                  <li className="flex items-center justify-between gap-4 px-4 py-3">
+                    <p className="text-[16px] font-medium text-black">
+                      {practitioner.domainNames.join(", ") || t("price")}
+                    </p>
+                    <p className="shrink-0 whitespace-nowrap">
+                      <span className="text-[20px] font-bold text-primary">{practitioner.price}₪</span>
+                      <span className="ms-1 text-[13px] text-muted-foreground">{pricingLabel}</span>
+                    </p>
+                  </li>
+                )}
+                {practitioner.packageModelEnabled && (
+                  <li className="flex items-center justify-between gap-4 px-4 py-3">
+                    <p className="text-[16px] font-medium text-black">{t("inPackage")}</p>
+                    <p className="shrink-0 whitespace-nowrap">
+                      <span className="text-[20px] font-bold text-primary">{packageSessionPrice}₪</span>
+                      <span className="ms-1 text-[13px] text-muted-foreground">{t("perTreatment")}</span>
+                    </p>
+                  </li>
+                )}
+              </ul>
+            </section>
+            )}
 
             {/* About me */}
             {practitioner.bio && (
@@ -289,7 +335,7 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
                           ) : (
                             <div className="w-full h-full bg-gradient-to-br from-primary/20 to-accent/20" />
                           )}
-                          <div className="absolute bottom-2 right-2 flex gap-1.5">
+                          <div className="absolute bottom-2 start-2 flex gap-1.5">
                             {article.category && (
                               <span className="text-[11px] px-2 py-0.5 rounded-full border border-[#9f9f9f]/40 bg-white/90 text-black">{article.category}</span>
                             )}
@@ -306,59 +352,13 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
               </section>
             )}
 
-            {/* Reviews */}
-            <section className="mb-10">
-              <div className="flex items-center justify-between mb-6">
-                <h2 className="text-[20px] font-semibold text-black">
-                  {t("comments")} ({practitioner.reviews})
-                </h2>
-                {practitioner.reviews > 4 && (
-                  <button className="text-[16px] font-light text-primary hover:underline">
-                    {t("viewAllComments")}
-                  </button>
-                )}
-              </div>
-
-              {reviews.length > 0 ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {reviews.map((review) => (
-                    <div
-                      key={review.id}
-                      className="rounded-[8px] border border-[#f4f4f4] bg-white p-5"
-                    >
-                      <div className="flex items-center gap-3 mb-3">
-                        <div className="size-[42px] rounded-full bg-muted/20 flex items-center justify-center text-[16px] font-medium text-muted-foreground">
-                          {review.reviewerName[0]}
-                        </div>
-                        <div>
-                          <p className="text-[16px] text-black">{review.reviewerName}</p>
-                          <p className="text-[14px] text-[#9f9f9f]">
-                            {new Date(review.createdAt).toLocaleDateString(dateLocale)}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex gap-0.5 mb-2">
-                        {Array.from({ length: 5 }, (_, i) => (
-                          <Star
-                            key={i}
-                            className={`size-[15px] ${
-                              i < review.rating
-                                ? "fill-[#f5a623] text-[#f5a623]"
-                                : "fill-gray-200 text-gray-200"
-                            }`}
-                          />
-                        ))}
-                      </div>
-                      <p className="text-[14px] font-light text-[#9f9f9f] line-clamp-3">
-                        {review.comment}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-[16px] text-muted-foreground">{t("noComments")}</p>
-              )}
-            </section>
+            {/* Reviews — the first few with the page, the rest on "view all"
+                (client notes 2026-10-04 §3) */}
+            <ReviewsSection
+              practitionerId={id}
+              initialReviews={reviewsPage.reviews}
+              total={reviewsPage.total}
+            />
 
             {/* Similar practitioners */}
             {similar.length > 0 && (
@@ -366,7 +366,7 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
                 <h2 className="text-[24px] sm:text-[30px] font-semibold text-black mb-6">
                   {t("similarPractitioners")}
                 </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                <div className={CARD_GRID_WITH_SIDEBAR}>
                   {similar.map((p) => (
                     <PractitionerCard key={p.id} practitioner={p as PractitionerCardData} />
                   ))}
@@ -381,7 +381,7 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
               <div className="flex flex-col gap-3">
                 {/* Book appointment */}
                 <Link
-                  href={`/practitioners/${id}/book`}
+                  href={bookingHref(id, redeemPackageId)}
                   className="flex items-center justify-center gap-2 w-full h-[44px] rounded-[8px] bg-accent text-[16px] font-bold text-black"
                 >
                   <Edit className="size-4" />
@@ -389,7 +389,7 @@ export default async function PractitionerProfilePage({ params }: PageProps) {
                 </Link>
 
                 {/* Send message — opens or creates a conversation thread */}
-                <StartConversationButton practitionerUserId={practitioner.userId} />
+                <StartConversationButton practitionerId={id} />
 
                 {/* Save to favorites — PRD §8.2 */}
                 <FavoriteButton practitionerId={id} />

@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { usePackageCatalogue } from "@/lib/queries/packages";
 import type { PackageCard as CataloguePackage } from "@/app/(public)/packages/actions";
 import type { SiteCopy } from "@/lib/settings/site-copy-slots";
+import { PAGE_CONTAINER, SECTION_Y } from "@/components/shared/page-container";
 
 /**
  * Card styling per package colour theme — the same four themes admin picks
@@ -151,7 +152,7 @@ export function PackagesTeaser({ copy }: { copy?: SiteCopy } = {}) {
 
   return (
     <section className="bg-[#FAFAFA] w-full">
-    <div className="relative w-full px-4 md:px-[40px] xl:px-[60px] py-10 md:py-16">
+    <div className={`relative ${PAGE_CONTAINER} ${SECTION_Y}`}>
       {/* Section header */}
       <div className="flex flex-col items-center gap-3 md:gap-[18px] mb-8 md:mb-[55px]">
         <h2 className="text-[24px] md:text-[30px] font-semibold text-black text-center">

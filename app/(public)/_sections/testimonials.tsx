@@ -2,6 +2,7 @@ import { useTranslations } from "next-intl";
 import { ExternalLink, Quote, Star } from "lucide-react";
 import type { GooglePlaceReviews } from "@/lib/maps/google-reviews";
 import type { PublishedTestimonial } from "./testimonials-data";
+import { PAGE_CONTAINER, SECTION_Y } from "@/components/shared/page-container";
 
 /**
  * Section 6.8 — what people say about Heali.
@@ -34,7 +35,7 @@ export function Testimonials({
   if (googleReviews.length === 0 && testimonials.length === 0) return null;
 
   return (
-    <section className="w-full px-4 md:px-[40px] xl:px-[60px] py-10 md:py-16">
+    <section className={`${PAGE_CONTAINER} ${SECTION_Y}`}>
       <div className="mb-8">
         <h2 className="text-[24px] md:text-[30px] font-semibold text-foreground text-center">
           {t("testimonialsTitle")}

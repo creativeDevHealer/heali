@@ -7,6 +7,7 @@ import { orgTeamInviteEmail } from "@/lib/email/templates";
 import { localeForEmail } from "@/lib/email/locale";
 import { fetchMyOrg } from "../../actions";
 import { getTranslations } from "next-intl/server";
+import { publicSiteUrl } from "@/lib/site-url";
 
 interface ActionResult {
   success: boolean;
@@ -117,7 +118,7 @@ export async function inviteTeamMember(email: string): Promise<ActionResult> {
     return { success: false, error: t("inviteSendFailed") };
   }
 
-  const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  const base = publicSiteUrl();
   // An invitee with no Heali account yet has no stored preference, and falls
   // back to Hebrew.
   const template = orgTeamInviteEmail({

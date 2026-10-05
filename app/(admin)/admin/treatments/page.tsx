@@ -281,12 +281,12 @@ export default function AdminTreatmentsPage() {
       {/* Filter row */}
       <div className="flex flex-wrap items-end gap-3 mb-6">
         <div className="relative w-full max-w-[280px]">
-          <Search className="absolute top-1/2 right-3 -translate-y-1/2 size-[18px] text-muted-foreground" />
+          <Search className="pointer-events-none absolute top-1/2 start-3 -translate-y-1/2 size-[18px] text-muted-foreground" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("treatments.searchPlaceholder")}
-            className="pe-10 h-[44px]"
+            className="ps-10 h-[44px]"
           />
         </div>
 

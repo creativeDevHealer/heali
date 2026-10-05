@@ -37,11 +37,16 @@ type Checkout =
   | { kind: "self"; payload: ValidatedPurchase }
   | { kind: "gift"; payload: ValidatedGift };
 
-/** Where the buyer lands afterwards — the packages page shows the outcome. */
+/**
+ * Where the buyer lands afterwards, which shows the outcome: the wallet for a
+ * package of their own — where "my packages" lives since client notes
+ * 2026-10-04 (part 3) — and the packages page for a gift (the buyer may have no
+ * account) or a failure (to try again).
+ */
 function landingFor(kind: "self" | "gift", outcome: "ok" | "failed", amount?: number): string {
   if (outcome === "failed") return "/packages?payment=failed";
   const value = amount !== undefined ? `&value=${amount}` : "";
-  return kind === "self" ? `/packages?tab=mine&payment=ok${value}` : `/packages?payment=gift_ok${value}`;
+  return kind === "self" ? `/wallet?payment=ok${value}` : `/packages?payment=gift_ok${value}`;
 }
 
 /** Records the purchase and opens CardCom's page for it. */

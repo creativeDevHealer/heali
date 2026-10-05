@@ -12,8 +12,10 @@ import { ClinicAddressField } from "@/components/shared/clinic-address-field";
 import { AuthLayout } from "@/components/shared/auth-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { FormField } from "@/components/ui/form-field";
 import { Spinner } from "@/components/ui/spinner";
+import { EmailTakenHint } from "@/components/shared/email-taken-hint";
 import {
   makePractitionerRegisterSchema,
   type PractitionerRegisterValues,
@@ -110,7 +112,12 @@ export default function PractitionerRegisterPage() {
 
     if (result.success) {
       trackEvent("sign_up", { method: "email", role: "practitioner" });
-      router.push(`/verify-email?email=${encodeURIComponent(values.email)}`);
+      // `sent=0` — the code mail failed; the code screen says so (2026-10-04).
+      router.push(
+        `/verify-email?email=${encodeURIComponent(values.email)}${
+          result.codeSent === false ? "&sent=0" : ""
+        }`
+      );
     } else {
       setServerError(result.error ?? t("unexpectedError"));
       setCanResume(result.canResume ?? false);
@@ -134,14 +141,17 @@ export default function PractitionerRegisterPage() {
 
         <FormField label={t("email")} htmlFor="email" error={errors.email?.message} required>
           <Input id="email" type="email" placeholder={t("emailPlaceholder")} {...register("email")} aria-invalid={!!errors.email} />
+          {/* Client notes 2026-10-04 — say it now, not after the whole form. */}
+          <EmailTakenHint email={watch("email")} />
         </FormField>
 
+        {/* Client notes 2026-10-04 — show/hide toggle on both password fields. */}
         <FormField label={t("password")} htmlFor="password" error={errors.password?.message} required>
-          <Input id="password" type="password" placeholder={t("typeHerePlaceholder")} {...register("password")} aria-invalid={!!errors.password} />
+          <PasswordInput id="password" autoComplete="new-password" placeholder={t("typeHerePlaceholder")} {...register("password")} aria-invalid={!!errors.password} />
         </FormField>
 
         <FormField label={t("confirmPassword")} htmlFor="confirmPassword" error={errors.confirmPassword?.message} required>
-          <Input id="confirmPassword" type="password" placeholder={t("typeHerePlaceholder")} {...register("confirmPassword")} aria-invalid={!!errors.confirmPassword} />
+          <PasswordInput id="confirmPassword" autoComplete="new-password" placeholder={t("typeHerePlaceholder")} {...register("confirmPassword")} aria-invalid={!!errors.confirmPassword} />
         </FormField>
 
         <FormField label={t("phone")} htmlFor="phone" error={errors.phone?.message} required>

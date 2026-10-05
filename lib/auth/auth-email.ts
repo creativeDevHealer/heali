@@ -49,14 +49,17 @@ export interface CodeSendResult {
   alreadyVerified?: boolean;
 }
 
+/** The sign-up mail through Supabase's own mailer (its "Confirm signup" template). */
+async function sendViaSupabase(email: string): Promise<CodeSendResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resend({ type: "signup", email });
+  if (error) console.error("[auth-email] supabase resend failed:", error.message);
+  return { success: !error };
+}
+
 /** Email a sign-up verification code to an existing, unconfirmed account. */
 export async function sendVerificationCode(email: string, locale: Locale): Promise<CodeSendResult> {
-  if (!authEmailsViaResend()) {
-    const supabase = await createClient();
-    const { error } = await supabase.auth.resend({ type: "signup", email });
-    if (error) console.error("[auth-email] supabase resend failed:", error.message);
-    return { success: !error };
-  }
+  if (!authEmailsViaResend()) return sendViaSupabase(email);
 
   const admin = createAdminClient();
   // A magic-link code for an unconfirmed user: verifying it confirms the
@@ -72,7 +75,15 @@ export async function sendVerificationCode(email: string, locale: Locale): Promi
 
   const template = verificationCodeEmail({ code: data.properties.email_otp, locale });
   const sent = await sendEmail({ to: email, ...template });
-  return { success: sent.success };
+  if (sent.success) return { success: true };
+
+  // Client notes 2026-10-04 ("no registration email arrived"): Resend refused
+  // — typically a sender domain that isn't verified there, or a used-up quota.
+  // Rather than leave the account with no way to verify, fall back to
+  // Supabase's mailer, which issues its own code (or link, depending on its
+  // "Confirm signup" template) — the one above was never delivered anyway.
+  console.error("[auth-email] verification code not sent through Resend, trying Supabase:", sent.error);
+  return sendViaSupabase(email);
 }
 
 /** A one-time link that signs the user in and opens the choose-a-password page. */

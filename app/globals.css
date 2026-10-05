@@ -156,4 +156,13 @@
   body {
     @apply bg-background text-foreground font-sans;
   }
+  /* Client notes 2026-10-04 §1 — every field, and its placeholder, in the
+     site font. Poppins has no Hebrew glyphs, so Hebrew typed or placeholder
+     text set in it fell back to Arial and looked foreign on the page. */
+  input,
+  textarea,
+  select,
+  ::placeholder {
+    font-family: inherit;
+  }
 }

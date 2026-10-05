@@ -15,7 +15,20 @@ export const FAVORITES_KEY = ["favorites"] as const;
 const favoriteIdsKey = (userId: string) => ["favorite-ids", userId] as const;
 
 /** A refusal the server explained (already translated) — shown as-is. */
-class FavoriteActionError extends Error {}
+class FavoriteActionError extends Error {
+  constructor(
+    message: string | undefined,
+    readonly code?: "unauthenticated" | "not_patient"
+  ) {
+    super(message);
+  }
+}
+
+/** Where the heart sends a signed-out visitor: log in, then back to this page. */
+function loginHereHref(): string {
+  const here = `${window.location.pathname}${window.location.search}`;
+  return `/login?next=${encodeURIComponent(here)}`;
+}
 
 /**
  * Favorites everywhere a therapist appears — PRD §8.2.
@@ -45,13 +58,21 @@ export function useFavorites() {
   });
 
   const { mutate } = useMutation({
-    mutationFn: async ({ practitionerId, favorite }: { practitionerId: string; favorite: boolean }) => {
+    mutationFn: async ({
+      practitionerId,
+      favorite,
+    }: {
+      practitionerId: string;
+      favorite: boolean;
+      /** The account whose cache the optimistic update went into. */
+      ownerId: string;
+    }) => {
       const result = await setFavorite(practitionerId, favorite);
-      if (!result.success) throw new FavoriteActionError(result.error);
+      if (!result.success) throw new FavoriteActionError(result.error, result.code);
       return result;
     },
-    onMutate: async ({ practitionerId, favorite }) => {
-      const idsKey = favoriteIdsKey(userId);
+    onMutate: async ({ practitionerId, favorite, ownerId }) => {
+      const idsKey = favoriteIdsKey(ownerId);
       await Promise.all([
         queryClient.cancelQueries({ queryKey: idsKey }),
         queryClient.cancelQueries({ queryKey: FAVORITES_KEY }),
@@ -73,10 +94,10 @@ export function useFavorites() {
       }
       return { removedIndex: removed ? list!.indexOf(removed) : -1, removed };
     },
-    onError: (err, { practitionerId, favorite }, context) => {
+    onError: (err, { practitionerId, favorite, ownerId }, context) => {
       // Undo only this one change, so another heart tapped meanwhile keeps
       // its own optimistic state.
-      queryClient.setQueryData<string[]>(favoriteIdsKey(userId), (old = []) =>
+      queryClient.setQueryData<string[]>(favoriteIdsKey(ownerId), (old = []) =>
         favorite ? old.filter((id) => id !== practitionerId) : [...new Set([...old, practitionerId])]
       );
       if (context?.removed) {
@@ -87,6 +108,15 @@ export function useFavorites() {
           next.splice(Math.min(context.removedIndex, next.length), 0, card);
           return next;
         });
+      }
+      // The session had expired, or the tap came before it was read.
+      if (err instanceof FavoriteActionError && err.code === "unauthenticated") {
+        router.push(loginHereHref());
+        return;
+      }
+      if (err instanceof FavoriteActionError && err.code === "not_patient") {
+        toast.info(err.message || t("favoritesPatientsOnly"));
+        return;
       }
       toast.error(
         err instanceof FavoriteActionError && err.message ? err.message : tFavorites("updateError")
@@ -106,20 +136,21 @@ export function useFavorites() {
 
   const toggle = useCallback(
     (practitionerId: string, currentlyFavorite: boolean) => {
-      // The session is still being read — a tap now can't be routed yet.
-      if (isUserLoading) return;
-      if (!authUser) {
-        const here = `${window.location.pathname}${window.location.search}`;
-        router.push(`/login?next=${encodeURIComponent(here)}`);
+      // While the session is still being read the tap goes straight to the
+      // server, which knows who is asking — it used to be dropped silently
+      // (client notes 2026-10-04 §5); a refusal comes back as a toast or a
+      // redirect to log in.
+      if (!isUserLoading && !authUser) {
+        router.push(loginHereHref());
         return;
       }
       if (role && !isPatient) {
         toast.info(t("favoritesPatientsOnly"));
         return;
       }
-      mutate({ practitionerId, favorite: !currentlyFavorite });
+      mutate({ practitionerId, favorite: !currentlyFavorite, ownerId: userId });
     },
-    [authUser, isPatient, isUserLoading, mutate, role, router, t]
+    [authUser, isPatient, isUserLoading, mutate, role, router, t, userId]
   );
 
   return { isFavorite, toggle };

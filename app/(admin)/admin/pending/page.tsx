@@ -168,12 +168,12 @@ export default function AdminPendingPage() {
         ))}
 
         <div className="relative ms-auto w-full max-w-[260px]">
-          <Search className="absolute top-1/2 right-3 -translate-y-1/2 size-[18px] text-muted-foreground" />
+          <Search className="pointer-events-none absolute top-1/2 start-3 -translate-y-1/2 size-[18px] text-muted-foreground" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("searchPlaceholder")}
-            className="pe-10 h-[44px]"
+            className="ps-10 h-[44px]"
           />
         </div>
       </div>

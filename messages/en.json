@@ -4473,5 +4473,57 @@
       "saveFailed": "We couldn't save your details. Please try again.",
       "notYou": "Not your account?"
     }
+  },
+  "accountFix": {
+    "emailTaken": "This email address is already registered with Heali.",
+    "emailTakenActions": "You can <login>log in</login> or <reset>reset your password</reset>.",
+    "codeNotSent": "We couldn't send your verification code just now. Press \"Send a new code\" to try again.",
+    "businessSignedInHint": "You're signed in as {email} — the organisation will be registered with this account, no new sign-up needed.",
+    "orderNumberLabel": "Order no.",
+    "redeemTreatment": "Book from this package",
+    "redeemBannerTitle": "Therapists you can book with your \"{name}\" package",
+    "redeemBannerDetails": "{coverage} · {count, plural, one {1 session left} other {# sessions left}}",
+    "redeemBannerUnavailable": "This package can't be used from this account.",
+    "redeemBannerShowAll": "Show all therapists",
+    "heldPackagesTitle": "My packages",
+    "heldPackagesToWallet": "To my wallet",
+    "sessionsLeft": "{count, plural, one {1 session left} other {# sessions left}} of {total}"
+  },
+  "discoveryFix": {
+    "ratingsCount": "{count, plural, =0 {No ratings yet} one {# rating} other {# ratings}}",
+    "ratingOutOfFive": "Rated {rating} out of 5",
+    "priceFrom": "From {price}₪",
+    "treatmentsAndPrices": "Treatments and prices",
+    "showFewerReviews": "Show fewer reviews",
+    "reviewsLoadFailed": "We couldn't load all the reviews. Please try again.",
+    "messagePatientsOnly": "Messaging therapists is available to patient accounts only",
+    "locating": "Finding your location…",
+    "nearCity": "Near you · {city}",
+    "locationDenied": "Location access is blocked in your browser. You can allow it in the site settings, or pick a city from the list."
+  },
+  "layoutPlus": {},
+  "discoveryMore": {
+    "protectedSpace": "Protected room",
+    "priceRange": "{min}–{max}₪",
+    "moreTags": "+{count}",
+    "moreTagsLabel": "{count} more: {names}",
+    "packageSectionTitle": "Therapists you can book with your \"{name}\" package",
+    "packageSectionSeeAll": "All therapists for this package"
+  },
+  "walletMore": {
+    "myPackagesInWallet": "Your packages are in My wallet",
+    "unsubscribeTitle": "Unsubscribe from Heali emails",
+    "unsubscribeBody": "You'll stop receiving marketing emails from us — tips for using your package, friendly nudges and offers. Essential emails about your sessions, orders and payments will still arrive.",
+    "unsubscribeConfirm": "Unsubscribe",
+    "unsubscribedTitle": "You're unsubscribed",
+    "alreadyUnsubscribedTitle": "You're already unsubscribed",
+    "unsubscribedBody": "We won't send you marketing emails anymore. Emails about your sessions, orders and payments will still arrive. You can subscribe again at any time.",
+    "resubscribe": "Subscribe again",
+    "resubscribedTitle": "You're subscribed again",
+    "resubscribedBody": "Glad to have you back! We'll keep sending you the occasional tip, reminder and offer.",
+    "unsubscribeError": "We couldn't save your choice. Please try again in a moment.",
+    "invalidLinkTitle": "This link isn't valid",
+    "invalidLinkBody": "The link may have been cut off on the way. Open it again straight from the email, or contact us and we'll unsubscribe you.",
+    "backHome": "Back to home"
   }
 }

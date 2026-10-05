@@ -12,6 +12,10 @@ import { fetchWalletData } from "@/app/(patient)/wallet/actions";
 import { fetchConversations, type ConversationListItem } from "@/lib/messaging/actions";
 import { fetchSiteCopy } from "@/lib/settings/site-copy";
 import type { Locale } from "@/i18n/request";
+import { CARD_GRID_WITH_SIDEBAR, PAGE_CONTAINER } from "@/components/shared/page-container";
+import { HeldPackages } from "@/components/patient/held-packages";
+import { cardFromListItem } from "@/lib/search/card-data";
+import { PackagePractitioners, fetchPackageSections } from "./package-practitioners";
 
 /** BCP-47 tag for the active UI language, used for every date and number here. */
 function intlLocale(locale: string) {
@@ -124,28 +128,17 @@ export default async function PatientHomePage() {
   // Real data — top-rated approved practitioners, the patient's saved
   // assistant matches, their wallet, and their recent conversations. Empty
   // states render when there's nothing yet.
-  const [{ practitioners }, matches, wallet, conversations, copy] = await Promise.all([
+  const [{ practitioners }, matches, wallet, conversations, copy, packageSections] = await Promise.all([
     searchPractitioners({ limit: 9, sortBy: "rating" }),
     fetchMyMatches(),
     fetchWalletData(),
     fetchConversations(),
     fetchSiteCopy((await getLocale()) as Locale),
+    // Client notes 2026-10-04 (part 3) — therapists each held package covers.
+    fetchPackageSections(),
   ]);
 
-  const cards: PractitionerCardData[] = practitioners.map((p) => ({
-    id: p.id,
-    name: p.name,
-    domain: p.domainNames[0] ?? "",
-    price: p.price,
-    city: p.city,
-    rating: p.rating,
-    reviews: p.reviews,
-    availability: p.availability,
-    isRecommended: p.isRecommended,
-    isSpa: p.isSpa,
-    bio: p.bio,
-    image: p.image,
-  }));
+  const cards: PractitionerCardData[] = practitioners.map((p) => cardFromListItem(p));
 
   const availableToday = cards.filter((c) => c.availability === "today").slice(0, 3);
   // `id` keys the list; `title` is the translated heading. Keeping them apart
@@ -171,10 +164,12 @@ export default async function PatientHomePage() {
       <DomainsCarousel copy={copy} />
 
       {/* Body — main column + sidebar */}
-      <div className="mx-auto max-w-[1340px] px-4 md:px-[50px] py-8 md:py-12">
+      <div className={`${PAGE_CONTAINER} py-8 md:py-12`}>
         <div className="flex flex-col gap-8 lg:flex-row lg:gap-10">
           {/* Main column (right in RTL) */}
           <div className="flex flex-1 flex-col gap-10 min-w-0">
+            {/* A package holder sees first where they can use it. */}
+            <PackagePractitioners sections={packageSections} />
             {cards.length === 0 && matches.length === 0 ? (
               <p className="text-[16px] text-muted-foreground">{t("noPractitioners")}</p>
             ) : (
@@ -189,7 +184,7 @@ export default async function PatientHomePage() {
                 ) : (
                   <section key={section.id}>
                     <h2 className="mb-5 text-[20px] font-medium text-black md:text-[22px]">{section.title}</h2>
-                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                    <div className={CARD_GRID_WITH_SIDEBAR}>
                       {section.items.map((p) => (
                         <PractitionerCard key={`${section.id}-${p.id}`} practitioner={p} />
                       ))}
@@ -206,6 +201,8 @@ export default async function PatientHomePage() {
               treatmentsBalance={wallet.treatmentsBalance}
               creditBalance={wallet.activeBalance}
             />
+            {/* Client notes 2026-10-04 — which packages, not just a count. */}
+            <HeldPackages />
             <RecentMessages conversations={conversations} />
           </aside>
         </div>

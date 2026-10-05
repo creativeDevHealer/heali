@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ChevronDown, Heart, MessageCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PAGE_CONTAINER } from "@/components/shared/page-container";
 import { Logo } from "@/components/shared/logo";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -62,10 +63,9 @@ export function PatientHeader({
 
   return (
     <header className="sticky top-0 z-50 w-full bg-white border-b border-border">
-      {/* Full width, same as the guest header: no max-width and no mx-auto, so
-          the side spacing comes only from this element's padding and both edges
-          are equal by construction. */}
-      <div className="flex h-[80px] w-full items-center justify-between gap-4 px-4 md:px-[40px] xl:px-[60px]">
+      {/* The site-wide page container, same as the guest header — the logo
+          lines up with every page's content (client notes 2026-10-04 §6). */}
+      <div className={cn(PAGE_CONTAINER, "flex h-[80px] items-center justify-between gap-4")}>
         {/* RIGHT side in RTL: logo + nav */}
         <div className="flex min-w-0 items-center gap-6 xl:gap-10 2xl:gap-[60px]">
           {/* #5 — for a logged-in patient the logo is their home. Pointing at

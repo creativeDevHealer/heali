@@ -15,6 +15,7 @@ import {
 import { localeForEmail, localesForEmails } from "@/lib/email/locale";
 import type { Locale } from "@/i18n/request";
 import { fetchB2bSettings, localisedEventLabel } from "@/lib/settings/b2b";
+import { publicSiteUrl } from "@/lib/site-url";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -29,7 +30,9 @@ function localeOf(map: Map<string, Locale>, email: string | null | undefined): L
   return map.get((email ?? "").trim().toLowerCase()) ?? "he";
 }
 
-const APP_URL = () => process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+// NEXT_PUBLIC_APP_URL, read here before, isn’t part of the env (NEXT_PUBLIC_SITE_URL
+// is), so these links fell back to localhost.
+const APP_URL = () => publicSiteUrl();
 
 /** Days between two ISO dates, ignoring time of day. */
 function daysSince(iso: string): number {

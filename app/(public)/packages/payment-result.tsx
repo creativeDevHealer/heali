@@ -8,8 +8,11 @@ import { GA_CURRENCY, trackEvent } from "@/lib/analytics/events";
 
 /**
  * The outcome of a package or gift purchase paid on CardCom's page, which
- * sends the buyer back here with `?payment=` (lib/payments/package-payments.ts).
- * Shown once, then dropped from the URL so a refresh doesn't repeat it.
+ * sends the buyer back with `?payment=` (lib/payments/package-payments.ts) —
+ * to the wallet for a package of their own (client notes 2026-10-04, part 3:
+ * "my packages" lives there now), to /packages for a gift or a failure. Both
+ * pages mount this. Shown once, then dropped from the URL so a refresh doesn't
+ * repeat it.
  */
 export function PackagePaymentResult() {
   const params = useSearchParams();

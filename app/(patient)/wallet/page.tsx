@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
@@ -14,6 +14,8 @@ import {
   type WalletCredit,
 } from "./actions";
 import { WalletPackages } from "./wallet-packages";
+import { PackagePaymentResult } from "@/app/(public)/packages/payment-result";
+import { NARROW_COLUMN, PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 
 /** Every date in this page follows the active UI language, not the app default. */
 function formatDate(iso: string, locale: string) {
@@ -134,9 +136,28 @@ function RefundRequestModal({
   );
 }
 
+/**
+ * Client notes 2026-10-04 (part 3) — "my packages" moved here from /packages,
+ * so a package bought on CardCom's page lands here (?payment=,
+ * lib/payments/package-payments.ts) and its outcome is shown here. Kept beside
+ * the content rather than in it, so it mounts once whatever state the wallet
+ * is in.
+ */
 export default function WalletPage() {
+  return (
+    <>
+      <Suspense fallback={null}>
+        <PackagePaymentResult />
+      </Suspense>
+      <WalletContent />
+    </>
+  );
+}
+
+function WalletContent() {
   const t = useTranslations("patient.wallet");
   const tPlus = useTranslations("bookingPlus");
+  const tPackages = useTranslations("packages");
   const locale = useLocale();
   const [refundCredit, setRefundCredit] = useState<WalletCredit | null>(null);
   const { data, isLoading, isError, refetch } = useQuery({
@@ -165,7 +186,8 @@ export default function WalletPage() {
   const hasHistory = data.packageLedger.length > 0 || data.credits.length > 0;
 
   return (
-    <div className="mx-auto max-w-[800px] px-4 md:px-[50px] py-6 md:py-10">
+    <div className={`${PAGE_CONTAINER} ${PAGE_BODY_Y}`}>
+      <div className={NARROW_COLUMN}>
       <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-2">
         {t("title")}
       </h1>
@@ -198,7 +220,17 @@ export default function WalletPage() {
               <ArrowLeft className="size-4 ltr:rotate-180" aria-hidden="true" />
             </Link>
           ) : (
-            <p className="text-[13px] font-light text-white/70 mt-3">{t("emptyTreatmentsHint")}</p>
+            <>
+              <p className="text-[13px] font-light text-white/70 mt-3">{t("emptyTreatmentsHint")}</p>
+              {/* What the old "my packages" tab offered when it was empty. */}
+              <Link
+                href="/packages"
+                className="mt-5 inline-flex items-center gap-2 rounded-[10px] bg-white/15 hover:bg-white/25 transition-colors px-4 py-2 text-[14px] font-medium"
+              >
+                {tPackages("browse")}
+                <ArrowLeft className="size-4 ltr:rotate-180" aria-hidden="true" />
+              </Link>
+            </>
           )}
         </div>
 
@@ -338,6 +370,7 @@ export default function WalletPage() {
           }}
         />
       )}
+      </div>
     </div>
   );
 }

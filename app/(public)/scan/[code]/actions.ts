@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { inngest } from "@/lib/inngest/client";
+import { emitLifecycleEvent } from "@/lib/inngest/lifecycle-events";
 import { getTranslations } from "next-intl/server";
 import { appNow } from "@/lib/availability/app-time";
 import { sendEmail } from "@/lib/email/client";
@@ -97,6 +98,12 @@ export async function confirmAttendance(qrCode: string): Promise<AttendanceResul
   } catch (err) {
     console.error("[scan] inngest send failed:", err);
   }
+  // Client notes 2026-10-04 (part 3) — the treatment took place: the first-
+  // treatment and package-finished emails (lib/inngest/lifecycle-emails.ts).
+  await emitLifecycleEvent({
+    name: "booking/completed",
+    data: { bookingId: booking.id as string, source: "qr_scan" },
+  });
 
   await notifyTherapistOfAttendance({
     bookingId: booking.id as string,

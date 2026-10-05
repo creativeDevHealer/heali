@@ -5,6 +5,7 @@ import { Search, ChevronDown } from "lucide-react";
 import { PractitionerCard, type PractitionerCardData } from "@/components/shared/practitioner-card";
 import { useTranslations } from "next-intl";
 import type { SiteCopy } from "@/lib/settings/site-copy-slots";
+import { CARD_GRID, PAGE_CONTAINER, SECTION_Y } from "@/components/shared/page-container";
 
 /**
  * The therapists shown on the home page.
@@ -30,7 +31,7 @@ export function PractitionersGrid({
   if (practitioners.length === 0) return null;
 
   return (
-    <section className="w-full px-4 md:px-[40px] xl:px-[60px] py-10 md:py-16">
+    <section className={`${PAGE_CONTAINER} ${SECTION_Y}`}>
       {/* Title + Subtitle */}
       <div className="mb-6 md:mb-[30px]">
         <h2 className="text-[24px] md:text-[30px] text-start text-black">
@@ -53,27 +54,27 @@ export function PractitionersGrid({
             className="flex h-[50px] w-full sm:flex-1 lg:w-[400px] lg:flex-none items-center gap-[7px] rounded-[16px] border border-border bg-white px-[10px]"
           >
             <Search className="size-[22px] text-foreground shrink-0" />
-            <span className="text-[14px] font-[family-name:var(--font-poppins)] text-[#b0b0b0] tracking-[-0.28px]">{t("searchHere")}</span>
+            <span className="text-[14px] text-[#b0b0b0] tracking-[-0.28px]">{t("searchHere")}</span>
           </Link>
 
           <div className="flex gap-3 lg:gap-[10px]">
             {/* Area filter */}
             <Link href="/discovery" className="flex h-[50px] flex-1 lg:w-[200px] lg:flex-none items-center justify-between rounded-[16px] border border-border bg-white px-3">
+              <span className="text-[14px] text-black tracking-[-0.28px]">{t("areaLabel")}</span>
               <ChevronDown className="size-[24px] text-foreground" />
-              <span className="text-[14px] font-[family-name:var(--font-poppins)] text-black tracking-[-0.28px]">{t("areaLabel")}</span>
             </Link>
 
             {/* Treatment type filter */}
             <Link href="/discovery" className="flex h-[50px] flex-1 lg:w-[200px] lg:flex-none items-center justify-between rounded-[16px] border border-border bg-white px-3">
+              <span className="text-[14px] text-black tracking-[-0.28px]">{t("treatmentTypeLabel")}</span>
               <ChevronDown className="size-[24px] text-foreground" />
-              <span className="text-[14px] font-[family-name:var(--font-poppins)] text-black tracking-[-0.28px]">{t("treatmentTypeLabel")}</span>
             </Link>
 
             {/* What is treatment for filter */}
             <Link href="/discovery" className="flex h-[50px] flex-1 lg:w-[230px] lg:flex-none items-center justify-between rounded-[16px] border border-border bg-white px-3">
+              <span className="text-[14px] text-black tracking-[-0.28px] hidden sm:inline">{t("purposeLabel")}</span>
+              <span className="text-[14px] text-black tracking-[-0.28px] sm:hidden">{t("purposeLabelShort")}</span>
               <ChevronDown className="size-[24px] text-foreground" />
-              <span className="text-[14px] font-[family-name:var(--font-poppins)] text-black tracking-[-0.28px] hidden sm:inline">{t("purposeLabel")}</span>
-              <span className="text-[14px] font-[family-name:var(--font-poppins)] text-black tracking-[-0.28px] sm:hidden">{t("purposeLabelShort")}</span>
             </Link>
           </div>
         </div>
@@ -84,8 +85,8 @@ export function PractitionersGrid({
         </Link>
       </div>
 
-      {/* Grid — responsive columns */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 md:gap-10">
+      {/* Grid — the site-wide card grid */}
+      <div className={CARD_GRID}>
         {practitioners.map((p) => (
           <PractitionerCard key={p.id} practitioner={p} />
         ))}

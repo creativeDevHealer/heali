@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ChevronDown, MessageCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PAGE_CONTAINER } from "@/components/shared/page-container";
 import { Logo } from "@/components/shared/logo";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -50,7 +51,7 @@ export function PractitionerHeader({
     <header className="sticky top-0 z-50 w-full">
       {/* Top bar — dark teal */}
       <div className="h-[60px] w-full bg-primary">
-        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between px-4 md:px-[50px]">
+        <div className={cn(PAGE_CONTAINER, "flex h-full items-center justify-between")}>
           {/* RIGHT in RTL — first in DOM (#37: the icons were sitting on the
               right and the logo on the left, which is inverted for RTL) */}
           {/* #4 — for a logged-in therapist the logo goes to My Clinic.
@@ -106,7 +107,7 @@ export function PractitionerHeader({
 
       {/* Nav bar — white */}
       <div className="h-[50px] w-full bg-white border-b border-border">
-        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-end px-4 md:px-[50px]">
+        <div className={cn(PAGE_CONTAINER, "flex h-full items-center justify-end")}>
           <nav className="flex items-center gap-6 md:gap-10">
             {NAV_ITEMS.map((item) => {
               const active =

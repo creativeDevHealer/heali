@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { ISRAEL_CITIES, normalizeCityName } from "@/lib/constants/israel-cities";
+import { ISRAEL_CITIES, citySpellings, normalizeCityName } from "@/lib/constants/israel-cities";
 
 /**
  * Where a therapist works, for search and matching — PRD §6.2: "each area
@@ -80,7 +80,9 @@ const idsOf = (results: IdRows[]) => [
  * whether it is their first city or one of the others.
  */
 export async function practitionerIdsInCities(cities: string[]): Promise<string[]> {
-  const names = [...new Set(cities.map((c) => c.trim()).filter(Boolean))];
+  // Exact match, so every spelling a profile may hold — "תל אביב" and the
+  // register's "תל אביב - יפו" both name the same city (client notes 2026-10-04).
+  const names = [...new Set(cities.flatMap(citySpellings).filter(Boolean))];
   if (names.length === 0) return [];
 
   const list = names.map(quoted).join(",");

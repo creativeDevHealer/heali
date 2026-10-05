@@ -20,6 +20,11 @@ import {
 import { fetchPractitionerById } from "../actions";
 import { rescheduleBooking } from "@/app/(patient)/my-treatments/actions";
 import { fetchPractitionerOfferings, type PractitionerOffering } from "../actions";
+import {
+  fetchWalletPackageCoverage,
+  type WalletPackageCoverage,
+} from "@/app/(public)/discovery/wallet-package-actions";
+import { BOOKING_PACKAGE_PARAM, carriedPackageId } from "@/lib/packages/book-with-package";
 import { createClient } from "@/lib/supabase/client";
 import { PurchaseAuthGate } from "@/components/shared/purchase-auth-gate";
 import { GA_CURRENCY, trackEvent } from "@/lib/analytics/events";
@@ -91,6 +96,11 @@ function formatDateDisplay(d: Date, locale: string) {
   });
 }
 
+/** Whether a package's treatment-type limit (empty = none) lets it pay for this type. */
+function coversDomain(coverage: WalletPackageCoverage, domainId: string | null): boolean {
+  return coverage.domainIds.length === 0 || (domainId !== null && coverage.domainIds.includes(domainId));
+}
+
 function BookingPageContent() {
   const t = useTranslations("booking");
   const tPlus = useTranslations("bookingPlus");
@@ -105,6 +115,10 @@ function BookingPageContent() {
   const practitionerId = params.id as string;
   // #50 — present when the patient came from "שינוי מועד" on /my-treatments.
   const rescheduleId = searchParams.get("reschedule");
+  // Client notes 2026-10-04 (part 3) — a package the patient is redeeming,
+  // carried from the discovery card or the profile: paid with when it covers
+  // this therapist's treatment, silently ignored when it doesn't.
+  const carriedPackage = carriedPackageId(searchParams.get(BOOKING_PACKAGE_PARAM));
 
   const [practitioner, setPractitioner] = useState<{
     name: string;
@@ -151,6 +165,9 @@ function BookingPageContent() {
   // Terms §4 — booking for a minor; §11.1 — a spa venue's terms.
   const [minorDraft, setMinorDraft] = useState<MinorDraft>(emptyMinorDraft);
   const [spaTermsAccepted, setSpaTermsAccepted] = useState(false);
+  // The package to try first when the summary opens: the one picked, else the
+  // one carried in the address (part 3).
+  const preferredPackageId = selectedPackageId ?? carriedPackage;
 
   const baseDate = new Date();
   baseDate.setDate(baseDate.getDate() + weekOffset * 7);
@@ -201,10 +218,12 @@ function BookingPageContent() {
   // whether to offer the "use credits" toggle).
   useEffect(() => {
     async function load() {
-      const [p, balance, offers] = await Promise.all([
+      const [p, balance, offers, coverage] = await Promise.all([
         fetchPractitionerById(practitionerId),
         fetchActiveCreditBalance(),
         fetchPractitionerOfferings(practitionerId),
+        // Null for a guest, someone else's package, or one used up.
+        carriedPackage ? fetchWalletPackageCoverage(carriedPackage) : Promise.resolve(null),
       ]);
       // An unknown id, or a therapist who isn't public (RLS returns no row),
       // comes back as null. Say so instead of leaving the spinner up forever.
@@ -250,8 +269,15 @@ function BookingPageContent() {
       // asking for them again.
       const presetDate = searchParams.get("date");
       const presetTime = searchParams.get("time");
-      const presetOffering = offers.find((o) => o.id === searchParams.get("offering"));
-      const presetDomain = domains.find((d) => d.id === searchParams.get("domain"));
+      // Redeeming a package (part 3): unless the address names a treatment,
+      // start on one the package can pay for — the therapist's first type
+      // may be one it doesn't cover.
+      const presetOffering =
+        offers.find((o) => o.id === searchParams.get("offering")) ??
+        (coverage ? offers.find((o) => coversDomain(coverage, o.domainId)) : undefined);
+      const presetDomain =
+        domains.find((d) => d.id === searchParams.get("domain")) ??
+        (coverage ? domains.find((d) => coversDomain(coverage, d.id)) : undefined);
       const offeringId = presetOffering?.id ?? offers[0]?.id ?? "";
       if (presetOffering) {
         setSelectedOfferingId(presetOffering.id);
@@ -287,7 +313,7 @@ function BookingPageContent() {
       }
     }
     load();
-  }, [practitionerId, searchParams, loadSlots, loadCheckoutExtras, tPlus]);
+  }, [practitionerId, searchParams, carriedPackage, loadSlots, loadCheckoutExtras, tPlus]);
 
   const handleDateSelect = (date: Date) => {
     setSelectedDate(date);
@@ -306,8 +332,9 @@ function BookingPageContent() {
     trackEvent("begin_checkout", { checkout_type: "booking", practitioner_id: practitionerId });
 
     // P64.1 — load the applicable packages when the summary opens, since the
-    // treatment type isn't settled until then.
-    await loadCheckoutExtras(bookingDomainId, selectedOfferingId, selectedPackageId);
+    // treatment type isn't settled until then. A package carried in the
+    // address is preferred when it applies (part 3).
+    await loadCheckoutExtras(bookingDomainId, selectedOfferingId, preferredPackageId);
   };
 
   // Terms §4 — shown before booking. A moved booking keeps its own length.
@@ -498,13 +525,13 @@ function BookingPageContent() {
               ...(selectedTime ? { time: selectedTime } : {}),
               ...(selectedOfferingId ? { offering: selectedOfferingId } : {}),
               ...(!selectedOfferingId && selectedDomainId ? { domain: selectedDomainId } : {}),
-              ...(selectedPackageId ? { package: selectedPackageId } : {}),
+              ...(preferredPackageId ? { [BOOKING_PACKAGE_PARAM]: preferredPackageId } : {}),
             }).toString()}`}
             onAuthenticated={() => {
               // Signed in without leaving the page: the summary opens with
               // what the new session can pay with.
               setIsSignedIn(true);
-              void loadCheckoutExtras(bookingDomainId, selectedOfferingId, selectedPackageId);
+              void loadCheckoutExtras(bookingDomainId, selectedOfferingId, preferredPackageId);
             }}
           />
         </div>

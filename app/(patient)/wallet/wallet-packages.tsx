@@ -4,9 +4,10 @@ import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
-import { ArrowLeft, Gift, Repeat, Users } from "lucide-react";
+import { ArrowLeft, CalendarPlus, Gift, Repeat, Users } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import type { CancellationTarget } from "@/lib/packages/cancellation";
+import { redeemHref } from "@/lib/packages/redeem-link";
 import { fetchWalletPackages, type WalletOwnedPackage } from "./package-actions";
 import {
   CancelPackageDialog,
@@ -28,6 +29,7 @@ import {
 export function WalletPackages() {
   const t = useTranslations("packagesPlus");
   const tPackages = useTranslations("packages");
+  const tAccount = useTranslations("accountFix");
   const locale = useLocale();
 
   // The convert dialog keeps the package as it was when opened: the optimistic
@@ -56,6 +58,17 @@ export function WalletPackages() {
 
   const familyPackage = familyId ? data.owned.find((p) => p.id === familyId) ?? null : null;
 
+  const sourceLabel = (pkg: WalletOwnedPackage): string | null => {
+    if (pkg.source === "gift") {
+      const badgeShown = !pkg.canceled && !pkg.pendingCancellation;
+      return badgeShown ? null : tPackages("receivedAsGift");
+    }
+    if (pkg.source === "conversion") {
+      return pkg.convertedFromName !== null ? null : t("convertedPackage");
+    }
+    return tPackages("purchasedByYou");
+  };
+
   return (
     <div className="mb-8 flex flex-col gap-8">
       {data.owned.length > 0 && (
@@ -65,6 +78,7 @@ export function WalletPackages() {
             {data.owned.map((pkg) => {
               const optimistic = pkg.id.startsWith("converting-");
               const live = !pkg.canceled && !optimistic;
+              const source = sourceLabel(pkg);
               return (
                 <div
                   key={pkg.id}
@@ -122,11 +136,34 @@ export function WalletPackages() {
                     </p>
                   )}
                   <p className="text-[12px] text-muted-foreground">
+                    {/* Where it came from, as the old "my packages" tab on
+                        /packages said it (client notes 2026-10-04, part 3) —
+                        unless the badge or the conversion note says so already. */}
+                    {source && <>{source} · </>}
                     {formatWalletDate(pkg.createdAt, locale)}
+                    {/* Client notes 2026-10-04 — the number on the confirmation email. */}
+                    {pkg.orderNumber && (
+                      <>
+                        {" · "}
+                        {tAccount("orderNumberLabel")} <bdi dir="ltr">{pkg.orderNumber}</bdi>
+                      </>
+                    )}
                   </p>
 
                   {live && (
                     <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                      {/* Client notes 2026-10-04 — "מימוש טיפול": the therapists
+                          this package can be booked with, not the whole list.
+                          First in the DOM, so it leads on the visual right. */}
+                      {pkg.remainingSessions > 0 && !pkg.pendingCancellation && (
+                        <Link
+                          href={redeemHref(pkg.id)}
+                          className="inline-flex items-center gap-1.5 rounded-[10px] bg-primary px-3 py-2 text-[13px] font-medium text-white transition-colors hover:bg-primary/90"
+                        >
+                          <CalendarPlus className="size-4" />
+                          {tAccount("redeemTreatment")}
+                        </Link>
+                      )}
                       <button
                         type="button"
                         onClick={() => setFamilyId(pkg.id)}
@@ -186,10 +223,10 @@ export function WalletPackages() {
                 </p>
                 {pkg.remainingSessions > 0 && (
                   <Link
-                    href="/discovery"
+                    href={redeemHref(pkg.id)}
                     className="mt-1 inline-flex w-fit items-center gap-2 rounded-[10px] bg-primary px-4 py-2 text-[14px] font-medium text-white transition-colors hover:bg-primary/90"
                   >
-                    {tPackages("bookTreatment")}
+                    {tAccount("redeemTreatment")}
                     <ArrowLeft className="size-4 ltr:rotate-180" />
                   </Link>
                 )}

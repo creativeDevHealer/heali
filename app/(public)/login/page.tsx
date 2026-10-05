@@ -67,8 +67,11 @@ function LoginInner() {
       // Never verified — usually because the first code email didn't arrive.
       // Send a fresh code and go straight to the code screen, rather than
       // leaving them at a login that can never succeed.
-      await resendEmailOtp(values.email).catch(() => {});
-      const verify = `/verify-email?email=${encodeURIComponent(values.email)}`;
+      const resent = await resendEmailOtp(values.email).catch(() => null);
+      // `sent=0` — the code screen says the mail failed (client notes 2026-10-04).
+      // A resend refused only because one just went out is not a failure.
+      const failed = resent === null || resent.codeSent === false;
+      const verify = `/verify-email?email=${encodeURIComponent(values.email)}${failed ? "&sent=0" : ""}`;
       router.push(nextPath ? `${verify}&next=${encodeURIComponent(nextPath)}` : verify);
     } else if (!result.success && result.error) {
       setServerError(result.error);

@@ -18,6 +18,13 @@ export const users = pgTable("users", {
    */
   locale: text("locale"),
   termsAcceptedAt: timestamp("terms_accepted_at", { withTimezone: true }),
+  /**
+   * Unsubscribed from marketing email — the lifecycle emails of client notes
+   * 2026-10-04 (lib/inngest/lifecycle-emails.ts). Null means subscribed.
+   * Booking, order and payment emails ignore it.
+   * db/migrations/2026-10-lifecycle-emails.sql.
+   */
+  marketingEmailsOptedOutAt: timestamp("marketing_emails_opted_out_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

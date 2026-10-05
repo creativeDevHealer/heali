@@ -20,6 +20,7 @@ import {
   type GoogleMapsApi,
 } from "@/lib/maps/google-maps-loader";
 import type { PractitionerMapItem } from "@/app/(public)/discovery/actions";
+import { practitionerHref } from "@/lib/packages/book-with-package";
 
 /** Everyone whose clinic is at the same spot shares one pin. */
 interface MarkerGroup {
@@ -83,11 +84,14 @@ export function PractitionerMap({
   centre,
   radiusKm,
   isLoading,
+  redeemPackageId,
 }: {
   practitioners: PractitionerMapItem[];
   centre: { lat: number; lng: number } | null;
   radiusKm?: number;
   isLoading: boolean;
+  /** A package being redeemed — the profile links carry it (lib/packages/book-with-package.ts). */
+  redeemPackageId?: string | null;
 }) {
   const t = useTranslations("sitePlus.map");
   const locale = useLocale();
@@ -253,12 +257,14 @@ export function PractitionerMap({
           <p className="text-[15px] text-muted-foreground">{t("loadError")}</p>
         </div>
       )}
-      {selected && popupNode && createPortal(<MapPopup group={selected} />, popupNode)}
+      {selected &&
+        popupNode &&
+        createPortal(<MapPopup group={selected} redeemPackageId={redeemPackageId} />, popupNode)}
     </div>
   );
 }
 
-function MapPopup({ group }: { group: MarkerGroup }) {
+function MapPopup({ group, redeemPackageId }: { group: MarkerGroup; redeemPackageId?: string | null }) {
   const t = useTranslations("sitePlus.map");
   const tCard = useTranslations("practitionerCard");
   const locale = useLocale();
@@ -298,7 +304,7 @@ function MapPopup({ group }: { group: MarkerGroup }) {
               {p.city ? ` · ${p.city}` : ""}
             </span>
             <Link
-              href={`/practitioners/${p.id}`}
+              href={practitionerHref(p.id, redeemPackageId)}
               className="mt-1 text-[13px] font-medium text-primary underline underline-offset-2"
             >
               {tCard("viewProfile")}

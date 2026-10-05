@@ -22,6 +22,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { EmptyState } from "@/components/shared/empty-state";
 import { BookingLifecycleBadge } from "@/components/shared/booking-lifecycle-badge";
 import { MinorBookingDetails } from "@/components/shared/minor-booking-details";
+import { NARROW_COLUMN, PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 import { toast } from "sonner";
 import { initialsOf } from "@/lib/utils/names";
 import { fetchMyBookings, cancelBooking, type BookingItem } from "./actions";
@@ -157,7 +158,8 @@ export default function MyTreatmentsPage() {
 
   return (
     <div className="min-h-screen bg-[#fafafa]">
-      <div className="mx-auto max-w-[900px] px-4 md:px-[30px] py-6 md:py-10">
+      <div className={`${PAGE_CONTAINER} ${PAGE_BODY_Y}`}>
+        <div className={NARROW_COLUMN}>
         {/* Header */}
         <div className="mb-6">
           <h1 className="text-[24px] md:text-[30px] font-semibold text-black">{t("title")}</h1>
@@ -295,6 +297,7 @@ export default function MyTreatmentsPage() {
             }
           />
         )}
+        </div>
       </div>
     </div>
   );

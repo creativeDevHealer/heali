@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { isKnownCity } from "@/lib/constants/israel-cities";
+import { resolveCity } from "@/lib/constants/israel-cities";
 import { safeReturnPath } from "@/lib/auth/return-path";
 import { CompleteProfileForm, type CompleteProfileDefaults } from "./complete-profile-form";
 
@@ -51,8 +51,9 @@ export default async function CompleteProfilePage({
   const defaults: CompleteProfileDefaults = {
     dateOfBirth: (profile?.date_of_birth as string | null) ?? "",
     gender,
-    // Only a listed city is kept; anything else has to be picked again.
-    city: city && isKnownCity(city) ? city : "",
+    // Only a listed city is kept — in the list’s spelling, so an older
+    // spelling ("תל אביב - יפו") still counts; anything else is picked again.
+    city: city ? resolveCity(city) ?? "" : "",
     phone: (profile?.phone as string | null) ?? "",
   };
 

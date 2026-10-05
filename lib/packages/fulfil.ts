@@ -9,6 +9,10 @@ import { syncLeadToCrm } from "@/lib/crm/gohighlevel";
 import type { ScopeSnapshot } from "@/lib/packages/scope";
 import type { LocalisablePackage } from "@/lib/taxonomy/localised";
 import { publicSiteUrl } from "@/lib/site-url";
+import {
+  sendGiftOrderConfirmation,
+  sendPackageOrderConfirmation,
+} from "@/lib/packages/order-confirmation";
 
 /**
  * Creating what a package purchase bought — split out of the server actions so
@@ -98,13 +102,17 @@ export async function fulfilPackagePurchase(
       ...paymentFields(pkg, sessions, transactionId),
       source: "self",
     })
-    .select("id")
+    // `*` so the order number is read once its migration has run.
+    .select("*")
     .single();
 
   if (error || !created) {
     console.error("[fulfilPackagePurchase] insert failed:", error);
     return null;
   }
+
+  // Client notes 2026-10-04 — the order confirmation, with its number.
+  await sendPackageOrderConfirmation(purchase, created, purchaseAmount(pkg, sessions));
 
   // Privacy Policy §12.2 — the purchase goes to the CRM. Queued after the
   // response; never affects the purchase.
@@ -148,7 +156,8 @@ export async function fulfilGiftPurchase(
       sent_at: gift.sendOn ? null : new Date().toISOString(),
       personal_message: gift.personalMessage || null,
     })
-    .select("id, claim_token")
+    // `*` so the order number is read once its migration has run.
+    .select("*")
     .single();
 
   if (error || !row) {
@@ -186,6 +195,9 @@ export async function fulfilGiftPurchase(
       console.warn("[fulfilGiftPurchase] SMS delivery not configured — gift recorded:", row.id);
     }
   }
+
+  // Client notes 2026-10-04 — the buyer's order confirmation, with its number.
+  await sendGiftOrderConfirmation(gift, row, purchaseAmount(pkg, sessions));
 
   // Privacy Policy §12.2 — the buyer goes to the CRM (never the recipient,
   // who hasn't agreed to anything). Queued after the response; never affects

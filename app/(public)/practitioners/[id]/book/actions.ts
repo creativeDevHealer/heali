@@ -26,6 +26,7 @@ import { isPractitionerOnTrack, trackForBooking } from "@/lib/tracks";
 import { DEFAULT_SESSION_MINUTES, sessionMinutes } from "@/lib/availability/duration";
 import { minorInputProblem, type MinorBookingInput } from "@/lib/bookings/minor";
 import { inngest } from "@/lib/inngest/client";
+import { emitLifecycleEvent } from "@/lib/inngest/lifecycle-events";
 import { fetchSharedPackages, isAuthorisedFamilyMember } from "@/lib/packages/family";
 import { getLocale, getTranslations } from "next-intl/server";
 import type { Locale } from "@/i18n/request";
@@ -788,6 +789,13 @@ export async function createBooking(
       .select("id");
     if (!deducted || deducted.length === 0) {
       console.error("[createBooking] package deduction lost a race:", packageToCharge.id);
+    } else {
+      // Client notes 2026-10-04 (part 3) — the halfway email, once this takes
+      // the package to half its sessions (lib/inngest/lifecycle-emails.ts).
+      await emitLifecycleEvent({
+        name: "package/session.used",
+        data: { patientPackageId: packageToCharge.id, bookingId: data.id },
+      });
     }
   }
 

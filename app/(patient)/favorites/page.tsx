@@ -10,6 +10,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { fetchFavoritePractitioners } from "@/lib/mutations/favorites";
 import { FAVORITES_KEY } from "@/lib/mutations/use-favorites";
 import { useClaimPendingMatches, usePatientMatches } from "@/lib/queries/matches";
+import { CARD_GRID, PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 
 /**
  * PRD §9.1 — the patient's two lists: therapists they saved, and the ones the
@@ -37,7 +38,7 @@ export default function FavoritesPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <div className="mx-auto max-w-[1440px] px-4 md:px-[30px] py-6 md:py-10">
+      <div className={`${PAGE_CONTAINER} ${PAGE_BODY_Y}`}>
         <div className="mb-6">
           <h1 className="text-[28px] md:text-[36px] font-bold text-black">{t("title")}</h1>
           <p className="mt-1 text-[16px] text-muted-foreground">
@@ -74,7 +75,7 @@ export default function FavoritesPage() {
         )}
 
         {!active.isLoading && practitioners.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          <div className={CARD_GRID}>
             {practitioners.map((p) => (
               <PractitionerCard key={p.id} practitioner={p} />
             ))}

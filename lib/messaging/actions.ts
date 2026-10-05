@@ -27,7 +27,15 @@ interface ActionResult<T = unknown> {
   success: boolean;
   error?: string;
   data?: T;
+  /**
+   * Why a conversation couldn't be started, for the button to act on: a
+   * signed-out visitor is sent to log in, any other account is told only
+   * patients can message a therapist.
+   */
+  code?: "unauthenticated" | "not_patient" | "not_found";
 }
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * List every conversation the current user participates in. Includes the
@@ -182,7 +190,7 @@ export async function getOrCreateConversation(
   const supabase = await createClient();
   const admin = createAdminClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { success: false, error: t("notSignedIn") };
+  if (!user) return { success: false, code: "unauthenticated", error: t("notSignedIn") };
   if (otherUserId === user.id) return { success: false, error: t("cannotMessageSelf") };
 
   // Resolve roles: figure out which one is the patient vs the practitioner
@@ -205,6 +213,11 @@ export async function getOrCreateConversation(
   } else if (roleMap[user.id] === "practitioner" && roleMap[otherUserId] === "patient") {
     patientId = otherUserId;
     practitionerUserId = user.id;
+  } else if (roleMap[otherUserId] === "practitioner") {
+    // An admin, or a therapist writing to another therapist (client notes
+    // 2026-10-04 §4: this used to read as the button simply not working).
+    const tFix = await getTranslations("discoveryFix");
+    return { success: false, code: "not_patient", error: tFix("messagePatientsOnly") };
   } else {
     return { success: false, error: t("conversationRolesInvalid") };
   }
@@ -226,8 +239,49 @@ export async function getOrCreateConversation(
     .insert({ patient_id: patientId, practitioner_user_id: practitionerUserId })
     .select("id")
     .single();
-  if (error || !data) return { success: false, error: t("conversationCreateFailed") };
+  if (error || !data) {
+    // 23505 — the pair was created a moment ago (a double click, another tab).
+    if (error?.code === "23505") {
+      const { data: raced } = await supabase
+        .from("conversations")
+        .select("id")
+        .eq("patient_id", patientId)
+        .eq("practitioner_user_id", practitionerUserId)
+        .maybeSingle();
+      if (raced) return { success: true, data: { id: raced.id } };
+    }
+    return { success: false, error: t("conversationCreateFailed") };
+  }
   return { success: true, data: { id: data.id } };
+}
+
+/**
+ * "Send a message" from a therapist's card or profile — client notes
+ * 2026-10-04 §4. Takes the public profile id the card and the page already
+ * have, and opens (or creates) the conversation with that therapist's account.
+ * Only a profile the visitor can open is reachable, as with favorites.
+ */
+export async function startConversationWithPractitioner(
+  practitionerId: string
+): Promise<ActionResult<{ id: string }>> {
+  const t = await getTranslations("actionErrors");
+  if (!UUID_PATTERN.test(practitionerId)) {
+    return { success: false, code: "not_found", error: t("practitionerNotFound") };
+  }
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { success: false, code: "unauthenticated", error: t("notSignedIn") };
+
+  const { data: profile } = await supabase
+    .from("practitioner_profiles")
+    .select("user_id")
+    .eq("id", practitionerId)
+    .eq("verification_status", "approved")
+    .eq("is_publicly_visible", true)
+    .maybeSingle();
+  if (!profile?.user_id) return { success: false, code: "not_found", error: t("practitionerNotFound") };
+
+  return getOrCreateConversation(profile.user_id as string);
 }
 
 /**

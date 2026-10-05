@@ -117,12 +117,12 @@ export default function AdminOrganizationsPage() {
       <p className="mb-6 text-[14px] text-muted-foreground">{t("subtitle")}</p>
 
       <div className="relative mb-4 max-w-[360px]">
-        <Search className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t("searchPlaceholder")}
-          className="pe-9"
+          className="ps-9"
         />
       </div>
 

@@ -320,7 +320,7 @@ export const dispatchScheduledPackageGifts = inngest.createFunction(
           ? await admin.from("users").select("full_name").eq("id", gift.buyer_id).maybeSingle()
           : { data: { full_name: gift.buyer_name as string | null } };
 
-        const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+        const base = publicSiteUrl();
 
         if (gift.delivery_method === "email") {
           // Resolved once for the whole batch above; a recipient with no Heali

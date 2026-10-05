@@ -18,6 +18,7 @@ import {
 } from "@/components/shared/article-form-dialog";
 import { stripHtmlToText } from "@/lib/utils/html-sanitize";
 import { toast } from "sonner";
+import { ARTICLE_GRID, PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 import {
   fetchMyArticles,
   createArticle,
@@ -224,7 +225,7 @@ export default function PractitionerArticlesPage() {
   });
 
   return (
-    <div className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-6 md:py-10">
+    <div className={`${PAGE_CONTAINER} ${PAGE_BODY_Y}`}>
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
         <h1 className="text-[28px] md:text-[36px] font-bold text-black">{t("myArticles")}</h1>
@@ -235,7 +236,7 @@ export default function PractitionerArticlesPage() {
 
       {/* Search */}
       <div className="relative max-w-[520px] mb-6">
-        <Search className="absolute top-1/2 start-3 -translate-y-1/2 size-[18px] text-muted-foreground" />
+        <Search className="pointer-events-none absolute top-1/2 start-3 -translate-y-1/2 size-[18px] text-muted-foreground" />
         <Input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -248,7 +249,7 @@ export default function PractitionerArticlesPage() {
       {filtered.length === 0 ? (
         <EmptyState title={t("articles.emptyTitle")} description={t("articles.emptyDescription")} />
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
+        <div className={ARTICLE_GRID}>
           {filtered.map((article) => {
             const shown = latest(article);
             return (

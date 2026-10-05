@@ -8,20 +8,44 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
+import { useEffect } from "react";
 import { useTranslations } from "next-intl";
+import { PAGE_CONTAINER, SECTION_Y } from "@/components/shared/page-container";
 
 /** Ten questions, keyed into faq.items in the message files. */
 const FAQ_KEYS = Array.from({ length: 10 }, (_, i) => "q" + (i + 1));
 
+/** The anchor other pages link to (/#faq). */
+export const FAQ_ANCHOR = "faq";
 
-export function Faq() {
+/**
+ * @param headingLevel — h2 inside the homepage; h1 on the standalone /faq page.
+ */
+export function Faq({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" } = {}) {
   const t = useTranslations("faq");
+  const Heading = headingLevel;
+
+  // Client notes 2026-10-04 §8 — /#faq from another page landed at the top of
+  // the homepage: the router scrolls while the page is still loading, before
+  // this section exists. Scroll once it has mounted instead.
+  useEffect(() => {
+    const scrollIfTargeted = () => {
+      if (window.location.hash !== `#${FAQ_ANCHOR}`) return;
+      requestAnimationFrame(() =>
+        document.getElementById(FAQ_ANCHOR)?.scrollIntoView({ block: "start" })
+      );
+    };
+    scrollIfTargeted();
+    window.addEventListener("hashchange", scrollIfTargeted);
+    return () => window.removeEventListener("hashchange", scrollIfTargeted);
+  }, []);
 
   return (
-    <section className="w-full px-4 md:px-[40px] xl:px-[60px] py-10 md:py-16">
+    // scroll-mt clears the sticky 80px header.
+    <section id={FAQ_ANCHOR} className={`${PAGE_CONTAINER} ${SECTION_Y} scroll-mt-24`}>
       {/* Section header */}
       <div className="mb-8 md:mb-10 text-center">
-        <h2 className="text-[24px] md:text-[30px] font-semibold text-foreground">{t("title")}</h2>
+        <Heading className="text-[24px] md:text-[30px] font-semibold text-foreground">{t("title")}</Heading>
         <p className="mt-3 mx-auto max-w-[700px] text-[14px] md:text-[15px] font-light text-muted-foreground leading-relaxed">
           {t("subtitle")}
         </p>

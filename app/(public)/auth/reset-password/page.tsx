@@ -7,7 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslations } from "next-intl";
 import { AuthLayout } from "@/components/shared/auth-layout";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { FormField } from "@/components/ui/form-field";
 import { Spinner } from "@/components/ui/spinner";
 import {
@@ -103,9 +103,9 @@ export default function ResetPasswordPage() {
           error={errors.password?.message}
           required
         >
-          <Input
+          <PasswordInput
             id="password"
-            type="password"
+            autoComplete="new-password"
             placeholder={t("typeHerePlaceholder")}
             {...register("password")}
             aria-invalid={!!errors.password}
@@ -118,9 +118,9 @@ export default function ResetPasswordPage() {
           error={errors.confirmPassword?.message}
           required
         >
-          <Input
+          <PasswordInput
             id="confirmPassword"
-            type="password"
+            autoComplete="new-password"
             placeholder={t("typeHerePlaceholder")}
             {...register("confirmPassword")}
             aria-invalid={!!errors.confirmPassword}

@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Link2, Lock, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { FormField } from "@/components/ui/form-field";
@@ -37,6 +38,7 @@ import {
 } from "./actions";
 import { removeTreatmentTypeCertificate } from "./change-actions";
 import { RequestChangeDialog } from "./request-change-dialog";
+import { PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 
 const PROFILE_QUERY_KEY = ["practitioner-profile"];
 
@@ -304,7 +306,8 @@ export default function PractitionerProfilePage() {
     "min-h-[48px] rounded-[10px] border border-border-input bg-[#f9f9f9] px-3 py-3 text-[14px] text-black";
 
   return (
-    <div className="mx-auto max-w-[1100px] px-4 md:px-[50px] py-6 md:py-10">
+    <div className={`${PAGE_CONTAINER} ${PAGE_BODY_Y}`}>
+      <div className="w-full max-w-[1100px] me-auto">
       <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-6">{tPractitioner("myProfile")}</h1>
 
       {/* Tab switcher */}
@@ -700,9 +703,9 @@ export default function PractitionerProfilePage() {
 
               <div className="flex flex-col gap-4">
                 <FormField label={t("currentPassword")} htmlFor="currentPw">
-                  <Input
+                  <PasswordInput
                     id="currentPw"
-                    type="password"
+                    autoComplete="current-password"
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
                     placeholder={t("typeHerePlaceholder")}
@@ -710,9 +713,9 @@ export default function PractitionerProfilePage() {
                 </FormField>
 
                 <FormField label={t("newPassword")} htmlFor="newPw">
-                  <Input
+                  <PasswordInput
                     id="newPw"
-                    type="password"
+                    autoComplete="new-password"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder={t("typeHerePlaceholder")}
@@ -720,9 +723,9 @@ export default function PractitionerProfilePage() {
                 </FormField>
 
                 <FormField label={t("confirmNewPassword")} htmlFor="confirmPw">
-                  <Input
+                  <PasswordInput
                     id="confirmPw"
-                    type="password"
+                    autoComplete="new-password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder={t("typeHerePlaceholder")}
@@ -770,6 +773,7 @@ export default function PractitionerProfilePage() {
       />
 
       <RequestChangeDialog open={showChangeRequest} onOpenChange={setShowChangeRequest} />
+      </div>
     </div>
   );
 }

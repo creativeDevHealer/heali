@@ -16,6 +16,7 @@ import {
 } from "../dashboard/booking-lifecycle-actions";
 import { DashboardBookingsTable, Pager } from "../dashboard/bookings-table";
 import { DASHBOARD_QUERY_KEY } from "../dashboard/dashboard-cache";
+import { PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 
 /**
  * My Patients — UI 18.3. Every booking, newest first, searchable by patient
@@ -57,7 +58,7 @@ export default function MyPatientsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-[1440px] px-4 md:px-[50px] py-6 md:py-10">
+    <div className={`${PAGE_CONTAINER} ${PAGE_BODY_Y}`}>
       <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-6">{t("patients.title")}</h1>
 
       {/* Search */}

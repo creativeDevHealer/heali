@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/email/client";
 import { emailDirection, localesForEmails } from "@/lib/email/locale";
 import type { Locale } from "@/i18n/request";
+import { publicSiteUrl } from "@/lib/site-url";
 import { whereEarned } from "@/lib/payouts/eligibility";
 import { formatPeriodLabel, periodFor, type BillingPeriod } from "@/lib/income/period";
 
@@ -148,7 +149,7 @@ async function notify(
         html: `<div dir="${emailDirection(lang)}" style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
             <p>${lang === "en" ? "Hello" : "שלום"} ${r.fullName},</p>
             <p>${copy.body}</p>
-            <a href="${process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"}/income" style="display:inline-block;padding:12px 24px;background:#7DE4A8;color:#08190C;border-radius:8px;text-decoration:none;margin-top:16px;">${lang === "en" ? "Go to My Income" : "להכנסות שלי"}</a>
+            <a href="${publicSiteUrl()}/income" style="display:inline-block;padding:12px 24px;background:#7DE4A8;color:#08190C;border-radius:8px;text-decoration:none;margin-top:16px;">${lang === "en" ? "Go to My Income" : "להכנסות שלי"}</a>
             <p style="color:#9f9f9f;margin-top:24px;">${lang === "en" ? "The Heali team" : "צוות Heali"}</p>
           </div>`,
       });

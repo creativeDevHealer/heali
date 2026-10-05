@@ -282,7 +282,7 @@ export function TransactionsTable({
                     </option>
                   ))}
                 </select>
-                <ChevronDown className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <ChevronDown className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               </div>
               <div className="mb-4 flex flex-col gap-2">
                 <label className="text-[12px] text-muted-foreground" htmlFor="txFrom">
@@ -332,7 +332,7 @@ export function TransactionsTable({
               </option>
             ))}
           </select>
-          <ChevronDown className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <ChevronDown className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         </div>
 
         {/* Type (client-side filter) */}
@@ -344,7 +344,7 @@ export function TransactionsTable({
               </option>
             ))}
           </select>
-          <ChevronDown className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <ChevronDown className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         </div>
 
         {/* Category */}
@@ -355,7 +355,7 @@ export function TransactionsTable({
               <option key={d.id} value={d.id}>{d.name}</option>
             ))}
           </select>
-          <ChevronDown className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <ChevronDown className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         </div>
 
         {/* Free search */}
@@ -365,7 +365,7 @@ export function TransactionsTable({
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && load({ ...filters, search: search || undefined })}
             placeholder={t("freeSearchPlaceholder")}
-            className="h-[44px] w-full rounded-[10px] border border-border-input bg-white pe-10 ps-4 text-[14px] outline-none focus:border-primary"
+            className="h-[44px] w-full rounded-[10px] border border-border-input bg-white ps-10 pe-4 text-[14px] outline-none focus:border-primary"
           />
           <button
             type="button"
@@ -517,7 +517,7 @@ export function TransactionsTable({
                   </option>
                 ))}
               </select>
-              <ChevronDown className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <ChevronDown className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             </div>
             <label className="mb-1 block text-[14px] text-black" htmlFor="admin-payment-note">
               {t("paymentNoteLabel")}

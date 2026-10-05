@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { distanceKm } from "@/lib/constants/city-coordinates";
+import { cityCentre, distanceKm } from "@/lib/constants/city-coordinates";
 import { geocodeCities, isGeocodingEnabled, type GeoPoint } from "./geocoding";
 
 /**
@@ -223,6 +223,55 @@ export async function practitionerIdsWithin(
   }
   if (within.length > RADIUS_MAX_IDS) {
     console.warn("[clinic-locations] radius matched", within.length, "— keeping the nearest", RADIUS_MAX_IDS);
+  }
+  return within
+    .sort((a, b) => a.km - b.km)
+    .slice(0, RADIUS_MAX_IDS)
+    .map((w) => w.id);
+}
+
+/**
+ * Practitioners with a clinic within `radiusKm` of a point the patient's
+ * browser reported — "near my location" (client notes 2026-10-04 §6), nearest
+ * first.
+ *
+ * With the Maps key, the geocoded clinic points above. Without it — the live
+ * site today: geocode_cache is empty — each clinic is placed at its city's
+ * centre from the static table (lib/constants/city-coordinates.ts), so the
+ * filter works at city accuracy with no API at all. It used to stop at the
+ * nearest city's exact name, which matched nobody unless a therapist worked
+ * in that very city. A city the table doesn't list can't be placed and is
+ * left out.
+ */
+export async function practitionerIdsNearPoint(centre: GeoPoint, radiusKm: number): Promise<string[]> {
+  const geocoded = await practitionerIdsWithin(centre, radiusKm);
+  if (geocoded) return geocoded;
+
+  const { data, error } = await createAdminClient()
+    .from("practitioner_profiles")
+    .select("id, city, clinic_cities, clinic_addresses")
+    .eq("verification_status", "approved")
+    .eq("is_publicly_visible", true)
+    .limit(RADIUS_SCAN_LIMIT);
+  if (error) {
+    console.error("[clinic-locations] near-point scan failed:", error.message);
+    return [];
+  }
+
+  const within: { id: string; km: number }[] = [];
+  for (const row of (data ?? []) as PractitionerGeoRow[]) {
+    const cities = [
+      ...(row.clinic_addresses ?? []).filter(Boolean).map(cityOfAddress),
+      ...(row.clinic_cities ?? []),
+      row.city ?? "",
+    ].filter(Boolean);
+    const distances = cities
+      .map((city) => cityCentre(city))
+      .filter((point): point is GeoPoint => point !== null)
+      .map((point) => distanceKm(centre, point));
+    if (distances.length === 0) continue;
+    const km = Math.min(...distances);
+    if (km <= radiusKm) within.push({ id: row.id, km });
   }
   return within
     .sort((a, b) => a.km - b.km)

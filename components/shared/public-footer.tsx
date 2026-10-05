@@ -1,19 +1,29 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Logo } from "@/components/shared/logo";
 import { CookieSettingsButton } from "@/components/shared/cookie-consent";
+import { PAGE_CONTAINER, SECTION_Y } from "@/components/shared/page-container";
+import { useDomainHighlights } from "@/lib/queries/practitioners";
 import { Youtube, Instagram, Facebook } from "lucide-react";
 import { useTranslations } from "next-intl";
 
-// Display-only labels — every entry links to the unfiltered /discovery page, so
-// nothing here is matched against a domain name and all five are translatable.
-const TREATMENT_TYPES = [
-  "typeMassage",
-  "typeReflexology",
-  "typeAcupuncture",
-  "typeHypnotherapy",
-  "typeHerbalMedicine",
+/** How many treatment types the footer column lists. */
+const TREATMENT_TYPE_COUNT = 5;
+
+// Client notes 2026-10-04 §7 — every one of these used to open the same
+// unfiltered /discovery page, so the column looked broken. The column now lists
+// the platform's real treatment types (the most-offered first, the same query
+// as the homepage carousel) and each opens discovery filtered to it. These
+// labels only show until that list arrives, and each one still searches for
+// its own treatment (the same free-text search as the hero chips).
+const FALLBACK_TREATMENT_TYPES = [
+  { key: "typeMassage", query: "עיסוי" },
+  { key: "typeReflexology", query: "רפלקסולוגיה" },
+  { key: "typeAcupuncture", query: "דיקור" },
+  { key: "typeHypnotherapy", query: "היפנו" },
+  { key: "typeHerbalMedicine", query: "צמחי מרפא" },
 ] as const;
 
 const LINKS = [
@@ -22,8 +32,26 @@ const LINKS = [
   { key: "giftTreatments", href: "/packages" },
   { key: "articles", href: "/articles" },
   { key: "about", href: "/about" },
-  { key: "faq", href: "/#faq" },
+  // Resolved per page below — the homepage section, or the /faq page.
+  { key: "faq", href: "/faq" },
 ] as const;
+
+// The social profiles are configured per deployment. Every icon is shown; one
+// whose profile isn't configured yet is a plain icon rather than a link to "#"
+// (client notes 2026-10-04 §7). `process.env.NEXT_PUBLIC_*` must be read
+// literally for Next to inline it into the browser bundle.
+type SocialLink = {
+  key: string;
+  label: string;
+  href: string | undefined;
+  Icon: React.ComponentType<{ className?: string }>;
+};
+const ALL_SOCIAL_LINKS: SocialLink[] = [
+  { key: "facebook", label: "Facebook", href: process.env.NEXT_PUBLIC_SOCIAL_FACEBOOK_URL, Icon: Facebook },
+  { key: "instagram", label: "Instagram", href: process.env.NEXT_PUBLIC_SOCIAL_INSTAGRAM_URL, Icon: Instagram },
+  { key: "tiktok", label: "TikTok", href: process.env.NEXT_PUBLIC_SOCIAL_TIKTOK_URL, Icon: TikTokIcon },
+  { key: "youtube", label: "YouTube", href: process.env.NEXT_PUBLIC_SOCIAL_YOUTUBE_URL, Icon: Youtube },
+];
 
 function TikTokIcon({ className }: { className?: string }) {
   return (
@@ -35,10 +63,30 @@ function TikTokIcon({ className }: { className?: string }) {
 
 export function PublicFooter() {
   const t = useTranslations("footer");
+  const pathname = usePathname();
+  const { data: domains = [] } = useDomainHighlights();
+
+  const treatmentLinks =
+    domains.length > 0
+      ? domains.slice(0, TREATMENT_TYPE_COUNT).map((d) => ({
+          key: d.id,
+          label: d.name,
+          href: `/discovery?domainId=${encodeURIComponent(d.id)}`,
+        }))
+      : FALLBACK_TREATMENT_TYPES.map((type) => ({
+          key: type.key,
+          label: t(type.key),
+          href: `/discovery?search=${encodeURIComponent(type.query)}`,
+        }));
+
+  // On the homepage the FAQ is a section of the page; anywhere else it opens
+  // the /faq page, since a signed-in user's "/" redirects to their own home.
+  const hrefFor = (link: (typeof LINKS)[number]) =>
+    link.key === "faq" && pathname === "/" ? "/#faq" : link.href;
 
   return (
     <footer className="bg-[#08190C] text-white">
-      <div className="w-full px-4 md:px-[40px] xl:px-[60px] py-10 md:py-16">
+      <div className={`${PAGE_CONTAINER} ${SECTION_Y}`}>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8 md:gap-12">
           {/* Treatment types — first = right in RTL */}
           <div>
@@ -46,13 +94,13 @@ export function PublicFooter() {
               {t("treatmentTypes")}
             </h3>
             <ul className="space-y-3">
-              {TREATMENT_TYPES.map((typeKey) => (
-                <li key={typeKey}>
+              {treatmentLinks.map((link) => (
+                <li key={link.key}>
                   <Link
-                    href="/discovery"
+                    href={link.href}
                     className="text-[14px] font-light text-white/50 hover:text-white transition-colors"
                   >
-                    {t(typeKey)}
+                    {link.label}
                   </Link>
                 </li>
               ))}
@@ -63,9 +111,9 @@ export function PublicFooter() {
           <div>
             <ul className="space-y-3 mt-9">
               {LINKS.map((link) => (
-                <li key={link.href}>
+                <li key={link.key}>
                   <Link
-                    href={link.href}
+                    href={hrefFor(link)}
                     className="text-[14px] font-light text-white/50 hover:text-white transition-colors"
                   >
                     {t(link.key)}
@@ -86,20 +134,27 @@ export function PublicFooter() {
 
         {/* Bottom bar */}
         <div className="mt-10 md:mt-14 flex flex-col-reverse sm:flex-row items-center justify-between gap-4 border-t border-white/10 pt-6">
-          {/* Social icons — first = right in RTL */}
+          {/* Social icons — first = right in RTL. A configured profile is a link;
+              the rest show as icons until their link is set. */}
           <div className="flex items-center gap-4">
-            <Link href="#" aria-label="Facebook" className="text-white/40 hover:text-white transition-colors">
-              <Facebook className="size-[18px]" />
-            </Link>
-            <Link href="#" aria-label="Instagram" className="text-white/40 hover:text-white transition-colors">
-              <Instagram className="size-[18px]" />
-            </Link>
-            <Link href="#" aria-label="TikTok" className="text-white/40 hover:text-white transition-colors">
-              <TikTokIcon className="size-[18px]" />
-            </Link>
-            <Link href="#" aria-label="YouTube" className="text-white/40 hover:text-white transition-colors">
-              <Youtube className="size-[18px]" />
-            </Link>
+            {ALL_SOCIAL_LINKS.map(({ key, label, href, Icon }) =>
+              href ? (
+                <a
+                  key={key}
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={label}
+                  className="text-white/40 hover:text-white transition-colors"
+                >
+                  <Icon className="size-[18px]" />
+                </a>
+              ) : (
+                <span key={key} role="img" aria-label={label} className="text-white/40">
+                  <Icon className="size-[18px]" />
+                </span>
+              )
+            )}
           </div>
 
           {/* Legal links — second = left in RTL */}

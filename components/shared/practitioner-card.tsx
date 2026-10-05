@@ -2,19 +2,32 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { Star, MapPin, Heart, Trophy, Sparkles } from "lucide-react";
+import { Star, MapPin, Heart, Trophy, Sparkles, ShieldCheck } from "lucide-react";
 
 import type { AvailabilityWindow } from "@/lib/queries/availability-window";
 import { useTranslations } from "next-intl";
 import { firstNameOf, initialsOf } from "@/lib/utils/names";
 import { useFavorites } from "@/lib/mutations/use-favorites";
+import { StartConversationButton } from "@/components/messaging/start-conversation-button";
+import { bookingHref, practitionerHref } from "@/lib/packages/book-with-package";
 import { cn } from "@/lib/utils";
 
 export interface PractitionerCardData {
   id: string;
   name: string;
+  /** The main treatment type — the first chip. */
   domain: string;
+  /** Every treatment type, in the viewer's language; `domain` is the first. */
+  domains?: string[];
+  /** Client notes 2026-10-04 (part 3) — the therapist's specialties, localised. */
+  specialties?: string[];
+  /** The profile price — what the card shows when there is no `priceRange`. */
   price: number;
+  /**
+   * Lowest–highest price across the approved treatment types (client notes
+   * 2026-10-04, part 3). Null or absent: `price`.
+   */
+  priceRange?: { min: number; max: number } | null;
   city: string;
   rating: string;
   reviews: number;
@@ -22,6 +35,8 @@ export interface PractitionerCardData {
   isRecommended?: boolean;
   /** Terms §11.1 — a spa venue; its own terms apply when booking. */
   isSpa?: boolean;
+  /** Admin requirements 2026-09 — the clinic has a protected space (מרחב מוגן). */
+  hasProtectedSpace?: boolean;
   bio: string;
   image: string;
   isFavorite?: boolean;
@@ -90,14 +105,59 @@ export function FavoriteHeartButton({
   );
 }
 
+/** Chips that fit on the card's one tag line; the rest fold into "+N". */
+const VISIBLE_TAGS = 3;
+
+type CardTag = { name: string; kind: "domain" | "specialty" };
+
+/**
+ * The tag line: the main treatment type, then the specialties (client notes
+ * 2026-10-04, part 3), then any other treatment types — so the specialties
+ * show even for a therapist with several types.
+ */
+function cardTags(p: PractitionerCardData): CardTag[] {
+  const domains = p.domains?.length ? p.domains : p.domain ? [p.domain] : [];
+  const ordered: CardTag[] = [
+    ...domains.slice(0, 1).map((name) => ({ name, kind: "domain" as const })),
+    ...(p.specialties ?? []).map((name) => ({ name, kind: "specialty" as const })),
+    ...domains.slice(1).map((name) => ({ name, kind: "domain" as const })),
+  ];
+  const seen = new Set<string>();
+  return ordered.filter((tag) => {
+    if (!tag.name || seen.has(tag.name)) return false;
+    seen.add(tag.name);
+    return true;
+  });
+}
+
 interface PractitionerCardProps {
   practitioner: PractitionerCardData;
   showBookButton?: boolean;
+  /**
+   * A package the patient is redeeming (client notes 2026-10-04, part 3): the
+   * profile and booking links carry it, so the booking pays with it when it
+   * covers this therapist. See lib/packages/book-with-package.ts.
+   */
+  redeemPackageId?: string | null;
 }
 
-export function PractitionerCard({ practitioner: p, showBookButton = true }: PractitionerCardProps) {
+export function PractitionerCard({
+  practitioner: p,
+  showBookButton = true,
+  redeemPackageId,
+}: PractitionerCardProps) {
   const t = useTranslations("practitionerCard");
   const tOptions = useTranslations("bookingOptions");
+  const tProfile = useTranslations("profile");
+  const tFix = useTranslations("discoveryFix");
+  const tMore = useTranslations("discoveryMore");
+
+  const tags = cardTags(p);
+  const shownTags = tags.slice(0, VISIBLE_TAGS);
+  const hiddenTags = tags.slice(VISIBLE_TAGS);
+  // One price, or the range across the approved treatment types.
+  const priceMin = p.priceRange?.min ?? p.price;
+  const priceMax = Math.max(p.priceRange?.max ?? priceMin, priceMin);
 
   return (
     <div className="flex flex-col w-full h-[408px] shadow-[0px_4px_21px_0px_rgba(0,0,0,0.07)] shrink-0 rounded-[20px] overflow-hidden bg-white">
@@ -118,6 +178,18 @@ export function PractitionerCard({ practitioner: p, showBookButton = true }: Pra
             </div>
           )}
         </div>
+
+        {/* Client notes 2026-10-04 (part 3) — a protected space at the clinic.
+            The reading-start corner; the end one holds the other badges. */}
+        {p.hasProtectedSpace && (
+          <span
+            title={tProfile("protectedSpace")}
+            className="absolute start-[10px] top-[9px] flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-medium text-primary"
+          >
+            <ShieldCheck className="size-3" aria-hidden />
+            {tMore("protectedSpace")}
+          </span>
+        )}
 
         <div className="absolute end-[10px] top-[9px] flex items-center gap-2">
           {/* #21 — granted by admin; absent for everyone else */}
@@ -157,26 +229,74 @@ export function PractitionerCard({ practitioner: p, showBookButton = true }: Pra
       <div className="flex flex-col flex-1 bg-white border border-white rounded-b-[20px] p-[10px]">
         <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-[14px] items-start">
-            <div className="flex items-center gap-2">
-              <div
-                className="flex items-center justify-end h-[24px] px-[10px] rounded-full border border-[#d7d7d7]"
-                style={{ backgroundImage: "linear-gradient(104deg, #ebecec 161%, white 99%)" }}
-              >
-                <span className="text-[12px] font-light text-black whitespace-nowrap">{p.domain}</span>
-              </div>
-              <div
-                className="flex items-center justify-end h-[24px] px-[10px] rounded-full border border-[#d7d7d7]"
-                style={{ backgroundImage: "linear-gradient(112deg, #ebecec 161%, white 99%)" }}
-              >
-                <span className="text-[12px] font-light text-black whitespace-nowrap">{t("pricePerTreatment")} {p.price}₪</span>
-              </div>
+            {/* One line, whatever the count: long names shorten with an
+                ellipsis (full name on hover) and the rest fold into "+N", so
+                the card keeps its fixed height. */}
+            <div className="flex items-center gap-1.5 h-[24px] w-full min-w-0 overflow-hidden">
+              {shownTags.map((tag) => (
+                <span
+                  key={tag.name}
+                  title={tag.name}
+                  className={cn(
+                    "flex items-center min-w-0 h-[24px] px-[10px] rounded-full border",
+                    tag.kind === "domain" ? "border-[#d7d7d7]" : "border-primary/15 bg-primary/5"
+                  )}
+                  style={
+                    tag.kind === "domain"
+                      ? { backgroundImage: "linear-gradient(104deg, #ebecec 161%, white 99%)" }
+                      : undefined
+                  }
+                >
+                  <span
+                    className={cn(
+                      "truncate text-[12px]",
+                      tag.kind === "domain" ? "font-light text-black" : "text-primary"
+                    )}
+                  >
+                    {tag.name}
+                  </span>
+                </span>
+              ))}
+              {hiddenTags.length > 0 && (
+                <span
+                  title={hiddenTags.map((tag) => tag.name).join(", ")}
+                  className="flex shrink-0 items-center h-[24px] px-2 rounded-full bg-[#f4f7f7] text-[12px] text-[#575757]"
+                >
+                  <span aria-hidden dir="ltr">
+                    {tMore("moreTags", { count: hiddenTags.length })}
+                  </span>
+                  <span className="sr-only">
+                    {tMore("moreTagsLabel", {
+                      count: hiddenTags.length,
+                      names: hiddenTags.map((tag) => tag.name).join(", "),
+                    })}
+                  </span>
+                </span>
+              )}
             </div>
 
             <div className="flex flex-col gap-[10px] items-start w-full">
               <div className="flex flex-col gap-[6px] items-start w-full">
-                <p className="text-[20px] font-medium text-black whitespace-nowrap">
-                  {firstNameOf(p.name)}
-                </p>
+                {/* Client notes 2026-10-04 §7 — the price was a 12px chip among
+                    the tags; it now sits opposite the name, large and bold.
+                    Name first in the DOM, so it reads first; price at the end. */}
+                <div className="flex items-baseline justify-between gap-3 w-full">
+                  <p className="min-w-0 truncate text-[20px] font-medium text-black">
+                    {firstNameOf(p.name)}
+                  </p>
+                  {/* Part 3 — a range across the treatment types ("200–350₪"),
+                      kept left-to-right so it reads low to high in Hebrew too. */}
+                  {priceMin > 0 && (
+                    <p className="shrink-0 whitespace-nowrap">
+                      <span dir="ltr" className="text-[22px] font-bold leading-none text-primary">
+                        {priceMax > priceMin
+                          ? tMore("priceRange", { min: priceMin, max: priceMax })
+                          : `${priceMin}₪`}
+                      </span>
+                      <span className="ms-1 text-[13px] font-light text-muted-foreground">{tProfile("perTreatment")}</span>
+                    </p>
+                  )}
+                </div>
                 <p className="text-[14px] font-light text-[#9f9f9f] leading-[18px] text-start w-full line-clamp-2">
                   {p.bio}
                 </p>
@@ -191,7 +311,8 @@ export function PractitionerCard({ practitioner: p, showBookButton = true }: Pra
                   <Star className="size-[20px] fill-[#f5a623] text-[#f5a623]" />
                   <span className="text-[16px] text-black">
                     <span className="font-normal">{p.rating} </span>
-                    <span className="font-light">({t("reviews")} {p.reviews})</span>
+                    {/* "31 דירוגים", not "דרוג 31" (client notes 2026-10-04 §7) */}
+                    <span className="font-light">({tFix("ratingsCount", { count: p.reviews })})</span>
                   </span>
                 </div>
               </div>
@@ -203,18 +324,24 @@ export function PractitionerCard({ practitioner: p, showBookButton = true }: Pra
           <div className="flex items-center gap-2 w-full">
             {showBookButton && (
               <Link
-                href={`/practitioners/${p.id}/book`}
+                href={bookingHref(p.id, redeemPackageId)}
                 className="flex items-center justify-center flex-1 rounded-[8px] bg-accent p-[10px] text-[16px] text-black"
               >
                 {t("book")}
               </Link>
             )}
             <Link
-              href={`/practitioners/${p.id}`}
+              href={practitionerHref(p.id, redeemPackageId)}
               className={`flex items-center justify-center rounded-[8px] bg-[#f4f7f7] p-[10px] text-[16px] text-black ${showBookButton ? "flex-1" : "flex-1"}`}
             >
               {t("viewProfile")}
             </Link>
+            {/* Client notes 2026-10-04 §4 — message the therapist from the card */}
+            <StartConversationButton
+              practitionerId={p.id}
+              compact
+              className="flex size-[44px] shrink-0 items-center justify-center rounded-[8px] bg-[#f4f7f7] text-black disabled:opacity-60"
+            />
           </div>
         </div>
       </div>

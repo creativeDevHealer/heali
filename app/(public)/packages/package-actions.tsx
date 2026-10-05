@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Gift, Minus, Plus, ShoppingCart } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -81,6 +81,7 @@ export function PackageActions({
   children?: React.ReactNode;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const t = useTranslations("packages");
   const tPlus = useTranslations("packagesPlus");
   const [open, setOpen] = useState(autoOpen);
@@ -151,7 +152,11 @@ export function PackageActions({
         });
         toast.success(t("addedToWallet"));
         close();
-        router.push("/packages?tab=mine");
+        // Client notes 2026-10-04 (part 3) — the packages they hold are in the
+        // wallet. Its cached copy predates this purchase.
+        void queryClient.invalidateQueries({ queryKey: ["wallet"] });
+        void queryClient.invalidateQueries({ queryKey: ["wallet-packages"] });
+        router.push("/wallet");
       } else toast.error(result.error ?? t("error"));
     },
     onError: () => toast.error(t("error")),

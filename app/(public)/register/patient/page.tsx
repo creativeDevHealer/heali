@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { FormField } from "@/components/ui/form-field";
 import { Spinner } from "@/components/ui/spinner";
+import { EmailTakenHint } from "@/components/shared/email-taken-hint";
 import { resolveCity, searchCities } from "@/lib/constants/israel-cities";
 import { cn } from "@/lib/utils";
 import {
@@ -97,7 +98,10 @@ function PatientRegisterInner() {
     if (result.success) {
       trackEvent("sign_up", { method: "email", role: "patient" });
       if (result.needsVerification) {
-        const verify = `/verify-email?email=${encodeURIComponent(values.email)}`;
+        // `sent=0` — the code mail failed; the code screen says so (2026-10-04).
+        const verify = `/verify-email?email=${encodeURIComponent(values.email)}${
+          result.codeSent === false ? "&sent=0" : ""
+        }`;
         router.push(nextPath ? `${verify}&next=${encodeURIComponent(nextPath)}` : verify);
       } else if (nextPath) {
         router.push(nextPath);
@@ -138,6 +142,11 @@ function PatientRegisterInner() {
             placeholder={t("emailPlaceholder")}
             {...register("email")}
             aria-invalid={!!errors.email}
+          />
+          {/* Client notes 2026-10-04 — say it now, not after the whole form. */}
+          <EmailTakenHint
+            email={watch("email")}
+            loginHref={nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : "/login"}
           />
         </FormField>
 

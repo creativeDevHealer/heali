@@ -1,19 +1,29 @@
 "use client";
 
-import { Suspense, useState, useCallback, useMemo } from "react";
-import { useSearchParams } from "next/navigation";
+import { Suspense, useState, useMemo } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { SlidersHorizontal, ChevronDown, LayoutGrid, Map as MapIcon } from "lucide-react";
-import { PractitionerCard, type PractitionerCardData } from "@/components/shared/practitioner-card";
+import { PractitionerCard } from "@/components/shared/practitioner-card";
 import { DiscoveryFilters, type FilterValues } from "@/components/shared/discovery-filters";
 import { PractitionerMap } from "@/components/shared/practitioner-map";
 import { EmptyState } from "@/components/shared/empty-state";
+import { CARD_GRID_WITH_SIDEBAR, PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { usePractitioners, useFilterOptions } from "@/lib/queries/practitioners";
 import { MAPS_BROWSER_KEY } from "@/lib/maps/google-maps-loader";
 import { cn } from "@/lib/utils";
 import { fetchPractitionerMap, type PractitionerSearchParams } from "./actions";
+import { WalletPackageBanner } from "./wallet-package-banner";
+import { cardFromListItem } from "@/lib/search/card-data";
+import {
+  DISCOVERY_PAGE_SIZE,
+  discoveryQueryString,
+  parseDiscoveryUrl,
+  sameQuery,
+  type DiscoveryView,
+} from "@/lib/search/discovery-url";
 import { useTranslations } from "next-intl";
 
 const SORT_OPTIONS = [
@@ -26,46 +36,63 @@ const SORT_OPTIONS = [
 function DiscoveryContent() {
   const t = useTranslations("discovery");
   const tPlus = useTranslations("sitePlus.discovery");
-  // #17 — the same list serves two entry points, so the heading has to say
-  // which one you came through. `?matched=1` is set by the questionnaire
-  // results link; arriving from the nav leaves it off.
+  // Client notes 2026-10-04 (part 3) — every filter, the sort, the page and
+  // list/map live in the address (lib/search/discovery-url.ts), so a filtered
+  // list can be shared, and reload, back/forward or coming back from a
+  // profile show the same list. Everything below is derived from the URL;
+  // changing a filter writes the URL, which re-renders this with it.
+  //
+  // The links the site already used keep working: #4's ?search= /
+  // ?domainId= / ?specialtyId= from the hero search, #18.1's ?packageId=,
+  // "מימוש טיפול"'s ?walletPackageId=, and #17's ?matched=1 (the heading says
+  // the list came from the questionnaire).
+  const pathname = usePathname();
   const urlParams = useSearchParams();
-  const isMatchedView = urlParams.get("matched") === "1";
-  // #4 — the hero search bar hands over either a free-text term or, when the
-  // patient picked an autocomplete suggestion, the exact taxonomy id it stands
-  // for. The id is the better filter, so it's used when present.
-  // `category` and `domain` are older links that carried a name instead of an
-  // id; they are read as free text so a bookmarked link still filters.
-  const initialSearch =
-    urlParams.get("search") ?? urlParams.get("category") ?? urlParams.get("domain") ?? undefined;
-  const initialDomainId = urlParams.get("domainId") ?? undefined;
-  const initialSpecialtyId = urlParams.get("specialtyId") ?? undefined;
-  // #18.1 — a package page can link straight into its own therapists.
-  const initialPackageId = urlParams.get("packageId") ?? undefined;
+  const query = urlParams.toString();
+  const {
+    params: searchParams,
+    view,
+    matched: isMatchedView,
+  } = useMemo(() => parseDiscoveryUrl(new URLSearchParams(query)), [query]);
 
-  const [searchParams, setSearchParams] = useState<PractitionerSearchParams>({
-    page: 1,
-    limit: 12,
-    sortBy: "rating",
-    search: initialSearch,
-    domainId: initialDomainId,
-    specialtyId: initialSpecialtyId,
-    packageId: initialPackageId,
-  });
-  // The sidebar starts from whatever the link filtered by, so the category a
-  // patient arrived through shows as selected — and applying another filter
-  // keeps it instead of silently dropping it.
-  const initialFilterValues = {
-    search: initialSearch,
-    domainId: initialDomainId,
-    packageId: initialPackageId,
-  };
+  // The sidebar keeps its own draft of the fields until "search". When the
+  // address changes under it — back/forward, or a link to /discovery while
+  // already here (the header search, a popular-search chip) — it starts again
+  // from the new address; after its own "search" it keeps its state (scroll
+  // position included).
+  const [ownQuery, setOwnQuery] = useState<string | null>(null);
+  const [seenQuery, setSeenQuery] = useState(query);
+  const [filtersVersion, setFiltersVersion] = useState(0);
+  if (query !== seenQuery) {
+    setSeenQuery(query);
+    if (query !== ownQuery) setFiltersVersion((v) => v + 1);
+    setOwnQuery(null);
+  }
+
+  // What the sidebar starts from — the filters actually in force, so the
+  // category a patient arrived through shows as selected, and the mobile sheet
+  // (mounted afresh each time it opens) matches the list behind it.
+  const appliedFilters = useMemo(() => filterValuesOf(searchParams), [searchParams]);
   const [showMobileFilters, setShowMobileFilters] = useState(false);
-  // QA 2026-09-28 §4 — list or map. The map needs the server key (geocoding)
-  // and the browser key (the Maps JS API); without both the toggle never shows.
-  const [view, setView] = useState<"list" | "map">("list");
 
-  const { data, isLoading } = usePractitioners(searchParams);
+  /**
+   * Shows another list: a history entry (back returns to the previous one),
+   * without a server round trip or a reload — Next.js picks the address up
+   * from the history API and this component re-renders with it.
+   */
+  const showList = (params: PractitionerSearchParams, nextView: DiscoveryView = view) => {
+    const next = discoveryQueryString({ params, view: nextView, matched: isMatchedView });
+    if (sameQuery(next, query)) return;
+    // As useSearchParams will report it back, so this write is recognised.
+    setOwnQuery(new URLSearchParams(next).toString());
+    window.history.pushState(null, "", next ? `${pathname}?${next}` : pathname);
+  };
+  const setView = (nextView: DiscoveryView) => showList(searchParams, nextView);
+
+  // Client notes 2026-10-04 §6 — filtering updates in place: the previous
+  // results stay on screen (dimmed) while the new ones load, instead of the
+  // whole list blinking out to a spinner like a page reload.
+  const { data, isLoading, isFetching, isPlaceholderData } = usePractitioners(searchParams);
   const { data: filterOptions } = useFilterOptions();
   const geoEnabled = filterOptions?.geoEnabled ?? false;
   const mapAvailable = geoEnabled && Boolean(MAPS_BROWSER_KEY);
@@ -84,58 +111,63 @@ function DiscoveryContent() {
   const totalPages = data?.totalPages ?? 0;
   const currentPage = data?.page ?? 1;
 
-  const handleFilterApply = useCallback((filters: FilterValues) => {
-    setSearchParams((prev) => ({
-      ...prev,
-      search: filters.search || undefined,
+  const handleFilterApply = (filters: FilterValues) => {
+    // "Near my location" measures from the browser's position (§6).
+    const near = filters.nearMe && filters.nearPoint ? filters.nearPoint : null;
+    // Anything the sidebar doesn't hold — the specialty from the hero search,
+    // the package being redeemed, the sort — carries over.
+    showList({
+      ...searchParams,
+      search: filters.search.trim() || undefined,
       domainId: filters.domainId || undefined,
       packageId: filters.packageId || undefined,
       areaId: filters.areaId || undefined,
-      city: filters.city || undefined,
+      city: near ? undefined : filters.city || undefined,
+      nearLat: near?.lat,
+      nearLng: near?.lng,
       gender: filters.gender || undefined,
       language: filters.language || undefined,
-      minPrice: filters.minPrice > 0 ? filters.minPrice : undefined,
+      // The slider's floor is the cheapest price there is, so at the floor
+      // it filters nothing and stays out of the address.
+      minPrice: filters.minPrice > (filterOptions?.priceRange?.min ?? 0) ? filters.minPrice : undefined,
       maxPrice:
         filters.maxPrice < (filterOptions?.priceRange?.max ?? 500)
           ? filters.maxPrice
           : undefined,
       minRating: filters.minRating > 0 ? filters.minRating : undefined,
-      radiusKm: filters.city && filters.radiusKm > 0 ? filters.radiusKm : undefined,
+      radiusKm: (near || filters.city) && filters.radiusKm > 0 ? filters.radiusKm : undefined,
       page: 1,
-    }));
-  }, [filterOptions?.priceRange?.max]);
+    });
+  };
+
+  // "Reset filters" empties the address of filters. The package being
+  // redeemed stays (its banner has its own "show all"), as do the sort and
+  // list/map, which aren't filters.
+  const handleFilterReset = () => {
+    showList({
+      page: 1,
+      limit: DISCOVERY_PAGE_SIZE,
+      sortBy: searchParams.sortBy,
+      walletPackageId: searchParams.walletPackageId,
+    });
+  };
 
   const handleSortChange = (sortBy: string) => {
-    setSearchParams((prev) => ({
-      ...prev,
+    showList({
+      ...searchParams,
       sortBy: sortBy as PractitionerSearchParams["sortBy"],
       page: 1,
-    }));
+    });
   };
 
   const handlePageChange = (page: number) => {
-    setSearchParams((prev) => ({ ...prev, page }));
+    showList({ ...searchParams, page });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const mapToCardData = (p: typeof practitioners[0]): PractitionerCardData => ({
-    id: p.id,
-    name: p.name,
-    domain: p.domainNames[0] ?? "",
-    price: p.price,
-    city: p.city,
-    rating: p.rating,
-    reviews: p.reviews,
-    availability: p.availability,
-    isRecommended: p.isRecommended,
-    isSpa: p.isSpa,
-    bio: p.bio,
-    image: p.image,
-  });
-
   return (
     <div className="min-h-screen bg-background">
-      <div className="mx-auto max-w-[1440px] px-4 md:px-[30px] py-6 md:py-10">
+      <div className={`${PAGE_CONTAINER} ${PAGE_BODY_Y}`}>
         {/* Page header */}
         <div className="mb-6 md:mb-8">
           <h1 className="text-[28px] md:text-[36px] font-bold text-black">
@@ -145,6 +177,13 @@ function DiscoveryContent() {
             {total > 0 ? `${total} ${t("resultsFound")}` : t("subtitle")}
           </p>
         </div>
+
+        {searchParams.walletPackageId && (
+          <WalletPackageBanner
+            patientPackageId={searchParams.walletPackageId}
+            onClear={() => showList({ ...searchParams, walletPackageId: undefined, page: 1 })}
+          />
+        )}
 
         {/* Mobile filter toggle */}
         <div className="lg:hidden mb-4 flex items-center gap-3">
@@ -168,7 +207,7 @@ function DiscoveryContent() {
                 <option key={opt.value} value={opt.value}>{t(opt.key)}</option>
               ))}
             </select>
-            <ChevronDown className="absolute top-1/2 left-3 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+            <ChevronDown className="absolute top-1/2 end-3 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
           </div>
 
           {mapAvailable && (
@@ -185,15 +224,19 @@ function DiscoveryContent() {
         {/* Mobile filter overlay */}
         {showMobileFilters && (
           <div className="fixed inset-0 z-50 bg-black/50 lg:hidden">
-            <div className="absolute inset-y-0 right-0 w-[85%] max-w-[380px] bg-white p-6 overflow-y-auto">
+            {/* The panel scrolls its own fields; its search button stays at
+                the bottom of the sheet. */}
+            <div className="absolute inset-y-0 start-0 flex w-[85%] max-w-[380px] flex-col bg-white p-6">
               <DiscoveryFilters
+                key={filtersVersion}
                 domains={filterOptions?.domains ?? []}
                 cities={filterOptions?.cities ?? []}
                 areas={filterOptions?.areas ?? []}
                 packages={filterOptions?.packages ?? []}
                 priceRange={filterOptions?.priceRange}
                 onApply={handleFilterApply}
-                initialValues={initialFilterValues}
+                onReset={handleFilterReset}
+                initialValues={appliedFilters}
                 isMobile
                 onClose={() => setShowMobileFilters(false)}
                 geoEnabled={geoEnabled}
@@ -244,11 +287,12 @@ function DiscoveryContent() {
                 centre={mapData?.centre ?? null}
                 radiusKm={searchParams.radiusKm}
                 isLoading={isMapLoading}
+                redeemPackageId={searchParams.walletPackageId}
               />
             )}
 
-            {/* Loading */}
-            {!showMap && isLoading && (
+            {/* Loading — the first load, or a new filter after an empty result */}
+            {!showMap && (isLoading || (isPlaceholderData && isFetching && practitioners.length === 0)) && (
               <div className="flex items-center justify-center py-20">
                 <Spinner />
               </div>
@@ -256,10 +300,19 @@ function DiscoveryContent() {
 
             {/* Results grid */}
             {!showMap && !isLoading && practitioners.length > 0 && (
-              <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
+              <div
+                aria-busy={isFetching}
+                className={cn("transition-opacity", isFetching && isPlaceholderData && "pointer-events-none opacity-60")}
+              >
+                <div className={CARD_GRID_WITH_SIDEBAR}>
                   {practitioners.map((p) => (
-                    <PractitionerCard key={p.id} practitioner={mapToCardData(p)} />
+                    // Part 3 — redeeming a package: booking from a card pays
+                    // with it when it covers that therapist.
+                    <PractitionerCard
+                      key={p.id}
+                      practitioner={cardFromListItem(p)}
+                      redeemPackageId={searchParams.walletPackageId}
+                    />
                   ))}
                 </div>
 
@@ -309,11 +362,11 @@ function DiscoveryContent() {
                     </Button>
                   </div>
                 )}
-              </>
+              </div>
             )}
 
             {/* Empty state */}
-            {!showMap && !isLoading && practitioners.length === 0 && (
+            {!showMap && !isLoading && !(isPlaceholderData && isFetching) && practitioners.length === 0 && (
               <EmptyState
                 title={t("emptyTitle")}
                 description={t("emptyBody")}
@@ -323,15 +376,20 @@ function DiscoveryContent() {
 
           {/* Desktop sidebar filters — placed last in DOM so it sits on the LEFT in RTL */}
           <aside className="hidden lg:block w-[345px] shrink-0">
-            <div className="sticky top-[100px] rounded-[16px] border border-border bg-white p-5">
+            {/* Client notes 2026-10-04 §6 — sticky, but never taller than the
+                screen: the fields scroll inside and the search button stays
+                visible at the bottom of the panel. */}
+            <div className="sticky top-[100px] flex max-h-[calc(100dvh-120px)] flex-col rounded-[16px] border border-border bg-white p-5">
               <DiscoveryFilters
+                key={filtersVersion}
                 domains={filterOptions?.domains ?? []}
                 cities={filterOptions?.cities ?? []}
                 areas={filterOptions?.areas ?? []}
                 packages={filterOptions?.packages ?? []}
                 priceRange={filterOptions?.priceRange}
                 onApply={handleFilterApply}
-                initialValues={initialFilterValues}
+                onReset={handleFilterReset}
+                initialValues={appliedFilters}
                 geoEnabled={geoEnabled}
               />
             </div>
@@ -380,6 +438,29 @@ function ViewToggle({
       ))}
     </div>
   );
+}
+
+/** The sidebar's fields for the filters in force (the URL's). */
+function filterValuesOf(params: PractitionerSearchParams): Partial<FilterValues> {
+  const nearPoint =
+    typeof params.nearLat === "number" && typeof params.nearLng === "number"
+      ? { lat: params.nearLat, lng: params.nearLng }
+      : null;
+  return {
+    search: params.search ?? "",
+    domainId: params.domainId ?? "",
+    packageId: params.packageId ?? "",
+    areaId: params.areaId ?? "",
+    city: params.city ?? "",
+    gender: params.gender ?? "",
+    language: params.language ?? "",
+    // Left out when unset, so the slider follows the real ceiling.
+    ...(params.maxPrice !== undefined ? { maxPrice: params.maxPrice } : {}),
+    minRating: params.minRating ?? 0,
+    nearMe: nearPoint !== null,
+    nearPoint,
+    radiusKm: params.radiusKm ?? 0,
+  };
 }
 
 export default function DiscoveryPage() {

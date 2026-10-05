@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Upload } from "lucide-react";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Spinner } from "@/components/ui/spinner";
@@ -145,13 +145,13 @@ export default function AdminSettingsPage() {
 
           <div className="flex flex-col gap-4">
             <FormField label={t("currentPassword")} htmlFor="current">
-              <Input id="current" type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder={t("typeHerePlaceholder")} />
+              <PasswordInput id="current" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder={t("typeHerePlaceholder")} />
             </FormField>
             <FormField label={t("newPassword")} htmlFor="new">
-              <Input id="new" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder={t("typeHerePlaceholder")} />
+              <PasswordInput id="new" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder={t("typeHerePlaceholder")} />
             </FormField>
             <FormField label={t("confirmNewPassword")} htmlFor="confirm">
-              <Input id="confirm" type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder={t("typeHerePlaceholder")} />
+              <PasswordInput id="confirm" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder={t("typeHerePlaceholder")} />
             </FormField>
 
             <div className="flex gap-3 mt-2">
