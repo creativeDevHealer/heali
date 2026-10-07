@@ -2100,7 +2100,8 @@
       "clearAddress": "Clear address",
       "searchPlaceholder": "Search for your clinic address",
       "cityRequiredStreetOptional": "Pick from the list. City is required, street is optional.",
-      "pickCityFromList": "Choose a city from the list"
+      "pickCityFromList": "Choose a city from the list",
+      "noCityMatch": "No matching city. City names are listed in Hebrew."
     },
     "languages": {
       "hebrew": "Hebrew",
@@ -2145,7 +2146,19 @@
     "scanConfirmTitle": "Confirm attendance",
     "scanConfirmDescription": "Tap to confirm you've arrived for your session",
     "scanConfirmButton": "Confirm attendance",
-    "ratingExcellent": "Excellent"
+    "ratingExcellent": "Excellent",
+    "attendTitle": "Confirm your session",
+    "attendSubtitle": "Check the details and confirm the session took place.",
+    "attendWith": "Therapist",
+    "attendTreatment": "Treatment",
+    "attendWhen": "When",
+    "attendConfirm": "The session took place",
+    "attendDoneTitle": "Thank you — confirmed",
+    "attendDoneBody": "In about two hours we'll send you a short link to rate the session.",
+    "attendAlreadyTitle": "Already confirmed",
+    "attendAlreadyBody": "There's nothing left to do.",
+    "attendInvalidTitle": "This code isn't valid",
+    "attendInvalidBody": "It may already have been used or expired. Ask your therapist to show a new one."
   },
   "actionErrors": {
     "signInToClaim": "Sign in to claim this gift",
@@ -2360,7 +2373,8 @@
     "paymentsNotConnected": "Card payments aren't connected yet. Please contact the Heali team.",
     "paymentStartFailed": "We couldn't open the payment page. Please try again.",
     "greetingTooLong": "The greeting is too long — up to {max} characters.",
-    "employeeFileUnsupported": "Upload the template's Excel file (.xlsx)."
+    "employeeFileUnsupported": "Upload the template's Excel file (.xlsx).",
+    "attendanceQrFailed": "Could not create the confirmation code"
   },
   "business": {
     "landing": {
@@ -4451,6 +4465,13 @@
     },
     "messaging": {
       "sending": "Sending..."
+    },
+    "attendanceQr": {
+      "title": "Attendance code",
+      "subtitle": "Show this to {name} to photograph",
+      "hint": "They photograph it and confirm — no sign-in needed. The code is for this session only, and works once.",
+      "menuItem": "Show attendance code",
+      "failed": "Could not show the code right now"
     }
   },
   "securityPlus": {

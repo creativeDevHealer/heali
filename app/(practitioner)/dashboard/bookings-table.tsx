@@ -29,6 +29,7 @@ export function DashboardBookingsTable({
   showPayout,
   decisions,
   lifecycleActions,
+  onShowAttendanceQr,
 }: {
   rows: DashboardBooking[];
   amountLabel: string;
@@ -36,10 +37,13 @@ export function DashboardBookingsTable({
   showPayout: boolean;
   decisions: Decisions;
   lifecycleActions?: LifecycleActions;
+  /** Shows the per-session attendance code (client, 2026-10-06). */
+  onShowAttendanceQr?: (bookingId: string, patientName: string) => void;
 }) {
   const t = useTranslations("practitioner");
   const tDash = useTranslations("practitionerPlus.dashboard");
   const tOptions = useTranslations("bookingOptions");
+  const tQr = useTranslations("practitionerPlus.attendanceQr");
 
   return (
     <div className="overflow-x-auto">
@@ -64,7 +68,18 @@ export function DashboardBookingsTable({
             // Only a request waiting on the therapist can be answered;
             // approveBooking refuses anything else.
             const canDecide = b.status === "pending_approval";
-            const lifecycleItems = lifecycleActions?.menuItemsFor(b) ?? [];
+            // An approved session that hasn't happened yet is the one the
+            // therapist shows a code for at the end of the treatment.
+            const attendanceItems =
+              b.status === "confirmed" && onShowAttendanceQr
+                ? [
+                    {
+                      label: tQr("menuItem"),
+                      onClick: () => onShowAttendanceQr(b.id, b.patientName),
+                    },
+                  ]
+                : [];
+            const lifecycleItems = [...attendanceItems, ...(lifecycleActions?.menuItemsFor(b) ?? [])];
             return (
               <tr key={b.id} className="border-b border-border/50 last:border-0">
                 <td className="py-3 pe-4">

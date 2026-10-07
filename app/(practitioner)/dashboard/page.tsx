@@ -22,6 +22,7 @@ import {
   useBookingLifecycleActions,
 } from "./booking-lifecycle-actions";
 import { DashboardBookingsTable, PendingApprovalsSection, Pager } from "./bookings-table";
+import { useAttendanceQr } from "./attendance-qr-dialog";
 import { DASHBOARD_QUERY_KEY } from "./dashboard-cache";
 import { PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 
@@ -68,6 +69,8 @@ export default function PractitionerDashboardPage() {
   // Report a session's outcome, or cancel a confirmed one — Terms §6, §10.4.
   const lifecycleActions = useBookingLifecycleActions();
   const decisions = useBookingDecisions();
+  // Client, 2026-10-06 — the code shown at the end of a session.
+  const { openAttendanceQr, attendanceQrDialog } = useAttendanceQr();
 
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -243,6 +246,7 @@ export default function PractitionerDashboardPage() {
               showPayout={PAYOUT_KPIS.includes(kpi)}
               decisions={decisions}
               lifecycleActions={lifecycleActions}
+              onShowAttendanceQr={openAttendanceQr}
             />
             <Pager
               page={list.data.page}
@@ -256,6 +260,7 @@ export default function PractitionerDashboardPage() {
       </section>
 
       {lifecycleActions.dialogs}
+      {attendanceQrDialog}
     </div>
   );
 }

@@ -2100,7 +2100,8 @@
       "clearAddress": "נקה כתובת",
       "searchPlaceholder": "חפש כתובת קליניקה",
       "cityRequiredStreetOptional": "בחר מהרשימה. עיר היא שדה חובה, רחוב אופציונלי.",
-      "pickCityFromList": "יש לבחור עיר מהרשימה"
+      "pickCityFromList": "יש לבחור עיר מהרשימה",
+      "noCityMatch": "לא נמצאה עיר תואמת"
     },
     "languages": {
       "hebrew": "עברית",
@@ -2145,7 +2146,19 @@
     "scanConfirmTitle": "אישור נוכחות",
     "scanConfirmDescription": "לחץ/י לאישור שהגעת לטיפול",
     "scanConfirmButton": "אישור נוכחות",
-    "ratingExcellent": "מעולה"
+    "ratingExcellent": "מעולה",
+    "attendTitle": "אישור הגעה לטיפול",
+    "attendSubtitle": "בדקו שהפרטים נכונים ואשרו שהטיפול התקיים.",
+    "attendWith": "מטפל/ת",
+    "attendTreatment": "טיפול",
+    "attendWhen": "מועד",
+    "attendConfirm": "הטיפול התקיים",
+    "attendDoneTitle": "תודה! הטיפול אושר",
+    "attendDoneBody": "בעוד כשעתיים נשלח לכם קישור קצר לדירוג הטיפול.",
+    "attendAlreadyTitle": "הטיפול כבר אושר",
+    "attendAlreadyBody": "אין צורך לאשר שוב.",
+    "attendInvalidTitle": "הקוד אינו תקין",
+    "attendInvalidBody": "ייתכן שהקוד כבר מומש או שפג תוקפו. בקשו מהמטפל/ת להציג קוד חדש."
   },
   "actionErrors": {
     "signInToClaim": "יש להתחבר כדי לממש את המתנה",
@@ -2360,7 +2373,8 @@
     "paymentsNotConnected": "תשלום בכרטיס אשראי עדיין לא מחובר. פנו לצוות Heali.",
     "paymentStartFailed": "לא הצלחנו לפתוח את דף התשלום. נסו שוב.",
     "greetingTooLong": "הברכה ארוכה מדי — עד {max} תווים.",
-    "employeeFileUnsupported": "יש להעלות את קובץ האקסל של התבנית (xlsx)."
+    "employeeFileUnsupported": "יש להעלות את קובץ האקסל של התבנית (xlsx).",
+    "attendanceQrFailed": "יצירת קוד האישור נכשלה"
   },
   "business": {
     "landing": {
@@ -4451,6 +4465,13 @@
     },
     "messaging": {
       "sending": "נשלחת..."
+    },
+    "attendanceQr": {
+      "title": "קוד אישור הגעה",
+      "subtitle": "הציגו את הקוד ל{name} לצילום בטלפון",
+      "hint": "המטופל/ת מצלמים את הקוד ומאשרים — בלי צורך להתחבר. הקוד תקף לטיפול הזה בלבד ולפעם אחת.",
+      "menuItem": "הצגת קוד אישור",
+      "failed": "לא ניתן להציג את הקוד כעת"
     }
   },
   "securityPlus": {

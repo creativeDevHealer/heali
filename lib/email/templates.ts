@@ -727,3 +727,41 @@ export function practitionerBookingCanceledEmail(params: {
     `,
   };
 }
+
+/**
+ * Client, 2026-10-06 — the signed-out attendance flow. Nobody proved who they
+ * were at the scan, so the patient is told their session was closed and how to
+ * say otherwise. The therapist's payout rides on this record.
+ */
+export function attendanceRecordedPatientEmail(params: {
+  patientName: string;
+  practitionerName: string;
+  domain: string;
+  date: string;
+  time: string;
+  treatmentsUrl: string;
+  locale?: Locale;
+}) {
+  const he = params.locale !== "en";
+  const practitioner = escapeHtml(params.practitionerName);
+  const domain = escapeHtml(params.domain);
+  return {
+    subject: he ? "הטיפול שלך סומן כהושלם" : "Your session was marked as completed",
+    html: `
+      <div dir="${emailDirection(params.locale ?? "he")}" style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+        <h1 style="color: #21544E;">${he ? "הטיפול סומן כהושלם" : "Session marked as completed"}</h1>
+        <p>${he ? `שלום ${escapeHtml(params.patientName)},` : `Hi ${escapeHtml(params.patientName)},`}</p>
+        <p>${he
+          ? `הטיפול${domain ? ` ${domain}` : ""} אצל <strong>${practitioner}</strong> סומן כהושלם לאחר סריקת הקוד.`
+          : `Your${domain ? ` ${domain}` : ""} session with <strong>${practitioner}</strong> was marked as completed after the code was scanned.`}</p>
+        <p><strong>${he ? "תאריך:" : "Date:"}</strong> ${escapeHtml(params.date)}</p>
+        <p><strong>${he ? "שעה:" : "Time:"}</strong> ${escapeHtml(params.time)}</p>
+        <p>${he
+          ? "אם הטיפול לא התקיים, השיבו למייל הזה ונטפל בכך."
+          : "If the session didn't take place, reply to this email and we'll sort it out."}</p>
+        <a href="${escapeHtml(params.treatmentsUrl)}" style="display:inline-block;padding:12px 24px;background:#7DE4A8;color:#08190C;border-radius:8px;text-decoration:none;margin-top:16px;">${he ? "לטיפולים שלי" : "My treatments"}</a>
+        <p style="color:#9f9f9f;margin-top:24px;">${he ? "צוות Heali" : "The Heali team"}</p>
+      </div>
+    `,
+  };
+}

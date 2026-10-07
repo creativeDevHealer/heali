@@ -6,7 +6,7 @@ import { MapPin, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { searchAddresses, resolveAddressSelection } from "@/lib/maps/actions";
-import { normalizeCityName, resolveCity } from "@/lib/constants/israel-cities";
+import { normalizeCityName, resolveCity, searchCities } from "@/lib/constants/israel-cities";
 
 /**
  * One clinic address — therapist note #7.
@@ -148,17 +148,20 @@ export function ClinicAddressField({
   };
 
   // ── Fallback: static city list + free-text street ────────────────────────
+  // The shared search the other city fields use, so aliases ("יפו") and
+  // ranking (exact, then prefix, then word, then substring) behave the same.
   const cityMatches = useMemo(() => {
     if (isGoogleMode) return [];
-    const input = normalizeCityName(value.city);
-    if (!input) return [];
-    return fallbackCities
-      .filter((c) => normalizeCityName(c).includes(input) && !excludeCities.includes(c))
-      .slice(0, 8);
+    const allowed = new Set(fallbackCities);
+    return searchCities(value.city, 8, excludeCities).filter((c) => allowed.has(c));
   }, [isGoogleMode, value.city, fallbackCities, excludeCities]);
 
   if (!isGoogleMode) {
-    const showCityDropdown = isOpen && cityMatches.length > 0 && cityMatches[0] !== value.city;
+    const hasTyped = value.city.trim().length > 0;
+    // Open with matches, or with a "no match" row so a query that finds
+    // nothing (e.g. Latin letters — the list is Hebrew) doesn't look broken.
+    const showCityDropdown =
+      isOpen && hasTyped && !(cityMatches.length === 1 && cityMatches[0] === value.city);
     return (
       <div ref={containerRef} className="flex flex-col gap-2">
         <div className="relative">
@@ -198,6 +201,9 @@ export function ClinicAddressField({
           )}
           {showCityDropdown && (
             <div className="absolute z-20 top-full mt-1 w-full max-h-[200px] overflow-y-auto rounded-[10px] border border-border bg-white shadow-lg">
+              {cityMatches.length === 0 && (
+                <p className="px-4 py-2.5 text-[14px] text-muted-foreground">{t("noCityMatch")}</p>
+              )}
               {cityMatches.map((city) => (
                 <button
                   key={city}
