@@ -10,8 +10,9 @@ export const ONBOARDING_STEP = {
   /** Treatment-type blocks: type, specialties, price, length, certificate, invoices. */
   treatments: 2,
   languages: 3,
-  agreement: 4,
-  review: 5,
+  bank: 4,
+  agreement: 5,
+  review: 6,
 } as const;
 
 export const TOTAL_ONBOARDING_STEPS = ONBOARDING_STEP.review;

@@ -38,7 +38,18 @@ export async function subscribeToNewsletter(email: string): Promise<{ success: b
   }
 
   const locale = await getLocale();
-  const { data, error } = await createAdminClient()
+  const admin = createAdminClient();
+  const { data: existing } = await admin.from("newsletter_signups")
+    .select("id, unsubscribed_at").eq("email", address).maybeSingle();
+  if (existing?.unsubscribed_at) {
+    const { error } = await admin.from("newsletter_signups")
+      .update({ unsubscribed_at: null, locale }).eq("id", existing.id);
+    if (error) return { success: false, error: t("failed") };
+    syncLeadToCrm("newsletter_signup", { email: address }, { locale, signup_source: "homepage" });
+    return { success: true };
+  }
+
+  const { data, error } = await admin
     .from("newsletter_signups")
     .upsert({ email: address, locale, source: "homepage" }, { onConflict: "email", ignoreDuplicates: true })
     .select("id");

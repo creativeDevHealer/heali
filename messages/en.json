@@ -330,7 +330,8 @@
       "b2bSettings": "B2B settings",
       "finance": "Finance",
       "siteContent": "Site content",
-      "webAnalytics": "Website analytics"
+      "webAnalytics": "Website analytics",
+      "email": "Email campaigns"
     },
     "dashboard": {
       "totalUsers": "Total users",
@@ -1336,7 +1337,9 @@
       "googleDisconnected": "Calendar disconnected",
       "googleToastConnected": "Google Calendar connected",
       "googleToastCancelled": "Calendar connection cancelled",
-      "googleToastFailed": "Could not connect the calendar"
+      "googleToastFailed": "Could not connect the calendar",
+      "googleToastDenied": "Google did not grant Calendar access. Check the account and try again.",
+      "googleToastBlocked": "Google blocked Calendar access for this app. An administrator must check OAuth publishing and access settings."
     },
     "profile": {
       "saveError": "Couldn't save your changes",
@@ -2142,6 +2145,12 @@
     "scanSuccessTitle": "Attendance confirmed!",
     "scanSuccessSession": "Your session with {name} has been marked as completed.",
     "scanSurveySoon": "You'll receive a link to a satisfaction survey shortly.",
+    "attendRateTitle": "How was your therapist?",
+    "attendStar": "{count} stars",
+    "attendComment": "Add a comment (optional)",
+    "attendSendReview": "Send review",
+    "attendReviewThanks": "Thanks for reviewing your therapist.",
+    "attendGoogleReview": "Review Heali on Google",
     "scanErrorTitle": "Something went wrong",
     "scanConfirmTitle": "Confirm attendance",
     "scanConfirmDescription": "Tap to confirm you've arrived for your session",
@@ -3520,7 +3529,7 @@
     "documentTitle": "Heali QR Code",
     "tagline": "Your platform for treatments",
     "instructions": "Scan the code at the end of your session",
-    "subInstructions": "Scanning confirms your attendance and lets us send you a satisfaction survey"
+    "subInstructions": "Sign in to confirm attendance. For confirmation without signing in, ask your therapist for the session-specific code."
   },
   "legal": {
     "hebrewOnly": "This document is published in Hebrew, its binding language.",
@@ -4343,7 +4352,11 @@
       "success": "Thanks — you're signed up for our updates.",
       "failed": "We couldn't sign you up. Please try again in a moment.",
       "emailLabel": "Email address for updates",
-      "consentNote": "By signing up I agree to receive updates and marketing emails from Heali. You can unsubscribe at any time."
+      "consentNote": "By signing up I agree to receive updates and marketing emails from Heali. You can unsubscribe at any time.",
+      "unsubscribeTitle": "Unsubscribe from updates",
+      "unsubscribeBody": "Stop receiving Heali newsletters at this address?",
+      "unsubscribeAction": "Unsubscribe",
+      "unsubscribeDone": "You have been unsubscribed."
     },
     "errorPages": {
       "reference": "Error reference: {digest}",
@@ -4368,6 +4381,7 @@
       "photoRequired": "Please upload a profile photo before submitting for approval",
       "languagesRequired": "Please choose at least one language before submitting for approval",
       "agreementRequired": "Please sign the joining agreement before submitting for approval",
+      "bankDetailsRequired": "Complete your bank and tax details before continuing",
       "stepAria": "Step {step} of {total}",
       "underReviewBanner": "Your profile is under review. You can keep updating your details — changes are saved and will be reviewed."
     },
@@ -4376,6 +4390,10 @@
       "hint": "A clear photo of your face, JPG, PNG or WebP, up to 5 MB. Patients see it on your profile.",
       "upload": "Upload a photo",
       "replace": "Replace photo",
+      "cropTitle": "Crop profile photo",
+      "zoom": "Zoom",
+      "saveCrop": "Save photo",
+      "cancelCrop": "Cancel",
       "previewAlt": "Your profile photo",
       "required": "Please upload a profile photo to continue",
       "wrongType": "Only JPG, PNG or WebP images can be uploaded",
@@ -4397,6 +4415,7 @@
       "missingTreatments": "At least one treatment type",
       "missingBlockFiles": "A certificate and 5 invoices for \"{name}\"",
       "missingLanguages": "At least one language",
+      "missingBank": "Bank and tax details",
       "missingAgreement": "Signing the joining agreement",
       "alreadySubmitted": "Your profile has been submitted and is under review. Your changes are saved and will be reviewed with the rest of your details.",
       "done": "Done"
@@ -4546,5 +4565,48 @@
     "invalidLinkTitle": "This link isn't valid",
     "invalidLinkBody": "The link may have been cut off on the way. Open it again straight from the email, or contact us and we'll unsubscribe you.",
     "backHome": "Back to home"
+  },
+  "adminEmail": {
+    "title": "Email campaigns",
+    "newsletterTab": "Newsletter",
+    "templatesTab": "Automatic emails",
+    "refresh": "Refresh",
+    "compose": "Compose newsletter",
+    "audience": "Audience",
+    "audienceAll": "All subscribers",
+    "audienceHebrew": "Hebrew subscribers",
+    "audienceEnglish": "English subscribers",
+    "recipientCount": "{count} active subscribers",
+    "subject": "Subject",
+    "message": "Message",
+    "send": "Send newsletter",
+    "campaigns": "Recent campaigns",
+    "progress": "{sent} of {count} sent",
+    "failedCount": "{count} failed",
+    "status_queued": "Queued",
+    "status_sending": "Sending",
+    "status_completed": "Completed",
+    "status_partial": "Some failed",
+    "retry": "Retry failed",
+    "noCampaigns": "No campaigns yet",
+    "automaticTitle": "Automatic follow-up copy",
+    "emailType": "Email type",
+    "language": "Language",
+    "kindWelcome": "After registration",
+    "kindFirstTreatment": "After first treatment",
+    "kindMidpoint": "Package midpoint",
+    "kindFinished": "Package completed",
+    "subjectOverride": "Subject override",
+    "introduction": "Introduction",
+    "templateNote": "Leave a field blank to use the default wording. The session and package details remain in the email.",
+    "save": "Save templates",
+    "saved": "Templates saved",
+    "saveFailed": "Could not save templates",
+    "loadFailed": "Could not load email data. Check the admin email migration.",
+    "confirmTitle": "Send this newsletter?",
+    "confirmBody": "This will queue an email to {count} active subscribers in the selected audience.",
+    "cancel": "Cancel",
+    "queued": "Campaign queued for {count} subscribers",
+    "sendFailed": "Could not queue this campaign"
   }
 }

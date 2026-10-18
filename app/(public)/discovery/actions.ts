@@ -627,12 +627,12 @@ export interface PractitionerMapResult {
 export async function fetchPractitionerMap(
   params: PractitionerSearchParams = {}
 ): Promise<PractitionerMapResult> {
-  if (!isGeocodingEnabled()) return { practitioners: [], centre: null, total: 0 };
-
   const near = nearPointOf(params);
   const [result, centre] = await Promise.all([
     searchPractitioners({ ...params, page: 1, limit: MAP_RESULT_LIMIT }),
-    near ? Promise.resolve(near) : params.city ? geocodeCity(params.city) : Promise.resolve(null),
+    near ? Promise.resolve(near) : params.city
+      ? isGeocodingEnabled() ? geocodeCity(params.city) : Promise.resolve(cityCentre(params.city))
+      : Promise.resolve(null),
   ]);
   const ids = result.practitioners.map((p) => p.id);
   if (ids.length === 0) return { practitioners: [], centre, total: result.total };

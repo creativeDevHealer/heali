@@ -59,16 +59,28 @@ export default async function BusinessDashboardLayout({
             <LanguageToggle />
             <Link
               href="/business/send"
-              className="flex h-[42px] items-center gap-2 rounded-[10px] bg-accent px-5 text-[15px] font-medium text-[#102424]"
+              className="flex min-h-[42px] items-center justify-center gap-2 rounded-[10px] bg-accent px-3 text-center text-[14px] font-medium leading-tight text-[#102424] sm:px-5 sm:text-[15px]"
             >
               <Send className="size-4" />
-              {t("sendGift")}
+              <span>{t("sendGift")}</span>
             </Link>
           </div>
         </div>
+        <nav className="mx-auto flex max-w-[1400px] items-center gap-2 overflow-x-auto border-t border-border/70 px-4 py-2 lg:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {SIDEBAR.map(({ href, labelKey, Icon }) => (
+            <Link
+              key={href}
+              href={href}
+              className="flex min-h-10 shrink-0 items-center gap-2 rounded-[10px] bg-muted/30 px-3 text-[14px] text-foreground"
+            >
+              <Icon className="size-4 text-primary" />
+              {t(`nav.${labelKey}`)}
+            </Link>
+          ))}
+        </nav>
       </header>
 
-      <div className="mx-auto flex max-w-[1400px] gap-8 px-4 py-8 md:px-8">
+      <div className="mx-auto flex max-w-[1400px] gap-8 px-4 py-5 md:px-8 md:py-8">
         {/* Sidebar sits first in the DOM so it renders on the visual right */}
         <aside className="hidden w-[220px] shrink-0 lg:block">
           <nav className="sticky top-[96px] flex flex-col gap-1">

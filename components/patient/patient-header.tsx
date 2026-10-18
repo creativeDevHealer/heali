@@ -62,10 +62,10 @@ export function PatientHeader({
   const router = useRouter();
 
   return (
-    <header className="sticky top-0 z-50 w-full bg-white border-b border-border">
+    <header className="sticky top-0 z-50 w-full border-b border-border bg-white">
       {/* The site-wide page container, same as the guest header — the logo
           lines up with every page's content (client notes 2026-10-04 §6). */}
-      <div className={cn(PAGE_CONTAINER, "flex h-[80px] items-center justify-between gap-4")}>
+      <div className={cn(PAGE_CONTAINER, "flex min-h-[64px] items-center justify-between gap-3 py-2 lg:h-[80px] lg:py-0")}>
         {/* RIGHT side in RTL: logo + nav */}
         <div className="flex min-w-0 items-center gap-6 xl:gap-10 2xl:gap-[60px]">
           {/* #5 — for a logged-in patient the logo is their home. Pointing at
@@ -90,7 +90,7 @@ export function PatientHeader({
         </div>
 
         {/* LEFT side in RTL: user controls */}
-        <div className="flex shrink-0 items-center gap-4">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-4">
           {/* Notifications */}
           <NotificationsBell userId={userId} role="patient" variant="dark" />
           {/* P3/T1 — language switch */}
@@ -105,7 +105,7 @@ export function PatientHeader({
               aria-label={t(labelKey)}
               title={t(labelKey)}
               className={cn(
-                "flex size-[40px] items-center justify-center rounded-full transition-colors hover:bg-muted",
+                "hidden size-[40px] items-center justify-center rounded-full transition-colors hover:bg-muted sm:flex",
                 pathname.startsWith(href) ? "text-primary" : "text-foreground"
               )}
             >
@@ -150,6 +150,34 @@ export function PatientHeader({
           </DropdownMenu>
         </div>
       </div>
+      <nav className={cn(PAGE_CONTAINER, "flex min-h-[44px] items-center gap-4 overflow-x-auto border-t border-border/60 py-2 lg:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden")}>
+        {NAV_ITEMS.map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            className={cn(
+              "shrink-0 text-[14px] text-foreground transition-colors hover:text-primary whitespace-nowrap",
+              pathname.startsWith(item.href) ? "font-medium text-primary" : "font-normal"
+            )}
+          >
+            {tNav(item.labelKey)}
+          </Link>
+        ))}
+        {ICON_LINKS.map(({ href, labelKey, Icon }) => (
+          <Link
+            key={href}
+            href={href}
+            aria-label={t(labelKey)}
+            title={t(labelKey)}
+            className={cn(
+              "flex size-9 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-muted sm:hidden",
+              pathname.startsWith(href) ? "text-primary" : "text-foreground"
+            )}
+          >
+            <Icon className="size-5" />
+          </Link>
+        ))}
+      </nav>
     </header>
   );
 }

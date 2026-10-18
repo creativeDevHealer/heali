@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { isValidUnsubscribeToken, setMarketingOptOut } from "@/lib/email/marketing";
+import { isValidUnsubscribeToken, setMarketingOptOut, isValidNewsletterUnsubscribeToken, setNewsletterOptOut } from "@/lib/email/marketing";
 
 /**
  * One-click unsubscribe (RFC 8058) — where the List-Unsubscribe header on the
@@ -8,6 +8,15 @@ import { isValidUnsubscribeToken, setMarketingOptOut } from "@/lib/email/marketi
  * the query string.
  */
 export async function POST(request: NextRequest) {
+  const signupId = request.nextUrl.searchParams.get("n");
+  if (signupId) {
+    const token = request.nextUrl.searchParams.get("t") ?? "";
+    if (!isValidNewsletterUnsubscribeToken(signupId, token)) {
+      return NextResponse.json({ success: false }, { status: 400 });
+    }
+    const saved = await setNewsletterOptOut(signupId);
+    return NextResponse.json({ success: saved }, { status: saved ? 200 : 500 });
+  }
   const userId = request.nextUrl.searchParams.get("u") ?? "";
   const token = request.nextUrl.searchParams.get("t") ?? "";
   if (!isValidUnsubscribeToken(userId, token)) {
@@ -23,6 +32,6 @@ export async function POST(request: NextRequest) {
  */
 export function GET(request: NextRequest) {
   const page = request.nextUrl.clone();
-  page.pathname = "/unsubscribe";
+  page.pathname = page.searchParams.has("n") ? "/newsletter-unsubscribe" : "/unsubscribe";
   return NextResponse.redirect(page);
 }

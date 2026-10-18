@@ -43,6 +43,45 @@ function tokenFor(userId: string): string | null {
   return createHmac("sha256", key).update(`marketing-unsubscribe:${userId}`).digest("base64url");
 }
 
+function newsletterTokenFor(signupId: string): string | null {
+  const key = signingKey();
+  return key ? createHmac("sha256", key).update(`newsletter-unsubscribe:${signupId}`).digest("base64url") : null;
+}
+
+export function isValidNewsletterUnsubscribeToken(signupId: string, token: string): boolean {
+  if (!UUID_PATTERN.test(signupId) || !token) return false;
+  const expected = newsletterTokenFor(signupId);
+  if (!expected) return false;
+  const a = Buffer.from(expected);
+  const b = Buffer.from(token);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function newsletterQuery(signupId: string): string | null {
+  const token = newsletterTokenFor(signupId);
+  return token ? `n=${encodeURIComponent(signupId)}&t=${encodeURIComponent(token)}` : null;
+}
+
+export function newsletterUnsubscribeUrl(signupId: string): string | null {
+  const query = newsletterQuery(signupId);
+  return query ? `${publicSiteUrl()}/newsletter-unsubscribe?${query}` : null;
+}
+
+export function newsletterUnsubscribeHeaders(signupId: string): Record<string, string> | undefined {
+  const query = newsletterQuery(signupId);
+  return query ? {
+    "List-Unsubscribe": `<${publicSiteUrl()}/api/email/unsubscribe?${query}>`,
+    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+  } : undefined;
+}
+
+export async function setNewsletterOptOut(signupId: string): Promise<boolean> {
+  if (!UUID_PATTERN.test(signupId)) return false;
+  const { error } = await createAdminClient().from("newsletter_signups")
+    .update({ unsubscribed_at: new Date().toISOString() }).eq("id", signupId);
+  return !error;
+}
+
 /** Whether `token` is the one this account's links carry. */
 export function isValidUnsubscribeToken(userId: string, token: string): boolean {
   if (!UUID_PATTERN.test(userId) || !token) return false;

@@ -239,7 +239,7 @@ export default async function PractitionerProfilePage({ params, searchParams }: 
               <ul className="flex flex-col divide-y divide-border rounded-[12px] border border-border bg-white">
                 {offerings.length > 0 ? (
                   offerings.map((o) => (
-                    <li key={o.id} className="flex items-center justify-between gap-4 px-4 py-3">
+                    <li key={o.id} className="flex flex-col items-start justify-between gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
                       <div className="min-w-0">
                         <p className="text-[16px] font-medium text-black">{o.treatmentType}</p>
                         <p className="text-[13px] text-muted-foreground">
@@ -248,27 +248,27 @@ export default async function PractitionerProfilePage({ params, searchParams }: 
                           {o.specialties.length > 0 && <> · {o.specialties.join(", ")}</>}
                         </p>
                       </div>
-                      <p className="shrink-0 whitespace-nowrap">
+                      <p className="shrink-0 sm:whitespace-nowrap">
                         <span className="text-[20px] font-bold text-primary">{o.price}₪</span>
                         <span className="ms-1 text-[13px] text-muted-foreground">{pricingLabel}</span>
                       </p>
                     </li>
                   ))
                 ) : practitioner.price > 0 && (
-                  <li className="flex items-center justify-between gap-4 px-4 py-3">
+                  <li className="flex flex-col items-start justify-between gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
                     <p className="text-[16px] font-medium text-black">
                       {practitioner.domainNames.join(", ") || t("price")}
                     </p>
-                    <p className="shrink-0 whitespace-nowrap">
+                    <p className="shrink-0 sm:whitespace-nowrap">
                       <span className="text-[20px] font-bold text-primary">{practitioner.price}₪</span>
                       <span className="ms-1 text-[13px] text-muted-foreground">{pricingLabel}</span>
                     </p>
                   </li>
                 )}
                 {practitioner.packageModelEnabled && (
-                  <li className="flex items-center justify-between gap-4 px-4 py-3">
+                  <li className="flex flex-col items-start justify-between gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
                     <p className="text-[16px] font-medium text-black">{t("inPackage")}</p>
-                    <p className="shrink-0 whitespace-nowrap">
+                    <p className="shrink-0 sm:whitespace-nowrap">
                       <span className="text-[20px] font-bold text-primary">{packageSessionPrice}₪</span>
                       <span className="ms-1 text-[13px] text-muted-foreground">{t("perTreatment")}</span>
                     </p>
@@ -382,7 +382,7 @@ export default async function PractitionerProfilePage({ params, searchParams }: 
                 {/* Book appointment */}
                 <Link
                   href={bookingHref(id, redeemPackageId)}
-                  className="flex items-center justify-center gap-2 w-full h-[44px] rounded-[8px] bg-accent text-[16px] font-bold text-black"
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[8px] bg-accent px-3 py-2 text-center text-[16px] font-bold leading-tight text-black"
                 >
                   <Edit className="size-4" />
                   {t("bookAppointment")}

@@ -111,7 +111,7 @@ export async function practitionerPoints(
   rows: PractitionerGeoRow[]
 ): Promise<Map<string, ClinicPoint[]>> {
   const result = new Map<string, ClinicPoint[]>();
-  if (rows.length === 0 || !isGeocodingEnabled()) return result;
+  if (rows.length === 0) return result;
 
   // Exact coordinates captured from Places, by practitioner then address.
   // Read in slices: the ids travel in the request URL.
@@ -157,13 +157,15 @@ export async function practitionerPoints(
     return { id: row.id, precise, cities };
   });
 
-  const centres = await geocodeCities(plans.flatMap((p) => p.cities));
+  const centres = isGeocodingEnabled()
+    ? await geocodeCities(plans.flatMap((p) => p.cities))
+    : new Map<string, GeoPoint>();
 
   for (const plan of plans) {
     const points: ClinicPoint[] = [
       ...plan.precise.map((p) => ({ ...p, approximate: false })),
       ...plan.cities.flatMap((city) => {
-        const centre = centres.get(city);
+        const centre = centres.get(city) ?? cityCentre(city);
         return centre ? [{ ...centre, approximate: true }] : [];
       }),
     ];

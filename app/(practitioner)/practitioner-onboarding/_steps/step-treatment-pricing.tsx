@@ -99,7 +99,7 @@ export function StepTreatmentPricing({
               {t("joinPackagesModel")}
             </span>
             <span className="text-[14px] font-light text-[#666]">
-              {t("joinBothModels")} — {t("packagesModelPayout")} {packagePayout}₪ {t("perTreatmentSuffix")}
+              {t("joinBothModels")} — {t("packagesModelPayout")} {packagePayout} ₪ {t("perTreatmentSuffix")}
               {t("percentageModelPayout")}
             </span>
           </span>

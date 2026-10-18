@@ -50,7 +50,7 @@ export function PractitionerHeader({
   return (
     <header className="sticky top-0 z-50 w-full">
       {/* Top bar — dark teal */}
-      <div className="h-[60px] w-full bg-primary">
+      <div className="min-h-[60px] w-full bg-primary">
         <div className={cn(PAGE_CONTAINER, "flex h-full items-center justify-between")}>
           {/* RIGHT in RTL — first in DOM (#37: the icons were sitting on the
               right and the logo on the left, which is inverted for RTL) */}
@@ -58,7 +58,7 @@ export function PractitionerHeader({
               Pointing at "/" bounced through middleware into onboarding. */}
           <Logo href="/dashboard" light />
           {/* LEFT in RTL — last in DOM: notifications, messages, avatar */}
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 sm:gap-4">
             <NotificationsBell userId={userId} role="practitioner" variant="light" />
             {/* P3/T1 — language switch */}
             <LanguageToggle className="hidden md:flex" />
@@ -106,9 +106,9 @@ export function PractitionerHeader({
       </div>
 
       {/* Nav bar — white */}
-      <div className="h-[50px] w-full bg-white border-b border-border">
-        <div className={cn(PAGE_CONTAINER, "flex h-full items-center justify-end")}>
-          <nav className="flex items-center gap-6 md:gap-10">
+      <div className="w-full border-b border-border bg-white">
+        <div className={cn(PAGE_CONTAINER, "flex min-h-[50px] items-center")}>
+          <nav className="flex min-w-0 items-center gap-5 overflow-x-auto py-3 md:gap-10 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {NAV_ITEMS.map((item) => {
               const active =
                 item.href === "/dashboard"
@@ -119,7 +119,7 @@ export function PractitionerHeader({
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    "relative text-[14px] md:text-[16px] text-foreground transition-colors hover:text-primary whitespace-nowrap pb-[2px]",
+                    "relative shrink-0 text-[14px] md:text-[16px] text-foreground transition-colors hover:text-primary whitespace-nowrap pb-[2px]",
                     active ? "font-semibold" : "font-light"
                   )}
                 >

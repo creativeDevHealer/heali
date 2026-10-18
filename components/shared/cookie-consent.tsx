@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { SlidersHorizontal } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import {
@@ -77,17 +78,17 @@ export function CookieConsent() {
       role="region"
       aria-label={t("ariaLabel")}
       tabIndex={-1}
-      className="fixed inset-x-0 bottom-0 z-[60] max-h-[85vh] overflow-y-auto border-t border-border bg-white/95 p-4 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] backdrop-blur focus:outline-none"
+      className="fixed inset-x-0 bottom-0 z-[60] max-h-[85dvh] overflow-y-auto border-t border-border bg-white/95 p-3 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] backdrop-blur focus:outline-none sm:p-4"
     >
-      <div className="mx-auto flex max-w-[1100px] flex-col gap-3">
-        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-[14px] leading-6 text-foreground">
+      <div className="mx-auto flex max-w-[1100px] flex-col gap-2 sm:gap-3">
+        <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+          <p className="text-[13px] leading-5 text-foreground sm:text-[14px] sm:leading-6">
             {tPlus("message")}{" "}
             <Link href="/privacy" className="text-primary underline">
               {t("privacyLink")}
             </Link>
           </p>
-          <div className="flex shrink-0 flex-wrap gap-2">
+          <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto">
             <Button onClick={() => decide({ analytics: true, marketing: true })}>
               {tPlus("acceptAll")}
             </Button>
@@ -96,11 +97,16 @@ export function CookieConsent() {
             </Button>
             <Button
               variant="ghost"
+              size="icon"
               onClick={showPreferences ? () => setShowPreferences(false) : openPreferences}
               aria-expanded={showPreferences}
               aria-controls="cookie-preferences"
+              aria-label={tPlus("manage")}
+              title={tPlus("manage")}
+              className="shrink-0 sm:w-auto sm:px-3"
             >
-              {tPlus("manage")}
+              <SlidersHorizontal className="size-4" aria-hidden />
+              <span className="hidden sm:inline">{tPlus("manage")}</span>
             </Button>
           </div>
         </div>

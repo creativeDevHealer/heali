@@ -22,6 +22,7 @@ import {
 import { redeemHref } from "@/lib/packages/redeem-link";
 import { appNow } from "@/lib/availability/app-time";
 import { publicSiteUrl } from "@/lib/site-url";
+import { applyManagedLifecycleCopy } from "@/lib/email/managed-lifecycle";
 
 /**
  * Lifecycle emails — client notes 2026-10-04 (part 3). Four automatic emails
@@ -143,7 +144,7 @@ async function sendOnce(
 
   const sent = await sendEmail({
     to: recipient.email,
-    ...template,
+    ...(await applyManagedLifecycleCopy(kind, recipient.locale, template)),
     headers: unsubscribeHeaders(recipient.id),
   });
   if (!sent.success) {

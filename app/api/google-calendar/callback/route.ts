@@ -29,7 +29,12 @@ export async function GET(request: Request) {
 
   const url = new URL(request.url);
   // The therapist pressing "cancel" on the consent screen is a normal outcome.
-  if (url.searchParams.get("error")) return back("cancelled");
+  const oauthError = url.searchParams.get("error");
+  if (oauthError) {
+    if (oauthError === "access_denied") return back("denied");
+    if (oauthError === "admin_policy_enforced" || oauthError === "org_internal") return back("blocked");
+    return back("failed");
+  }
 
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
@@ -57,16 +62,21 @@ export async function GET(request: Request) {
   const tokens = await exchangeCodeForTokens(code);
   if (!tokens) return back("failed");
 
+  const admin = createAdminClient();
+  const { data: previous } = await admin.from("practitioner_calendar_connections")
+    .select("refresh_token").eq("practitioner_id", profile.id).maybeSingle();
+  const refreshToken = tokens.refreshToken ?? previous?.refresh_token;
+  if (!refreshToken) return back("failed");
+
   const accountEmail = await fetchAccountEmail(tokens.accessToken);
 
-  const admin = createAdminClient();
   const { error } = await admin.from("practitioner_calendar_connections").upsert(
     {
       practitioner_id: profile.id,
       provider: "google",
       account_email: accountEmail,
       access_token: tokens.accessToken,
-      refresh_token: tokens.refreshToken,
+      refresh_token: refreshToken,
       access_token_expires_at: tokens.expiresAt.toISOString(),
       sync_enabled: true,
       last_error: null,

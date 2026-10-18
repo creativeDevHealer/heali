@@ -25,6 +25,12 @@ import {
   type DiscoveryView,
 } from "@/lib/search/discovery-url";
 import { useTranslations } from "next-intl";
+import dynamic from "next/dynamic";
+
+const PractitionerMapOpen = dynamic(
+  () => import("@/components/shared/practitioner-map-open").then((module) => module.PractitionerMapOpen),
+  { ssr: false }
+);
 
 const SORT_OPTIONS = [
   { value: "rating", key: "sortRating" },
@@ -95,8 +101,9 @@ function DiscoveryContent() {
   const { data, isLoading, isFetching, isPlaceholderData } = usePractitioners(searchParams);
   const { data: filterOptions } = useFilterOptions();
   const geoEnabled = filterOptions?.geoEnabled ?? false;
-  const mapAvailable = geoEnabled && Boolean(MAPS_BROWSER_KEY);
-  const showMap = mapAvailable && view === "map";
+  const mapAvailable = true;
+  const useGoogleMap = geoEnabled && Boolean(MAPS_BROWSER_KEY);
+  const showMap = view === "map";
 
   // Same filters as the list, without paging — the map shows every match.
   const mapParams = useMemo(() => ({ ...searchParams, page: 1, limit: undefined }), [searchParams]);
@@ -186,18 +193,18 @@ function DiscoveryContent() {
         )}
 
         {/* Mobile filter toggle */}
-        <div className="lg:hidden mb-4 flex items-center gap-3">
+        <div className="mb-4 flex flex-wrap items-center gap-3 lg:hidden">
           <Button
             variant="secondary"
             onClick={() => setShowMobileFilters(true)}
-            className="flex items-center gap-2 bg-white border border-border"
+            className="order-1 flex items-center gap-2 border border-border bg-white"
           >
             <SlidersHorizontal className="size-4" />
             {t("filters")}
           </Button>
 
           {/* Sort dropdown mobile */}
-          <div className="relative flex-1">
+          <div className="relative order-3 w-full sm:order-2 sm:min-w-[130px] sm:flex-1">
             <select
               value={searchParams.sortBy ?? "rating"}
               onChange={(e) => handleSortChange(e.target.value)}
@@ -217,6 +224,7 @@ function DiscoveryContent() {
               listLabel={tPlus("viewList")}
               mapLabel={tPlus("viewMap")}
               groupLabel={tPlus("viewToggleLabel")}
+              className="order-2 ms-auto sm:order-3"
             />
           )}
         </div>
@@ -281,7 +289,7 @@ function DiscoveryContent() {
             </div>
 
             {/* QA 2026-09-28 §4 — map view: same filters, every match pinned */}
-            {showMap && (
+            {showMap && (useGoogleMap ? (
               <PractitionerMap
                 practitioners={mapData?.practitioners ?? []}
                 centre={mapData?.centre ?? null}
@@ -289,7 +297,15 @@ function DiscoveryContent() {
                 isLoading={isMapLoading}
                 redeemPackageId={searchParams.walletPackageId}
               />
-            )}
+            ) : (
+              <PractitionerMapOpen
+                practitioners={mapData?.practitioners ?? []}
+                centre={mapData?.centre ?? null}
+                radiusKm={searchParams.radiusKm}
+                isLoading={isMapLoading}
+                redeemPackageId={searchParams.walletPackageId}
+              />
+            ))}
 
             {/* Loading — the first load, or a new filter after an empty result */}
             {!showMap && (isLoading || (isPlaceholderData && isFetching && practitioners.length === 0)) && (
@@ -407,19 +423,21 @@ function ViewToggle({
   listLabel,
   mapLabel,
   groupLabel,
+  className,
 }: {
   view: "list" | "map";
   onChange: (view: "list" | "map") => void;
   listLabel: string;
   mapLabel: string;
   groupLabel: string;
+  className?: string;
 }) {
   const options = [
     { value: "list" as const, label: listLabel, icon: LayoutGrid },
     { value: "map" as const, label: mapLabel, icon: MapIcon },
   ];
   return (
-    <div role="group" aria-label={groupLabel} className="flex shrink-0 rounded-full border border-border bg-white p-1">
+    <div role="group" aria-label={groupLabel} className={cn("flex shrink-0 rounded-full border border-border bg-white p-1", className)}>
       {options.map(({ value, label, icon: Icon }) => (
         <button
           key={value}

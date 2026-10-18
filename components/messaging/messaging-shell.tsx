@@ -283,11 +283,11 @@ export function MessagingShell({ currentUserId, role, initialConversationId = nu
       <div className={`${PAGE_CONTAINER} ${PAGE_BODY_Y}`}>
         <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-6">{resolvedTitle}</h1>
 
-        <div className="flex h-[600px] rounded-[12px] border border-border bg-white overflow-hidden">
+        <div className="flex h-[calc(100dvh-170px)] min-h-[420px] overflow-hidden rounded-[12px] border border-border bg-white md:h-[600px]">
           {/* Conversations list — right side in RTL. On mobile it takes the
               full panel and hides once a conversation is opened. */}
           <div
-            className={`w-full md:w-[350px] border-l border-border flex-col shrink-0 ${
+            className={`w-full shrink-0 flex-col border-l border-border md:w-[350px] ${
               selectedId ? "hidden md:flex" : "flex"
             }`}
           >
@@ -375,7 +375,7 @@ export function MessagingShell({ currentUserId, role, initialConversationId = nu
                     {t("back")}
                   </button>
                 </div>
-                <div className="flex-1 p-4 overflow-y-auto flex flex-col gap-2">
+                <div className="flex flex-1 flex-col gap-2 overflow-y-auto p-3 sm:p-4">
                   {isLoadingMsgs ? (
                     <div className="flex justify-center pt-8"><Spinner /></div>
                   ) : messages.length === 0 ? (
@@ -389,7 +389,7 @@ export function MessagingShell({ currentUserId, role, initialConversationId = nu
                           className={`flex ${isMine ? "justify-start" : "justify-end"}`}
                         >
                           <div
-                            className={`max-w-[70%] rounded-[12px] px-3 py-2 text-[14px] whitespace-pre-wrap break-words ${
+                            className={`max-w-[86%] rounded-[12px] px-3 py-2 text-[14px] whitespace-pre-wrap break-words sm:max-w-[70%] ${
                               isMine
                                 ? "bg-primary text-white"
                                 : "bg-muted/15 text-foreground"

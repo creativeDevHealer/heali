@@ -61,7 +61,9 @@ export function ArticlesTeaser({ articles }: { articles: TeaserArticle[] }) {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
         {articles.map((article, index) => {
-          const date = new Date(article.createdAt).toLocaleDateString(locale === "en" ? "en-GB" : "he-IL");
+          const date = new Date(article.createdAt).toLocaleDateString(locale === "en" ? "en-GB" : "he-IL", {
+            timeZone: "Asia/Jerusalem",
+          });
           return (
           <Link
             key={article.id}

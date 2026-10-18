@@ -25,15 +25,22 @@ export async function getSignedClientDocumentUrl(
 
   // Legacy: full URL → return unchanged. Anything written after the bucket
   // migration is a pure path with no scheme.
-  if (pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")) {
-    return { url: pathOrUrl };
-  }
-
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { url: null, error: "not authenticated" };
+
+  if (pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")) {
+    const caller = await supabase.from("users").select("role").eq("id", user.id).single();
+    return caller.data?.role === "admin"
+      ? { url: pathOrUrl }
+      : { url: null, error: "not authorized" };
+  }
+
+  if (!/^(invoices|references)\/[0-9a-f-]{36}\/[^/]+$/i.test(pathOrUrl)) {
+    return { url: null, error: "invalid path" };
+  }
 
   // Authorization
   const { data: caller } = await supabase

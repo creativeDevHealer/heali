@@ -25,6 +25,8 @@ import {
 const TOASTS: Record<string, { key: string; kind: "success" | "error" | "info" }> = {
   connected: { key: "googleToastConnected", kind: "success" },
   cancelled: { key: "googleToastCancelled", kind: "info" },
+  denied: { key: "googleToastDenied", kind: "error" },
+  blocked: { key: "googleToastBlocked", kind: "error" },
   failed: { key: "googleToastFailed", kind: "error" },
   unavailable: { key: "googleUnavailable", kind: "error" },
 };

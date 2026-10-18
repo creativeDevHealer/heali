@@ -228,7 +228,7 @@ export function TreatmentTypesReviewPanel({ practitionerId }: { practitionerId: 
                   <dd className="flex flex-wrap gap-x-3 gap-y-1">
                     {block.invoiceUrls.length > 0 ? (
                       block.invoiceUrls.map((url, i) => (
-                        <a key={`${i}-${url}`} href={url} target="_blank" rel="noreferrer" className="text-primary underline">
+                        <a key={`${i}-${url}`} href={`/api/client-document?path=${encodeURIComponent(url)}`} target="_blank" rel="noreferrer" className="text-primary underline">
                           {tp("treatmentTypes.invoiceN", { n: i + 1 })}
                         </a>
                       ))

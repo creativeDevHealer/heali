@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { Spinner } from "@/components/ui/spinner";
 import { StepTreatmentPricing } from "./_steps/step-treatment-pricing";
 import { StepLanguages } from "./_steps/step-languages";
+import { StepBank } from "./_steps/step-bank";
 import { StepBio } from "./_steps/step-bio";
 import { StepAgreement } from "./_steps/step-agreement";
 import { StepReview } from "./_steps/step-review";
@@ -15,6 +16,8 @@ import {
   fetchPractitionerProfile,
   fetchSpecialties,
   fetchMyTreatmentTypes,
+  fetchOnboardingBankDetails,
+  type OnboardingBankDetails,
   type TreatmentTypeBlockRow,
 } from "./actions";
 import type { ReviewTreatmentType } from "./_steps/step-review";
@@ -51,19 +54,21 @@ export function OnboardingWizard() {
 
   const [isInitializing, setIsInitializing] = useState(true);
   const [currentStep, setCurrentStep] = useState<number>(ONBOARDING_STEP.about);
+  const [returnToReview, setReturnToReview] = useState(false);
   const [lastFilledStep, setLastFilledStep] = useState(0);
   const [allDomains, setAllDomains] = useState<Domain[]>([]);
 
   // Step data
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [languages, setLanguages] = useState<string[]>([]);
+  const [bankDetails, setBankDetails] = useState<OnboardingBankDetails | null>(null);
   const [bio, setBio] = useState<BioValues | null>(null);
   // What step 2 saved, plus the names its ids stand for — the review
   // screen reads these rather than the profile fields the old ten-step
   // wizard used to write.
   const [treatmentTypes, setTreatmentTypes] = useState<TreatmentTypeBlockRow[]>([]);
   const [specialtyNameById, setSpecialtyNameById] = useState<Record<string, string>>({});
-  const [packageModelEnabled, setPackageModelEnabled] = useState(false);
+  const [packageModelEnabled, setPackageModelEnabled] = useState(true);
   const [agreementSigned, setAgreementSigned] = useState(false);
   const [verificationStatus, setVerificationStatus] = useState("draft");
 
@@ -74,11 +79,13 @@ export function OnboardingWizard() {
   // Load domains + resume from saved step
   useEffect(() => {
     async function init() {
-      const [domains, profile, treatmentTypes] = await Promise.all([
+      const [domains, profile, treatmentTypes, bank] = await Promise.all([
         fetchDomains(),
         fetchPractitionerProfile(),
         fetchMyTreatmentTypes(),
+        fetchOnboardingBankDetails(),
       ]);
+      setBankDetails(bank);
       setAllDomains(domains);
 
       setTreatmentTypes(treatmentTypes);
@@ -88,7 +95,9 @@ export function OnboardingWizard() {
         // Resume from saved step
         setVerificationStatus((profile.verification_status as string) ?? "draft");
         setPhotoUrl((profile.profile_photo_url as string | null) || null);
-        setPackageModelEnabled(Boolean(profile.package_model_enabled));
+        setPackageModelEnabled(
+          treatmentTypes.length > 0 ? Boolean(profile.package_model_enabled) : true
+        );
         setAgreementSigned(Boolean(profile.agreement_signed_at));
         if (profile.languages?.length) setLanguages(profile.languages);
         if (profile.bio) {
@@ -108,6 +117,7 @@ export function OnboardingWizard() {
           Boolean((profile.bio as string | null)?.trim()) && Boolean(profile.profile_photo_url),
           treatmentTypes.length > 0,
           ((profile.languages as string[] | null)?.length ?? 0) > 0,
+          Boolean(bank?.bankName && bank.bankAccountNumber && bank.bankBranchNumber && bank.bankNumber && bank.vatStatus && bank.businessNumber),
           // saveAgreement always writes step 10; agreement_signed_at only
           // once the legal text is final.
           Boolean(profile.agreement_signed_at) || (profile.onboarding_step ?? 0) >= 10,
@@ -185,7 +195,12 @@ export function OnboardingWizard() {
             <div key={i} className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => canJumpTo && setCurrentStep(stepNum)}
+                onClick={() => {
+                  if (canJumpTo) {
+                    setReturnToReview(false);
+                    setCurrentStep(stepNum);
+                  }
+                }}
                 disabled={!canJumpTo}
                 aria-label={tPlus("stepAria", { step: stepNum, total: TOTAL_ONBOARDING_STEPS })}
                 aria-current={isCurrent ? "step" : undefined}
@@ -228,7 +243,8 @@ export function OnboardingWizard() {
             onNext={(values) => {
               setBio(values);
               setLastFilledStep((s) => Math.max(s, ONBOARDING_STEP.about));
-              setCurrentStep(ONBOARDING_STEP.treatments);
+              setCurrentStep(returnToReview ? ONBOARDING_STEP.review : ONBOARDING_STEP.treatments);
+              setReturnToReview(false);
             }}
             onBack={(values) => {
               if (values.bio !== undefined || values.certificationDescription !== undefined) {
@@ -249,7 +265,8 @@ export function OnboardingWizard() {
             onNext={() => {
               void refreshTreatmentTypes();
               setLastFilledStep((s) => Math.max(s, ONBOARDING_STEP.treatments));
-              setCurrentStep(ONBOARDING_STEP.languages);
+              setCurrentStep(returnToReview ? ONBOARDING_STEP.review : ONBOARDING_STEP.languages);
+              setReturnToReview(false);
             }}
             onBack={() => {
               void refreshTreatmentTypes();
@@ -263,12 +280,25 @@ export function OnboardingWizard() {
             onNext={(langs) => {
               setLanguages(langs);
               setLastFilledStep((s) => Math.max(s, ONBOARDING_STEP.languages));
-              setCurrentStep(ONBOARDING_STEP.agreement);
+              setCurrentStep(returnToReview ? ONBOARDING_STEP.review : ONBOARDING_STEP.bank);
+              setReturnToReview(false);
             }}
             onBack={(langs) => {
               setLanguages(langs);
               goBack();
             }}
+          />
+        )}
+        {currentStep === ONBOARDING_STEP.bank && (
+          <StepBank
+            initialValues={bankDetails}
+            onNext={(values) => {
+              setBankDetails(values);
+              setLastFilledStep((s) => Math.max(s, ONBOARDING_STEP.bank));
+              setCurrentStep(returnToReview ? ONBOARDING_STEP.review : ONBOARDING_STEP.agreement);
+              setReturnToReview(false);
+            }}
+            onBack={goBack}
           />
         )}
         {currentStep === ONBOARDING_STEP.agreement && (
@@ -287,12 +317,16 @@ export function OnboardingWizard() {
             treatmentTypes={reviewTreatmentTypes}
             packageModelEnabled={packageModelEnabled}
             languages={languages}
+            bankDetails={bankDetails}
             bio={bio}
             agreementSigned={agreementSigned}
             underReview={underReview}
             onSubmit={() => router.push("/practitioner-onboarding/pending")}
             onBack={goBack}
-            onEditStep={(step) => setCurrentStep(step)}
+            onEditStep={(step) => {
+              setReturnToReview(true);
+              setCurrentStep(step);
+            }}
           />
         )}
       </div>

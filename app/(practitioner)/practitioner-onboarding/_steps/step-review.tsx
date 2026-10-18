@@ -10,6 +10,7 @@ import { submitForApproval } from "../actions";
 import type { BioValues } from "@/lib/validations/practitioner-onboarding";
 import { useLanguageLabel } from "./step-languages";
 import { ONBOARDING_STEP, REQUIRED_INVOICES } from "./step-order";
+import type { OnboardingBankDetails } from "../actions";
 
 /**
  * One treatment block as the review screen shows it, with the ids already
@@ -34,6 +35,7 @@ interface StepReviewProps {
   treatmentTypes: ReviewTreatmentType[];
   packageModelEnabled: boolean;
   languages: string[];
+  bankDetails: OnboardingBankDetails | null;
   bio: BioValues | null;
   agreementSigned: boolean;
   /**
@@ -59,6 +61,7 @@ export function StepReview({
   treatmentTypes,
   packageModelEnabled,
   languages,
+  bankDetails,
   bio,
   agreementSigned,
   underReview,
@@ -70,6 +73,7 @@ export function StepReview({
   const tReview = useTranslations("practitionerPlus.review");
   const tOptions = useTranslations("bookingOptions");
   const tCommon = useTranslations("common");
+  const tProfile = useTranslations("practitioner.profile");
   const languageLabel = useLanguageLabel();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
@@ -95,6 +99,9 @@ export function StepReview({
       })),
     ...(languages.length === 0
       ? [{ key: "languages", label: tReview("missingLanguages"), step: ONBOARDING_STEP.languages }]
+      : []),
+    ...(!(bankDetails?.bankName && bankDetails.bankAccountNumber && bankDetails.bankBranchNumber && bankDetails.bankNumber && bankDetails.vatStatus && bankDetails.businessNumber)
+      ? [{ key: "bank", label: tReview("missingBank"), step: ONBOARDING_STEP.bank }]
       : []),
     ...(!agreementSigned
       ? [{ key: "agreement", label: tReview("missingAgreement"), step: ONBOARDING_STEP.agreement }]
@@ -230,6 +237,19 @@ export function StepReview({
           <p className="text-[14px] text-[#666]">
             {languages.map(languageLabel).join(", ") || t("notSelected")}
           </p>
+        </ReviewCard>
+
+        <ReviewCard
+          title={tProfile("bankAccountDetails")}
+          onEdit={() => onEditStep(ONBOARDING_STEP.bank)}
+          editLabel={tCommon("edit")}
+        >
+          <p className="text-[14px] text-[#666]">
+            {bankDetails?.bankName && bankDetails.bankAccountNumber
+              ? `${bankDetails.bankName} · ••••${bankDetails.bankAccountNumber.slice(-4)}`
+              : tReview("missingBank")}
+          </p>
+          {bankDetails?.vatStatus && <p className="mt-1 text-[13px] text-[#666]">{tProfile("vatStatus")}: {tProfile(bankDetails.vatStatus === "exempt" ? "vatExempt" : bankDetails.vatStatus === "company" ? "vatCompany" : "vatRegistered")}</p>}
         </ReviewCard>
 
         <ReviewCard

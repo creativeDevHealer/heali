@@ -6,6 +6,17 @@ import { directionFor } from "@/i18n/request";
 import { getTranslations } from "next-intl/server";
 import { NextResponse } from "next/server";
 import QRCode from "qrcode";
+import { publicSiteUrl } from "@/lib/site-url";
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[char] ?? char);
+}
 
 export async function GET() {
   // Failures surface as a toast inside the session that asked for the download,
@@ -24,7 +35,7 @@ export async function GET() {
     // Get practitioner profile to find their QR token
     const { data: profile } = await supabase
       .from("practitioner_profiles")
-      .select("id, qr_code_url, user_id")
+      .select("id, qr_code_url, user_id, display_name")
       .eq("user_id", user.id)
       .single();
 
@@ -72,27 +83,30 @@ export async function GET() {
 <html dir="${directionFor(locale)}" lang="${locale}">
 <head>
   <meta charset="utf-8">
-  <title>${tCard("documentTitle")}</title>
+  <title>${escapeHtml(tCard("documentTitle"))}</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: Arial, sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; background: #fff; }
-    .card { text-align: center; padding: 48px; border: 2px solid #21544E; border-radius: 20px; max-width: 400px; }
-    .logo { font-size: 32px; font-weight: bold; color: #21544E; margin-bottom: 8px; }
-    .subtitle { font-size: 14px; color: #666; margin-bottom: 32px; }
-    .qr { margin: 0 auto 24px; }
-    .qr svg { width: 300px; height: 300px; }
-    .instructions { font-size: 16px; color: #21544E; font-weight: 600; margin-bottom: 8px; }
-    .sub-instructions { font-size: 13px; color: #999; }
-    @media print { body { background: #fff; } .card { border: none; } }
+    body { font-family: Arial, sans-serif; min-height: 100vh; background: #f4f7f7; display: grid; place-items: center; padding: 24px; color: #183c38; }
+    .card { width: min(100%, 420px); background: #fff; text-align: center; padding: 40px 30px 34px; border: 1px solid #cddbd9; border-top: 8px solid #21544e; border-radius: 8px; }
+    .logo { display: block; width: 168px; height: auto; margin: 0 auto 12px; }
+    .subtitle { font-size: 15px; line-height: 1.5; margin-bottom: 15px; }
+    .name { font-size: 20px; font-weight: 700; margin-bottom: 18px; overflow-wrap: anywhere; }
+    .qr { margin: 0 auto 18px; }
+    .qr svg { width: min(100%, 280px); height: auto; }
+    .instructions { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+    .sub-instructions { font-size: 13px; line-height: 1.5; color: #546b68; }
+    @page { size: A4; margin: 14mm; }
+    @media print { body { min-height: auto; padding: 0; background: #fff; } .card { width: 100%; border: none; border-top: 8px solid #21544e; padding: 36mm 20mm; } }
   </style>
 </head>
 <body>
   <div class="card">
-    <div class="logo">Heali</div>
-    <div class="subtitle">${tCard("tagline")}</div>
+    <img class="logo" src="${publicSiteUrl()}/images/brand/heali-logo.png" alt="Heali">
+    <div class="subtitle">${escapeHtml(tCard("tagline"))}</div>
+    <div class="name">${escapeHtml(String(profile.display_name ?? ""))}</div>
     <div class="qr">${qrSvg}</div>
-    <div class="instructions">${tCard("instructions")}</div>
-    <div class="sub-instructions">${tCard("subInstructions")}</div>
+    <div class="instructions">${escapeHtml(tCard("instructions"))}</div>
+    <div class="sub-instructions">${escapeHtml(tCard("subInstructions"))}</div>
   </div>
 </body>
 </html>`;

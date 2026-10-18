@@ -1,10 +1,13 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Camera } from "lucide-react";
+import Cropper, { type Area } from "react-easy-crop";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 /** What the upload route accepts; checked here too so a wrong file fails fast. */
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -39,11 +42,19 @@ export function ProfilePhotoField({
   const inputId = useId();
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const [selected, setSelected] = useState<{ file: File; url: string } | null>(null);
+  const [crop, setCrop] = useState({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(1);
+  const [cropArea, setCropArea] = useState<Area | null>(null);
   // The route overwrites one path per user, so the URL doesn't change between
   // uploads; a local stamp makes the browser show the new file straight away.
   const [version, setVersion] = useState(0);
 
-  const upload = async (file: File) => {
+  useEffect(() => {
+    return () => { if (selected) URL.revokeObjectURL(selected.url); };
+  }, [selected]);
+
+  const choose = (file: File) => {
     setUploadError("");
     if (!ACCEPTED_TYPES.includes(file.type)) {
       setUploadError(t("wrongType"));
@@ -53,8 +64,28 @@ export function ProfilePhotoField({
       setUploadError(t("tooLarge", { mb: MAX_BYTES / (1024 * 1024) }));
       return;
     }
+    setCrop({ x: 0, y: 0 });
+    setZoom(1);
+    setCropArea(null);
+    setSelected({ file, url: URL.createObjectURL(file) });
+  };
+
+  const upload = async () => {
+    if (!selected || !cropArea) return;
     setIsUploading(true);
     try {
+      const image = new window.Image();
+      image.src = selected.url;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = 640;
+      canvas.height = 640;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Canvas unavailable");
+      context.drawImage(image, cropArea.x, cropArea.y, cropArea.width, cropArea.height, 0, 0, 640, 640);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+      if (!blob) throw new Error("Crop failed");
+      const file = new File([blob], "profile-photo.jpg", { type: "image/jpeg" });
       const body = new FormData();
       body.append("file", file);
       const res = await fetch("/api/upload-avatar", { method: "POST", body });
@@ -65,6 +96,7 @@ export function ProfilePhotoField({
       }
       setVersion(Date.now());
       onUploaded(payload.url as string);
+      setSelected(null);
     } catch {
       setUploadError(t("uploadFailed"));
     } finally {
@@ -121,7 +153,7 @@ export function ProfilePhotoField({
             const file = e.target.files?.[0];
             // Cleared so picking the same file again still fires a change.
             e.target.value = "";
-            if (file) void upload(file);
+            if (file) choose(file);
           }}
         />
         {shownError && (
@@ -130,6 +162,38 @@ export function ProfilePhotoField({
           </span>
         )}
       </div>
+      <Dialog open={Boolean(selected)} onOpenChange={(open) => { if (!open && !isUploading) setSelected(null); }}>
+        <DialogContent className="sm:max-w-[520px]" style={{ animation: "none" }}>
+          <DialogHeader><DialogTitle>{t("cropTitle")}</DialogTitle></DialogHeader>
+          {selected && (
+            <>
+              <div className="relative h-[min(52dvh,400px)] min-h-[260px] w-full overflow-hidden bg-[#1b2725]">
+                <Cropper
+                  image={selected.url}
+                  crop={crop}
+                  zoom={zoom}
+                  aspect={1}
+                  cropShape="round"
+                  onCropChange={setCrop}
+                  onZoomChange={setZoom}
+                  onCropComplete={(_, pixels) => setCropArea(pixels)}
+                />
+              </div>
+              <label className="flex items-center gap-3 text-[14px]">
+                <span className="shrink-0">{t("zoom")}</span>
+                <input type="range" min="1" max="3" step="0.01" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="w-full accent-primary" />
+              </label>
+              {uploadError && <p role="alert" className="text-[13px] text-destructive">{uploadError}</p>}
+              <div className="flex gap-3">
+                <Button type="button" className="flex-1" onClick={() => void upload()} disabled={!cropArea || isUploading}>
+                  {isUploading ? <Spinner size="sm" /> : t("saveCrop")}
+                </Button>
+                <Button type="button" variant="secondary" onClick={() => setSelected(null)} disabled={isUploading}>{t("cancelCrop")}</Button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

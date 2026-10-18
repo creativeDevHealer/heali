@@ -160,7 +160,7 @@ export function PractitionerCard({
   const priceMax = Math.max(p.priceRange?.max ?? priceMin, priceMin);
 
   return (
-    <div className="flex flex-col w-full h-[408px] shadow-[0px_4px_21px_0px_rgba(0,0,0,0.07)] shrink-0 rounded-[20px] overflow-hidden bg-white">
+    <div className="flex min-h-[408px] w-full shrink-0 flex-col overflow-hidden rounded-[20px] bg-white shadow-[0px_4px_21px_0px_rgba(0,0,0,0.07)]">
       {/* Top — avatar area with gradient bg */}
       <div
         className="relative h-[177px] w-full rounded-t-[20px] overflow-hidden border border-white"
@@ -321,18 +321,18 @@ export function PractitionerCard({
             <div className="w-full h-px bg-border" />
           </div>
 
-          <div className="flex items-center gap-2 w-full">
+            <div className="flex w-full items-stretch gap-2">
             {showBookButton && (
               <Link
                 href={bookingHref(p.id, redeemPackageId)}
-                className="flex items-center justify-center flex-1 rounded-[8px] bg-accent p-[10px] text-[16px] text-black"
+                className="flex min-h-[44px] flex-1 items-center justify-center rounded-[8px] bg-accent p-[10px] text-center text-[15px] leading-tight text-black"
               >
                 {t("book")}
               </Link>
             )}
             <Link
               href={practitionerHref(p.id, redeemPackageId)}
-              className={`flex items-center justify-center rounded-[8px] bg-[#f4f7f7] p-[10px] text-[16px] text-black ${showBookButton ? "flex-1" : "flex-1"}`}
+              className={`flex min-h-[44px] items-center justify-center rounded-[8px] bg-[#f4f7f7] p-[10px] text-center text-[15px] leading-tight text-black ${showBookButton ? "flex-1" : "flex-1"}`}
             >
               {t("viewProfile")}
             </Link>

@@ -56,6 +56,73 @@ async function lockedAfterApprovalError(userId: string): Promise<string | null> 
   return t("lockedAfterApproval");
 }
 
+export interface OnboardingBankDetails {
+  bankName: string;
+  bankAccountNumber: string;
+  bankBranchNumber: string;
+  bankNumber: string;
+  vatStatus: string;
+  businessNumber: string;
+}
+
+export async function fetchOnboardingBankDetails(): Promise<OnboardingBankDetails | null> {
+  const userId = await getAuthUserId();
+  if (!userId) return null;
+  const admin = createAdminClient();
+  const { data: profile } = await admin.from("practitioner_profiles")
+    .select("id").eq("user_id", userId).maybeSingle();
+  if (!profile) return null;
+  const { data } = await admin.from("practitioner_bank_details")
+    .select("bank_name, bank_account_number, bank_branch_number, bank_number, vat_status, business_number")
+    .eq("practitioner_id", profile.id).maybeSingle();
+  return {
+    bankName: data?.bank_name ?? "",
+    bankAccountNumber: data?.bank_account_number ?? "",
+    bankBranchNumber: data?.bank_branch_number ?? "",
+    bankNumber: data?.bank_number ?? "",
+    vatStatus: data?.vat_status ?? "",
+    businessNumber: data?.business_number ?? "",
+  };
+}
+
+export async function saveOnboardingBankDetails(values: OnboardingBankDetails): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  const tBank = await getTranslations("practitionerPlus.onboarding");
+  const userId = await getAuthUserId();
+  if (!userId) return { success: false, error: t("notSignedIn") };
+  const locked = await lockedAfterApprovalError(userId);
+  if (locked) return { success: false, error: locked };
+
+  const bankName = values.bankName.trim();
+  const bankAccountNumber = values.bankAccountNumber.trim();
+  const bankBranchNumber = values.bankBranchNumber.trim();
+  const bankNumber = values.bankNumber.trim();
+  const businessNumber = values.businessNumber.trim();
+  if (!bankName || bankName.length > 100 || !/^\d{4,20}$/.test(bankAccountNumber) ||
+      !/^\d{1,5}$/.test(bankBranchNumber) || !/^\d{1,3}$/.test(bankNumber) ||
+      !["exempt", "registered", "company"].includes(values.vatStatus) ||
+      !/^\d{8,9}$/.test(businessNumber)) {
+    return { success: false, error: tBank("bankDetailsRequired") };
+  }
+
+  const admin = createAdminClient();
+  const { data: profile } = await admin.from("practitioner_profiles")
+    .select("id").eq("user_id", userId).maybeSingle();
+  if (!profile) return { success: false, error: t("profileNotFound") };
+  const { error } = await admin.from("practitioner_bank_details").upsert({
+    practitioner_id: profile.id,
+    bank_name: bankName,
+    bank_account_number: bankAccountNumber,
+    bank_branch_number: bankBranchNumber,
+    bank_number: bankNumber,
+    vat_status: values.vatStatus,
+    business_number: businessNumber,
+    updated_at: new Date().toISOString(),
+  }, { onConflict: "practitioner_id" });
+  if (error) return { success: false, error: t("bankDetailsUpdateFailed") };
+  return { success: true };
+}
+
 export async function saveDomains(domainIds: string[]): Promise<ActionResult> {
   const t = await getTranslations("actionErrors");
   const userId = await getAuthUserId();
@@ -419,6 +486,13 @@ export async function submitForApproval(): Promise<ActionResult> {
     return { success: false, error: tSubmit("languagesRequired") };
   }
   if (!prof.agreement_signed_at) return { success: false, error: tSubmit("agreementRequired") };
+  const { data: bank } = await admin.from("practitioner_bank_details")
+    .select("bank_name, bank_account_number, bank_branch_number, bank_number, vat_status, business_number")
+    .eq("practitioner_id", prof.id).maybeSingle();
+  if (!(bank?.bank_name && bank.bank_account_number && bank.bank_branch_number &&
+      bank.bank_number && bank.vat_status && bank.business_number)) {
+    return { success: false, error: tSubmit("bankDetailsRequired") };
+  }
 
   // The price shown on cards and used by the price filter is the cheapest
   // block. Treatment types reach the profile's domain_ids as admin approves

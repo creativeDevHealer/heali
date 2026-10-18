@@ -54,6 +54,7 @@ const MORE_ITEMS = [
   { labelKey: "nav.specialties", href: "/admin/specialties" },
   // T72 — who submitted a receipt this billing month and who hasn't.
   { labelKey: "nav.invoices", href: "/admin/invoices" },
+  { labelKey: "nav.email", href: "/admin/email" },
   { labelKey: "nav.b2bAnalytics", href: "/admin/b2b-analytics" },
   { labelKey: "nav.b2bSettings", href: "/admin/b2b-settings" },
 ] as const;
@@ -89,23 +90,33 @@ export function AdminHeader({
   };
 
   return (
-    <header className="sticky top-0 z-50 h-[80px] w-full bg-white border-b border-border">
-      <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between px-[50px]">
+    <header className="sticky top-0 z-50 w-full border-b border-border bg-white">
+      <div className="mx-auto flex min-h-[64px] max-w-[1440px] items-center justify-between gap-3 px-4 py-2 md:px-8 xl:h-[80px] xl:px-[50px] xl:py-0">
         {/* Left: user controls */}
-        <div className="flex items-center gap-5">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-4 xl:gap-5">
           {/* User dropdown */}
           <DropdownMenu>
-            <DropdownMenuTrigger className="flex items-center gap-2 outline-none">
-              <Avatar className="size-11">
+            <DropdownMenuTrigger className="flex min-w-0 items-center gap-2 outline-none">
+              <Avatar className="size-10 xl:size-11">
                 <AvatarImage src={userAvatarUrl} />
                 <AvatarFallback className="bg-primary/10 text-primary text-sm">
                   {userName.slice(0, 2)}
                 </AvatarFallback>
               </Avatar>
-              <span className="text-[16px] font-sans">{userName}</span>
+              <span className="hidden max-w-[140px] truncate text-[16px] font-sans sm:inline">{userName}</span>
               <ChevronDown className="size-4 text-muted-foreground" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuContent align="end" className="max-h-[80dvh] w-56 overflow-y-auto">
+              {NAV_ITEMS.map((item) => (
+                <DropdownMenuItem
+                  key={item.href}
+                  onClick={() => router.push(item.href)}
+                  className="xl:hidden"
+                >
+                  {t(item.labelKey)}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator className="xl:hidden" />
               {MORE_ITEMS.map((item) => (
                 <DropdownMenuItem key={item.href} onClick={() => router.push(item.href)}>
                   {t(item.labelKey)}
@@ -126,7 +137,7 @@ export function AdminHeader({
           </DropdownMenu>
 
           {/* Icons */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             {/* P3/T1 — the language switch belongs on every header, admin included */}
             <LanguageToggle />
             <NotificationsBell userId={userId} role="admin" variant="dark" />
@@ -137,9 +148,9 @@ export function AdminHeader({
         </div>
 
         {/* Center: nav + Right: logo */}
-        <div className="flex items-center gap-12">
+        <div className="flex min-w-0 items-center gap-4 xl:gap-12">
           {/* Nav items (RTL order) */}
-          <nav className="flex items-center gap-7">
+          <nav className="hidden min-w-0 items-center gap-7 overflow-x-auto xl:flex [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {NAV_ITEMS.map((item) => (
               <Link
                 key={item.href}

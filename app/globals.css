@@ -153,8 +153,43 @@
   * {
     @apply border-border outline-ring/50;
   }
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: clip;
+  }
   body {
     @apply bg-background text-foreground font-sans;
+  }
+  main,
+  section,
+  article,
+  aside,
+  header,
+  footer,
+  div,
+  form {
+    min-width: 0;
+  }
+  img,
+  video,
+  canvas,
+  svg {
+    max-width: 100%;
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  p,
+  li,
+  a,
+  button,
+  label,
+  span {
+    overflow-wrap: anywhere;
   }
   /* Client notes 2026-10-04 §1 — every field, and its placeholder, in the
      site font. Poppins has no Hebrew glyphs, so Hebrew typed or placeholder

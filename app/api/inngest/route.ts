@@ -1,5 +1,6 @@
 import { serve } from "inngest/next";
 import { inngest } from "@/lib/inngest/client";
+import { dispatchAdminNewsletter } from "@/lib/inngest/admin-newsletters";
 import {
   sendSurveyAfterScan,
   practitionerApprovalReminder,
@@ -64,5 +65,6 @@ export const { GET, POST, PUT } = serve({
     firstTreatmentFollowUpEmail,
     packageMidpointFollowUpEmail,
     packageFinishedFollowUpEmail,
+    dispatchAdminNewsletter,
   ],
 });
