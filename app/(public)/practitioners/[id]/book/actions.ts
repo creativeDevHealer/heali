@@ -2,13 +2,9 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sendEmail } from "@/lib/email/client";
-import { practitionerNewBookingEmail } from "@/lib/email/templates";
-import { localeForUser } from "@/lib/email/locale";
 import { publicSiteUrl } from "@/lib/site-url";
 import {
   TAXONOMY_NAME_COLUMNS,
-  localisedName,
   localisedNameMap,
   localisedSnapshotName,
 } from "@/lib/taxonomy/localised";
@@ -25,8 +21,8 @@ import {
 import { isPractitionerOnTrack, trackForBooking } from "@/lib/tracks";
 import { DEFAULT_SESSION_MINUTES, sessionMinutes } from "@/lib/availability/duration";
 import { minorInputProblem, type MinorBookingInput } from "@/lib/bookings/minor";
-import { inngest } from "@/lib/inngest/client";
 import { emitLifecycleEvent } from "@/lib/inngest/lifecycle-events";
+import { notifyPractitionerBookingReady } from "@/lib/bookings/payment-ready";
 import { fetchSharedPackages, isAuthorisedFamilyMember } from "@/lib/packages/family";
 import { getLocale, getTranslations } from "next-intl/server";
 import type { Locale } from "@/i18n/request";
@@ -718,7 +714,11 @@ export async function createBooking(
     priceAfterCredit = Math.max(0, Number((listedPrice - appliedCreditAmount).toFixed(2)));
   }
 
-  // Create the booking (payment is mocked — goes straight to pending approval)
+  const awaitingCardcomToken = isCardcomEnabled() && !packageToCharge && priceAfterCredit > 0;
+
+  // Create the booking. When a card has to be tokenized first, the row holds
+  // the slot as `requested` but is not sent to the practitioner until CardCom
+  // confirms the Low Profile session in /api/cardcom/success or the webhook.
   //
   // Through the service role: status, price and payment columns are the
   // server's to set, so signed-in users can no longer insert bookings
@@ -744,7 +744,7 @@ export async function createBooking(
       // A package-paid session still records the list price: that is what the
       // therapist is paid for it, and what My Income invoices on.
       price_at_booking: packageToCharge ? listedPrice : priceAfterCredit,
-      status: "pending_practitioner_approval",
+      status: awaitingCardcomToken ? "requested" : "pending_practitioner_approval",
       // QA 2026-09-28 — every package-paid booking failed here with
       // bookingCreateFailed until 'paid' was added to the payment_status enum
       // (db/migrations/2026-09-payment-status-paid.sql, now applied).
@@ -841,7 +841,7 @@ export async function createBooking(
   // means the patient pays only the difference, and the difference here is
   // zero).
   let redirectUrl: string | undefined;
-  if (isCardcomEnabled() && !packageToCharge && priceAfterCredit > 0) {
+  if (awaitingCardcomToken) {
     const siteUrl = publicSiteUrl();
     const { data: patientUserRow } = await supabase
       .from("users")
@@ -887,70 +887,8 @@ export async function createBooking(
       .eq("patient_id", user.id);
   }
 
-  // Best-effort: notify the practitioner that a new booking is waiting for
-  // their approval. Failure here doesn't block the booking.
-  try {
-    const { data: pracProfile } = await supabase
-      .from("practitioner_profiles")
-      .select("user_id")
-      .eq("id", practitionerId)
-      .single();
-    if (pracProfile) {
-      const [{ data: pracUser }, { data: patientUser }, { data: domain }] = await Promise.all([
-        admin.from("users").select("full_name, email").eq("id", pracProfile.user_id).single(),
-        admin.from("users").select("full_name").eq("id", user.id).single(),
-        supabase.from("treatment_domains").select("name, name_en").eq("id", resolvedDomainId).single(),
-      ]);
-      // #37 — the bell stayed empty because only an email was sent. Insert the
-      // in-app notification too; realtime then lights the badge immediately.
-      await admin.from("notifications").insert({
-        user_id: pracProfile.user_id,
-        type: "new_booking",
-        payload: {
-          bookingId: data.id,
-          patientName: patientUser?.full_name ?? "",
-          domain: domain?.name ?? "",
-          scheduledDate,
-          scheduledTime,
-        },
-      });
-
-      if (pracUser?.email) {
-        // The therapist reads this, not the patient who triggered it — so both
-        // the language and the treatment-type name follow the therapist's
-        // stored preference, never the booker's.
-        const pracLocale = await localeForUser(pracProfile.user_id);
-        const { subject, html } = practitionerNewBookingEmail({
-          practitionerName: pracUser.full_name ?? "",
-          patientName: patientUser?.full_name ?? "",
-          domain: localisedName(domain, pracLocale),
-          date: scheduledDate,
-          time: scheduledTime,
-          // Terms §4 / §11.1 — what the therapist needs before approving.
-          durationMinutes,
-          minor: minor
-            ? { name: minor.name.trim(), age: minor.age, guardianName: minor.guardianName.trim() }
-            : null,
-          atSpa: isSpa,
-          locale: pracLocale,
-        });
-        await sendEmail({ to: pracUser.email, subject, html });
-      }
-    }
-  } catch (err) {
-    console.error("[createBooking] practitioner email failed:", err);
-  }
-
-  // The client (2026-09-11): a booking is never confirmed on the therapist's
-  // behalf. It waits for them, and they — then the Heali team — are reminded
-  // while it does. No-op without INNGEST_EVENT_KEY.
-  try {
-    await inngest.send({
-      name: "booking/awaiting-approval",
-      data: { bookingId: data.id, scheduledDate, scheduledTime },
-    });
-  } catch (err) {
-    console.error("[createBooking] inngest send failed:", err);
+  if (!awaitingCardcomToken) {
+    await notifyPractitionerBookingReady(data.id);
   }
 
   return { success: true, bookingId: data.id, redirectUrl };

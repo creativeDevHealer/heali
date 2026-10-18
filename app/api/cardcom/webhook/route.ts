@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getLowProfileResult } from "@/lib/payments/cardcom";
+import { notifyPractitionerBookingReady } from "@/lib/bookings/payment-ready";
 import { completeOrgSession, isOrgPaymentRef } from "@/lib/payments/org-payments";
 import { completePackageSession, isPackagePaymentRef } from "@/lib/payments/package-payments";
 
@@ -63,19 +64,41 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "mismatch" }, { status: 400 });
   }
 
+  if (!result.data.token) {
+    console.error("[cardcom/webhook] booking token missing");
+    return NextResponse.json({ ok: false, error: "token missing" }, { status: 400 });
+  }
+
   const admin = createAdminClient();
-  await admin
+  const { data: activated } = await admin
     .from("bookings")
     .update({
       payment_low_profile_id: lowProfileId,
-      payment_token: result.data.token ?? null,
+      payment_token: result.data.token,
       payment_status: "tokenized",
+      status: "pending_practitioner_approval",
       updated_at: new Date().toISOString(),
     })
     .eq("id", bookingId)
-    // Only flip to "tokenized" if we haven't already charged — avoids
-    // the webhook clobbering a later state (e.g. "charged").
-    .eq("payment_status", "pending");
+    // Only activate once; the redirect may have got here first.
+    .eq("payment_status", "pending")
+    .eq("status", "requested")
+    .select("id");
+
+  if (activated && activated.length > 0) {
+    await notifyPractitionerBookingReady(bookingId);
+  } else {
+    await admin
+      .from("bookings")
+      .update({
+        payment_low_profile_id: lowProfileId,
+        payment_token: result.data.token,
+        payment_status: "tokenized",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", bookingId)
+      .eq("payment_status", "pending");
+  }
 
   return NextResponse.json({ ok: true });
 }

@@ -26,7 +26,13 @@
 const CARDCOM_BASE_URL = "https://secure.cardcom.solutions/api/v11";
 
 export function isCardcomEnabled(): boolean {
-  return process.env.CARDCOM_ENABLED === "true";
+  if (process.env.CARDCOM_ENABLED === "false") return false;
+  if (process.env.CARDCOM_ENABLED === "true") return true;
+  return Boolean(
+    process.env.CARDCOM_TERMINAL_NUMBER &&
+      process.env.CARDCOM_API_NAME &&
+      process.env.CARDCOM_API_PASSWORD
+  );
 }
 
 function requireConfig() {

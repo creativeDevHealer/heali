@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getLowProfileResult } from "@/lib/payments/cardcom";
+import { notifyPractitionerBookingReady } from "@/lib/bookings/payment-ready";
 import { completeOrgSession, failOrgSession, isOrgPaymentRef } from "@/lib/payments/org-payments";
 import {
   completePackageSession,
@@ -52,19 +53,42 @@ export async function GET(request: Request) {
     return NextResponse.redirect(new URL("/my-treatments?payment=error", request.url));
   }
 
+  if (!result.data.token) {
+    console.error("[cardcom/success] booking token missing:", { bookingId, lowProfileId });
+    return NextResponse.redirect(new URL(`/my-treatments?payment=error&bookingId=${bookingId}`, request.url));
+  }
+
   const admin = createAdminClient();
-  await admin
+  const { data: activated } = await admin
     .from("bookings")
     .update({
       payment_low_profile_id: lowProfileId,
-      payment_token: result.data.token ?? null,
+      payment_token: result.data.token,
       payment_status: "tokenized",
+      status: "pending_practitioner_approval",
       updated_at: new Date().toISOString(),
     })
     .eq("id", bookingId)
-    // Only tokenize a still-pending booking — never clobber a later state
-    // (e.g. "charged"), matching the webhook guard.
-    .eq("payment_status", "pending");
+    // Only activate a pre-payment booking once; the webhook may have got here
+    // first, and a failed/charged booking must never be clobbered.
+    .eq("payment_status", "pending")
+    .eq("status", "requested")
+    .select("id");
+
+  if (activated && activated.length > 0) {
+    await notifyPractitionerBookingReady(bookingId);
+  } else {
+    await admin
+      .from("bookings")
+      .update({
+        payment_low_profile_id: lowProfileId,
+        payment_token: result.data.token,
+        payment_status: "tokenized",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", bookingId)
+      .eq("payment_status", "pending");
+  }
 
   return NextResponse.redirect(new URL(`/my-treatments?payment=ok&bookingId=${bookingId}`, request.url));
 }
