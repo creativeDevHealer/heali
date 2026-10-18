@@ -28,8 +28,8 @@ This file tracks the latest client message and the desktop PDF from Downloads al
 | Bank and tax fields during onboarding | Implemented | New bank step collects payout bank details, business number, and VAT status before approval submission. |
 | Direct edit from onboarding review | Implemented | Editing About, Treatments, or Languages from Review returns to Review after saving. |
 | Admin invoice links | Patched | Private client documents now open through an authenticated signed URL route instead of a raw storage path. |
-| QR print and guest review | Implemented with configuration | Printable QR includes Heali branding. Per-appointment attendance QR confirms without login and now offers a one-time practitioner review; Google review link needs `GOOGLE_PLACE_ID`. The static print QR still uses the signed-in scan flow. |
-| Admin newsletters and email copy | Implemented, migration required | Admin can send language-filtered newsletters, retry failed recipients, and edit four lifecycle follow-up templates. Newsletter opt-out and delivery ledger require `2026-10-admin-email.sql`. |
+| QR print and guest review | Implemented, production workflow QA pending | Printable QR includes Heali branding. Per-appointment attendance QR confirms without login and now offers a one-time practitioner review; the review-token migration is applied. Google review link needs `GOOGLE_PLACE_ID`. The static print QR still uses the signed-in scan flow. |
+| Admin newsletters and email copy | Implemented, production workflow QA pending | Admin can send language-filtered newsletters, retry failed recipients, and edit four lifecycle follow-up templates. The newsletter migration is applied; test a small internal send and unsubscribe before a real campaign. |
 | Google Calendar OAuth | Code hardened, Cloud action required | Callback gives distinct blocked/denied feedback and preserves refresh tokens on reconnect. Google Cloud consent, publishing/verification, and exact production redirect URI remain external steps; see `GOOGLE_CALENDAR_OAUTH_SETUP.md`. |
 
 ## Needs Visual QA After Deploy
@@ -47,7 +47,7 @@ The production public-route sweep covered `/`, `/discovery`, `/packages`, `/logi
 
 ## Production Rollout
 
-1. Apply `db/migrations/2026-10-admin-email.sql` and `db/migrations/2026-10-attendance-review-token.sql` before using the new admin email and guest-review flows. Deploy the code, confirm Inngest registration, and send a small internal newsletter test before a real audience.
+1. The `2026-10-admin-email.sql` and `2026-10-attendance-review-token.sql` migrations were applied and their schema and ledger entries verified via the production Supabase API on 2026-10-19. Deploy the code, confirm Inngest registration, and send a small internal newsletter test before a real audience.
 2. Complete `docs/GOOGLE_CALENDAR_OAUTH_SETUP.md` in Google Cloud. Set `GOOGLE_PLACE_ID` if the post-review Google review button is desired. The map works without Google Maps keys via OpenStreetMap tiles.
 3. Re-run `node scripts/mobile-qa.mjs https://www.heali.co.il` after deployment. Complete signed-in mobile QA for booking/payment, patient wallet and treatments, practitioner onboarding/availability, admin invoice, QR attendance/review, and newsletter unsubscribe.
 
