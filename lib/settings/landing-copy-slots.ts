@@ -11,18 +11,24 @@
  * overridden it. Adding an entry here is what exposes a new field in the form.
  */
 export const LANDING_COPY_SLOTS = [
+  { key: "heroEyebrow", fallback: "hero.eyebrow" },
   { key: "heroTitle", fallback: "hero.title" },
-  { key: "heroSubtitle", fallback: "hero.subtitle" },
+  { key: "heroLead", fallback: "hero.lead" },
+  { key: "heroBody", fallback: "hero.body" },
   { key: "ctaRegister", fallback: "hero.ctaRegister" },
-  { key: "ctaLogin", fallback: "hero.ctaLogin" },
-  { key: "socialProof", fallback: "hero.socialProof" },
-  { key: "howItWorksTitle", fallback: "howItWorks.title" },
+  { key: "ctaMeeting", fallback: "hero.ctaMeeting" },
+  { key: "platformEyebrow", fallback: "platform.eyebrow" },
+  { key: "platformTitle", fallback: "platform.title" },
+  { key: "platformBody", fallback: "platform.body" },
   { key: "modelsTitle", fallback: "models.title" },
   { key: "modelsSubtitle", fallback: "models.subtitle" },
+  { key: "builtTitle", fallback: "built.title" },
   { key: "packagesTitle", fallback: "packages.title" },
   { key: "packagesSubtitle", fallback: "packages.subtitle" },
   { key: "sendWithThis", fallback: "packages.sendWithThis" },
   { key: "finalCtaTitle", fallback: "finalCta.title" },
+  { key: "finalCtaBody", fallback: "finalCta.body" },
+  { key: "finalCtaButton", fallback: "finalCta.cta" },
 ] as const;
 
 /** An admin override for one slot. Blank in both languages = no override. */

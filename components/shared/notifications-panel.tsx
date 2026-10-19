@@ -392,6 +392,17 @@ export function NotificationsPanel({ open, onClose, userId, role }: Notification
           }),
           href: "/admin/organizations",
         };
+      // Client notes 2026-10-19 — "book an intro meeting" on /business.
+      case "business_meeting_requested":
+        return {
+          title: t("meetingRequestTitle"),
+          description: t("meetingRequestDescription", {
+            name: String(payload.fullName ?? ""),
+            company: String(payload.companyName ?? ""),
+            size: String(payload.teamSize ?? ""),
+          }),
+          href: "/admin/b2b-analytics",
+        };
       // Agreement §7.4 — a session's payout withheld while Heali looks into it,
       // and released again.
       case "payout_hold_added":

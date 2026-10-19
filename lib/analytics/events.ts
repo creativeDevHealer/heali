@@ -81,3 +81,18 @@ export function trackEvent(name: string, params: Record<string, unknown> = {}): 
 
 /** Every money value is shekels. */
 export const GA_CURRENCY = "ILS";
+
+/**
+ * Heali for Business funnel — client notes 2026-10-19 ask for a separate
+ * measurement of each step. Custom names rather than GA's generic sign_up /
+ * purchase, so each can be marked as its own conversion in GA without
+ * filtering on parameters. /admin/b2b-analytics counts the same five steps
+ * from the database.
+ */
+export const B2B_EVENTS = {
+  orgRegistered: "b2b_org_registered",
+  paymentCompleted: "b2b_payment_completed",
+  benefitCreated: "b2b_benefit_created",
+  benefitAssigned: "b2b_benefit_assigned",
+  meetingRequested: "b2b_meeting_requested",
+} as const;

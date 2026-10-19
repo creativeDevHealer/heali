@@ -718,7 +718,20 @@
       "statMedianDaysToFirstBooking": "ימים (חציון) עד ההזמנה הראשונה",
       "statNewVsExistingUsers": "משתמשים חדשים / קיימים",
       "topOrgsTitle": "ארגונים מובילים לפי הוצאה",
-      "noSpendYet": "אין עדיין הוצאות"
+      "noSpendYet": "אין עדיין הוצאות",
+      "conversionsTitle": "אירועי המרה",
+      "conversionsNote": "נספרים ממסד הנתונים. אותם אירועים נשלחים גם ל-Google Analytics: b2b_org_registered, b2b_payment_completed, b2b_benefit_created, b2b_benefit_assigned, b2b_meeting_requested.",
+      "conversionLast30": "{count} ב-30 הימים האחרונים",
+      "conversion": {
+        "orgRegistered": "הרשמות ארגונים",
+        "paymentCompleted": "תשלומים שהושלמו",
+        "benefitCreated": "הטבות שנוצרו",
+        "benefitAssigned": "הקצאות לעובדים",
+        "meetingRequested": "בקשות לפגישת מכירה"
+      },
+      "meetingRequestsTitle": "בקשות אחרונות לפגישת היכרות",
+      "noMeetingRequests": "אין עדיין בקשות",
+      "teamSizeLabel": "{size} עובדים"
     },
     "b2bSettings": {
       "noPermission": "אין הרשאה לצפייה בהגדרות",
@@ -784,19 +797,27 @@
       "saveLandingCopy": "שמור טקסטים",
       "toastLandingCopySaved": "הטקסטים נשמרו",
       "slot": {
+        "heroEyebrow": "שורה עליונה (Hero)",
         "heroTitle": "כותרת ראשית",
-        "heroSubtitle": "כותרת משנה",
-        "ctaRegister": "כפתור הרשמה",
-        "ctaLogin": "כפתור כניסה",
-        "socialProof": "שורת הוכחה חברתית",
-        "howItWorksTitle": "כותרת איך זה עובד",
-        "modelsTitle": "כותרת שתי הדרכים",
-        "modelsSubtitle": "תיאור שתי הדרכים",
+        "heroLead": "פסקת פתיחה",
+        "heroBody": "פסקה שנייה",
+        "ctaRegister": "כפתור פתיחת חשבון",
+        "ctaMeeting": "כפתור תיאום פגישה",
+        "platformEyebrow": "כותרת אנגלית — פלטפורמה",
+        "platformTitle": "כותרת פלטפורמה",
+        "platformBody": "טקסט פלטפורמה",
+        "modelsTitle": "כותרת שני המסלולים",
+        "modelsSubtitle": "תיאור שני המסלולים",
+        "builtTitle": "כותרת יתרונות המערכת",
         "packagesTitle": "כותרת חבילות",
         "packagesSubtitle": "תיאור חבילות",
         "sendWithThis": "כפתור שליחה בחבילה",
-        "finalCtaTitle": "כותרת סיום"
-      }
+        "finalCtaTitle": "כותרת סיום",
+        "finalCtaBody": "טקסט סיום",
+        "finalCtaButton": "כפתור סיום"
+      },
+      "fieldCardTagline": "שורת משנה",
+      "fieldCardTaglineEn": "שורת משנה באנגלית"
     },
     "errorPage": {
       "description": "אירעה שגיאה בטעינת הדף",
@@ -2012,7 +2033,9 @@
     "canceledByAdminDescription": "הטיפול בוטל על ידי צוות Heali.",
     "canceledByAdminWithReason": "הטיפול בוטל על ידי צוות Heali. הסיבה: {reason}",
     "recommendedBadgeTitle": "נבחרת כמטפל מומלץ",
-    "recommendedBadgeDescription": "הילי בחרה אותך כ\"מטפל מומלץ\". התג מוצג בפרופיל שלך ובתוצאות החיפוש."
+    "recommendedBadgeDescription": "הילי בחרה אותך כ\"מטפל מומלץ\". התג מוצג בפרופיל שלך ובתוצאות החיפוש.",
+    "meetingRequestTitle": "בקשה לפגישת היכרות",
+    "meetingRequestDescription": "בקשה חדשה מ{name}, {company} ({size} עובדים)."
   },
   "authGate": {
     "title": "כמעט שם!",
@@ -2387,35 +2410,42 @@
   },
   "business": {
     "landing": {
-      "metaTitle": "הטבות לעובדים | Heali",
-      "metaDescription": "תנו לעובדים שלכם את המתנה הכי חשובה — קרדיט לטיפולים אצל מטפלים מוסמכים, בניהול פשוט מדשבורד אחד.",
+      "metaTitle": "Heali for Business | הטבות טיפול לעובדים",
+      "metaDescription": "פתרון ארגוני חכם שמאפשר לכם להעניק לעובדים הטבות טיפול אישיות, קבועות או חד-פעמיות, ולנהל את הכול במקום אחד.",
       "hero": {
-        "title": "תנו לעובדים שלכם את המתנה הכי חשובה",
-        "subtitle": "קרדיט לטיפולים אצל מטפלים מוסמכים — מתנה לאירוע או הטבה חודשית קבועה, הכול מדשבורד אחד.",
-        "ctaRegister": "הצטרפו כחברה",
-        "ctaLogin": "כניסה לחשבון קיים",
-        "socialProof": "50+ ארגונים כבר שולחים מתנות לעובדים דרך Heali"
+        "eyebrow": "Wellbeing that works.",
+        "title": "הבריאות והרווחה של העובדים שלכם. במקום אחד.",
+        "lead": "פתרון ארגוני חכם שמאפשר לכם להעניק לעובדים הטבות טיפול אישיות, קבועות או חד-פעמיות, ולנהל את הכול במקום אחד.",
+        "body": "העובדים בוחרים את הטיפול המתאים להם. אתם בוחרים את התקציב, את תדירות ההטבה ואת מי שמקבל אותה.",
+        "ctaRegister": "פתיחת חשבון ארגוני",
+        "ctaMeeting": "תיאום פגישת היכרות",
+        "loginPrompt": "כבר יש לכם חשבון ארגוני?",
+        "ctaLogin": "כניסה",
+        "imageAlt": "שני אנשים עומדים בשקיעה על שפת אגם",
+        "card": {
+          "title": "Heali Monthly",
+          "status": "פעילה",
+          "members": "{count} עובדים",
+          "amount": "₪{amount} לעובד לחודש",
+          "booked": "{percent}% כבר קבעו טיפול"
+        }
       },
-      "howItWorks": {
-        "title": "איך זה עובד",
-        "steps": {
-          "signUp": {
-            "title": "הירשמו והוסיפו עובדים",
-            "body": "פתיחת חשבון ארגון בכמה שדות, והעלאת רשימת העובדים מקובץ אחד."
-          },
-          "chooseBenefit": {
-            "title": "בחרו את סוג ההטבה",
-            "body": "מתנה חד־פעמית לאירוע, או הטבה חודשית קבועה שנטענת אוטומטית לכל עובד."
-          },
-          "employeeBooks": {
-            "title": "העובד מקבל קרדיט ובוחר טיפול",
-            "body": "הקרדיט נטען לארנק שלו, והוא קובע טיפול בעצמו — בלי מעורבות נוספת שלכם."
-          }
+      "platform": {
+        "eyebrow": "One platform. Endless possibilities.",
+        "title": "כל עובד הוא עולם בפני עצמו. עכשיו גם ההטבות שלכם יכולות להיות כאלה.",
+        "body": "במקום להעניק לכולם את אותה מתנה, Heali מאפשרת לכל עובד לבחור את הטיפול המתאים לו מתוך מגוון תחומי טיפול ומטפלים בפריסה ארצית.",
+        "tiles": {
+          "psychotherapy": "פסיכותרפיה",
+          "reflexology": "רפלקסולוגיה",
+          "meditation": "מדיטציה",
+          "shiatsu": "שיאצו",
+          "acupuncture": "דיקור סיני",
+          "yoga": "יוגה טיפולית"
         }
       },
       "models": {
-        "title": "שתי דרכים לתת",
-        "subtitle": "אפשר להפעיל את שתיהן במקביל — מתנה לאירוע ספציפי לצד הטבה חודשית שוטפת.",
+        "title": "Two ways to care",
+        "subtitle": "אפשר להפעיל את שני המסלולים במקביל — הטבה חודשית שוטפת לצד מתנות לאירועים.",
         "retainerMinimum": "מינימום ₪{amount} לעובד לחודש",
         "points": {
           "selectEmployees": "בחירת עובדים לפי מחלקה, יום הולדת או ותק",
@@ -2425,19 +2455,31 @@
           "pauseAnytime": "עצירה או שינוי בכל שלב"
         }
       },
-      "features": {
-        "employees": {
-          "title": "ניהול עובדים",
-          "body": "רשימה אחת, העלאה מקובץ, בלי כפילויות."
+      "built": {
+        "title": "Built for people. Designed for organizations.",
+        "items": {
+          "selfSignup": "הרשמה עצמאית של חברות וארגונים.",
+          "distribution": "חלוקת הטבות חודשיות או חד-פעמיות.",
+          "prepaid": "תשלום מראש על ההטבות שהוקצו.",
+          "employeeChoice": "בחירת טיפולים אישית על ידי העובדים.",
+          "oneSystem": "ניהול עובדים והטבות ממערכת אחת.",
+          "digital": "חוויית שימוש דיגיטלית ופשוטה."
         },
-        "reports": {
-          "title": "דוחות ניצול",
-          "body": "כמה מתנות נשלחו וכמה עובדים באמת קבעו טיפול."
+        "previewLabel": "הדשבורד הארגוני של Heali"
+      },
+      "preview": {
+        "greeting": "שלום, צוות משאבי אנוש",
+        "chartTitle": "טיפולים שמומשו",
+        "monthlyTitle": "Heali Monthly",
+        "monthlyLine": "{count} עובדים · ₪{amount} לעובד",
+        "employeesTitle": "עובדים",
+        "sample": {
+          "first": "נועה לוי",
+          "second": "איתי כהן",
+          "third": "מאיה פרץ"
         },
-        "smartSending": {
-          "title": "שליחה חכמה",
-          "body": "תזמון לתאריך עתידי ותזכורות על אירועים קרובים."
-        }
+        "statusBooked": "קבע טיפול",
+        "statusCredit": "קרדיט זמין"
       },
       "packages": {
         "title": "שלחו בדיוק מה שמתאים",
@@ -2445,7 +2487,29 @@
         "sendWithThis": "שליחה עם החבילה הזו"
       },
       "finalCta": {
-        "title": "מוכנים לתת לעובדים משהו שהם באמת ירגישו?"
+        "title": "רווחה ארגונית שמרגישים באמת.",
+        "body": "תנו לעובדים שלכם את האפשרות לבחור מה עושה להם טוב.",
+        "cta": "הצטרפות ל-Heali for Business"
+      },
+      "meeting": {
+        "title": "תיאום פגישת היכרות",
+        "description": "השאירו פרטים ונחזור אליכם לתיאום שיחת היכרות קצרה עם צוות Heali for Business.",
+        "fullName": "שם מלא",
+        "company": "שם החברה",
+        "email": "מייל עבודה",
+        "phone": "טלפון",
+        "teamSize": "מספר עובדים",
+        "message": "משהו שחשוב שנדע? (לא חובה)",
+        "submit": "שליחת הבקשה",
+        "successTitle": "תודה, קיבלנו את הפרטים",
+        "successBody": "נחזור אליכם בהקדם לתיאום הפגישה.",
+        "close": "סגירה",
+        "errors": {
+          "required": "שדה חובה",
+          "invalidEmail": "כתובת מייל לא תקינה",
+          "invalidPhone": "מספר טלפון לא תקין",
+          "failed": "לא הצלחנו לשלוח את הבקשה. נסו שוב בעוד רגע."
+        }
       }
     },
     "register": {

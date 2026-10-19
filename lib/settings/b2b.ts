@@ -45,6 +45,9 @@ export interface LandingCardSetting {
   body: string;
   titleEn?: string | null;
   bodyEn?: string | null;
+  /** The bold line under the plan name (client notes 2026-10-19). Optional. */
+  tagline?: string | null;
+  taglineEn?: string | null;
 }
 
 // #99 — the slot list and its row type live in a client-safe module so the
@@ -115,22 +118,28 @@ export const B2B_DEFAULTS: B2bSettings = {
   // Client notes, 2026-09-17.
   minRetainerAmount: 250,
   amountPresets: [250, 500, 750],
+  // Client notes 2026-10-19 — the two plans are marketed as Heali Monthly and
+  // Heali Gifts, monthly first. The names stay English in both languages.
   landingCards: [
     {
-      key: "one-time",
-      title: "מתנה לאירוע",
-      body: "שליחה ידנית לקבוצת עובדים שבחרתם — יום הולדת, יום שנה בחברה, או כל אירוע אחר. תשלום אחד לכל שליחה.",
-      titleEn: "A gift for an occasion",
+      key: "retainer",
+      title: "Heali Monthly",
+      tagline: "הטבה חודשית שהעובדים באמת יכולים להשתמש בה.",
+      body: "מגדירים תקציב חודשי לעובדים, משלמים מראש, וההטבות מתחדשות מדי חודש בהתאם למסלול שנבחר.",
+      titleEn: "Heali Monthly",
+      taglineEn: "A monthly benefit employees can actually use.",
       bodyEn:
-        "Send manually to a group of employees you pick — a birthday, a work anniversary, or any other occasion. One payment per send.",
+        "Set a monthly budget for your employees, pay upfront, and the benefits renew every month according to the plan you chose.",
     },
     {
-      key: "retainer",
-      title: "הטבה חודשית קבועה",
-      body: "מגדירים פעם אחת, והמערכת טוענת קרדיט לארנק של כל עובד מדי חודש. הקרדיט נצבר ללא תפוגה.",
-      titleEn: "A fixed monthly benefit",
+      key: "one-time",
+      title: "Heali Gifts",
+      tagline: "מתנה אישית. חוויה משמעותית.",
+      body: "מעניקים לעובדים הטבת Heali חד-פעמית לימי הולדת, חגים, אירועים מיוחדים והוקרה.",
+      titleEn: "Heali Gifts",
+      taglineEn: "A personal gift. A meaningful experience.",
       bodyEn:
-        "Set it up once and the system loads credit into every employee's wallet each month. The credit accrues and never expires.",
+        "Give employees a one-off Heali benefit for birthdays, holidays, special occasions and recognition.",
     },
   ],
   // No overrides by default: the message files are the shipped copy.
@@ -167,10 +176,11 @@ export function localisedEventLabel(row: EventTypeSetting, locale: Locale): stri
 export function localisedLandingCard(
   row: LandingCardSetting,
   locale: Locale
-): { title: string; body: string } {
+): { title: string; body: string; tagline: string } {
   return {
     title: pick(row.title, row.titleEn, locale),
     body: pick(row.body, row.bodyEn, locale),
+    tagline: pick(row.tagline ?? "", row.taglineEn, locale),
   };
 }
 

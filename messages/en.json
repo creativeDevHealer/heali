@@ -718,7 +718,20 @@
       "statMedianDaysToFirstBooking": "Days (median) to first booking",
       "statNewVsExistingUsers": "New / existing users",
       "topOrgsTitle": "Top organisations by spend",
-      "noSpendYet": "No spend yet"
+      "noSpendYet": "No spend yet",
+      "conversionsTitle": "Conversion events",
+      "conversionsNote": "Counted from the database. The same events are also sent to Google Analytics: b2b_org_registered, b2b_payment_completed, b2b_benefit_created, b2b_benefit_assigned, b2b_meeting_requested.",
+      "conversionLast30": "{count} in the last 30 days",
+      "conversion": {
+        "orgRegistered": "Organisation sign-ups",
+        "paymentCompleted": "Completed payments",
+        "benefitCreated": "Benefits created",
+        "benefitAssigned": "Employee assignments",
+        "meetingRequested": "Sales meeting requests"
+      },
+      "meetingRequestsTitle": "Latest intro meeting requests",
+      "noMeetingRequests": "No requests yet",
+      "teamSizeLabel": "{size} employees"
     },
     "b2bSettings": {
       "noPermission": "You do not have permission to view these settings",
@@ -784,19 +797,27 @@
       "saveLandingCopy": "Save copy",
       "toastLandingCopySaved": "Landing copy saved",
       "slot": {
-        "heroTitle": "Hero headline",
-        "heroSubtitle": "Hero subtitle",
-        "ctaRegister": "Register button",
-        "ctaLogin": "Login button",
-        "socialProof": "Social-proof line",
-        "howItWorksTitle": "How-it-works heading",
-        "modelsTitle": "Two-ways heading",
-        "modelsSubtitle": "Two-ways subtitle",
+        "heroEyebrow": "Top line (hero)",
+        "heroTitle": "Main heading",
+        "heroLead": "Opening paragraph",
+        "heroBody": "Second paragraph",
+        "ctaRegister": "Open-account button",
+        "ctaMeeting": "Book-a-meeting button",
+        "platformEyebrow": "English heading — platform",
+        "platformTitle": "Platform heading",
+        "platformBody": "Platform text",
+        "modelsTitle": "Two-plans heading",
+        "modelsSubtitle": "Two-plans description",
+        "builtTitle": "System benefits heading",
         "packagesTitle": "Packages heading",
-        "packagesSubtitle": "Packages subtitle",
+        "packagesSubtitle": "Packages description",
         "sendWithThis": "Send-with-package button",
-        "finalCtaTitle": "Closing heading"
-      }
+        "finalCtaTitle": "Closing heading",
+        "finalCtaBody": "Closing text",
+        "finalCtaButton": "Closing button"
+      },
+      "fieldCardTagline": "Tagline",
+      "fieldCardTaglineEn": "English tagline"
     },
     "errorPage": {
       "description": "Something went wrong loading this page",
@@ -2012,7 +2033,9 @@
     "canceledByAdminDescription": "This session was canceled by the Heali team.",
     "canceledByAdminWithReason": "This session was canceled by the Heali team. Reason: {reason}",
     "recommendedBadgeTitle": "You are now a Recommended Therapist",
-    "recommendedBadgeDescription": "Heali has marked you as a Recommended Therapist. The badge shows on your profile and in search results."
+    "recommendedBadgeDescription": "Heali has marked you as a Recommended Therapist. The badge shows on your profile and in search results.",
+    "meetingRequestTitle": "Intro meeting request",
+    "meetingRequestDescription": "{name} from {company} ({size} employees) asked for a meeting."
   },
   "authGate": {
     "title": "Almost there!",
@@ -2387,57 +2410,76 @@
   },
   "business": {
     "landing": {
-      "metaTitle": "Employee Benefits | Heali",
-      "metaDescription": "Give your employees the gift that matters most — credit for sessions with certified therapists, managed simply from a single dashboard.",
+      "metaTitle": "Heali for Business | Treatment benefits for employees",
+      "metaDescription": "A smart solution for organisations: give employees personal treatment benefits, recurring or one-off, and manage everything in one place.",
       "hero": {
-        "title": "Give your employees the gift that matters most",
-        "subtitle": "Credit for sessions with certified therapists — a one-off gift for an occasion or a fixed monthly benefit, all from a single dashboard.",
-        "ctaRegister": "Join as a company",
-        "ctaLogin": "Log in to an existing account",
-        "socialProof": "50+ organisations already send gifts to their employees through Heali"
+        "eyebrow": "Wellbeing that works.",
+        "title": "Your employees' health and wellbeing. In one place.",
+        "lead": "A smart solution for organisations that lets you give employees personal treatment benefits, recurring or one-off, and manage everything in one place.",
+        "body": "Employees choose the treatment that suits them. You choose the budget, how often the benefit renews and who receives it.",
+        "ctaRegister": "Open a business account",
+        "ctaMeeting": "Book an intro meeting",
+        "loginPrompt": "Already have a business account?",
+        "ctaLogin": "Log in",
+        "imageAlt": "Two people standing by a lake at sunset",
+        "card": {
+          "title": "Heali Monthly",
+          "status": "Active",
+          "members": "{count} employees",
+          "amount": "₪{amount} per employee a month",
+          "booked": "{percent}% have already booked"
+        }
       },
-      "howItWorks": {
-        "title": "How it works",
-        "steps": {
-          "signUp": {
-            "title": "Sign up and add your employees",
-            "body": "Open an organisation account in a handful of fields, then upload your employee list from a single file."
-          },
-          "chooseBenefit": {
-            "title": "Choose the type of benefit",
-            "body": "A one-off gift for an occasion, or a fixed monthly benefit topped up automatically for every employee."
-          },
-          "employeeBooks": {
-            "title": "The employee gets credit and picks a session",
-            "body": "The credit lands in their wallet and they book a session themselves — with nothing further needed from you."
-          }
+      "platform": {
+        "eyebrow": "One platform. Endless possibilities.",
+        "title": "Every employee is a world of their own. Now your benefits can be too.",
+        "body": "Instead of giving everyone the same gift, Heali lets each employee choose the treatment that suits them from a wide range of treatment fields and therapists across the country.",
+        "tiles": {
+          "psychotherapy": "Psychotherapy",
+          "reflexology": "Reflexology",
+          "meditation": "Meditation",
+          "shiatsu": "Shiatsu",
+          "acupuncture": "Acupuncture",
+          "yoga": "Therapeutic yoga"
         }
       },
       "models": {
-        "title": "Two ways to give",
-        "subtitle": "You can run both at once — a gift for a specific occasion alongside an ongoing monthly benefit.",
-        "retainerMinimum": "Minimum ₪{amount} per employee per month",
+        "title": "Two ways to care",
+        "subtitle": "Both can run side by side — a recurring monthly benefit alongside gifts for occasions.",
+        "retainerMinimum": "Minimum ₪{amount} per employee a month",
         "points": {
-          "selectEmployees": "Pick employees by department, birthday or length of service",
-          "scheduleAhead": "Schedule the send for a future date",
-          "autoInvoice": "Automatic invoice once payment goes through",
-          "autoCharge": "Charged automatically to the card on file",
-          "pauseAnytime": "Pause or change it at any point"
+          "selectEmployees": "Pick employees by department, birthday or seniority",
+          "scheduleAhead": "Schedule a send for a future date",
+          "autoInvoice": "Automatic invoice after payment",
+          "autoCharge": "Automatic charge to the saved card",
+          "pauseAnytime": "Stop or change it at any point"
         }
       },
-      "features": {
-        "employees": {
-          "title": "Employee management",
-          "body": "One list, uploaded from a file, with no duplicates."
+      "built": {
+        "title": "Built for people. Designed for organizations.",
+        "items": {
+          "selfSignup": "Companies and organisations sign up on their own.",
+          "distribution": "Hand out monthly or one-off benefits.",
+          "prepaid": "Pay upfront for the benefits you allocate.",
+          "employeeChoice": "Employees choose their own treatments.",
+          "oneSystem": "Manage employees and benefits from one system.",
+          "digital": "A simple, fully digital experience."
         },
-        "reports": {
-          "title": "Take-up reports",
-          "body": "How many gifts went out, and how many employees actually booked a session."
+        "previewLabel": "The Heali business dashboard"
+      },
+      "preview": {
+        "greeting": "Hello, People team",
+        "chartTitle": "Treatments redeemed",
+        "monthlyTitle": "Heali Monthly",
+        "monthlyLine": "{count} employees · ₪{amount} each",
+        "employeesTitle": "Employees",
+        "sample": {
+          "first": "Noa Levi",
+          "second": "Itai Cohen",
+          "third": "Maya Peretz"
         },
-        "smartSending": {
-          "title": "Smart sending",
-          "body": "Schedule for a future date, with reminders about upcoming occasions."
-        }
+        "statusBooked": "Booked",
+        "statusCredit": "Credit available"
       },
       "packages": {
         "title": "Send exactly what fits",
@@ -2445,7 +2487,29 @@
         "sendWithThis": "Send with this package"
       },
       "finalCta": {
-        "title": "Ready to give your employees something they'll really feel?"
+        "title": "Workplace wellbeing people actually feel.",
+        "body": "Give your employees the freedom to choose what makes them feel good.",
+        "cta": "Join Heali for Business"
+      },
+      "meeting": {
+        "title": "Book an intro meeting",
+        "description": "Leave your details and we'll get back to you to set up a short intro call with the Heali for Business team.",
+        "fullName": "Full name",
+        "company": "Company name",
+        "email": "Work email",
+        "phone": "Phone",
+        "teamSize": "Number of employees",
+        "message": "Anything we should know? (optional)",
+        "submit": "Send request",
+        "successTitle": "Thanks, we've got your details",
+        "successBody": "We'll be in touch shortly to schedule the meeting.",
+        "close": "Close",
+        "errors": {
+          "required": "Required",
+          "invalidEmail": "Invalid email address",
+          "invalidPhone": "Invalid phone number",
+          "failed": "We couldn't send the request. Please try again in a moment."
+        }
       }
     },
     "register": {

@@ -139,6 +139,8 @@ export async function saveLandingCards(cards: LandingCardSetting[]): Promise<Act
       body: c.body.trim(),
       titleEn: c.titleEn?.trim() || null,
       bodyEn: c.bodyEn?.trim() || null,
+      tagline: c.tagline?.trim() || null,
+      taglineEn: c.taglineEn?.trim() || null,
     }))
     .filter((c) => c.title.length > 0);
   if (cleaned.length === 0) {

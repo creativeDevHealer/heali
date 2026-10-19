@@ -440,6 +440,23 @@ function LandingBlock({
               </FormField>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
+              <FormField label={t("fieldCardTagline")} htmlFor={`card-tagline-${i}`}>
+                <Input
+                  id={`card-tagline-${i}`}
+                  value={row.tagline ?? ""}
+                  onChange={(e) => update(i, { tagline: e.target.value })}
+                />
+              </FormField>
+              <FormField label={t("fieldCardTaglineEn")} htmlFor={`card-tagline-en-${i}`}>
+                <Input
+                  id={`card-tagline-en-${i}`}
+                  dir="ltr"
+                  value={row.taglineEn ?? ""}
+                  onChange={(e) => update(i, { taglineEn: e.target.value })}
+                />
+              </FormField>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
               <FormField label={t("fieldCardBody")} htmlFor={`card-body-${i}`}>
                 <textarea
                   id={`card-body-${i}`}

@@ -1,13 +1,14 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { fetchB2bAnalytics, type DistributionRow } from "./actions";
 
 export default function B2bAnalyticsPage() {
   const t = useTranslations("admin.b2bAnalytics");
+  const locale = useLocale();
   const { data, isLoading } = useQuery({
     queryKey: ["admin-b2b-analytics"],
     queryFn: fetchB2bAnalytics,
@@ -37,6 +38,62 @@ export default function B2bAnalyticsPage() {
           {t("subtitle")} {t("registeredOrgs", { count: data.totalOrgs })}
         </p>
       </div>
+
+      {/* Client notes 2026-10-19 — the five measured B2B steps */}
+      <Section title={t("conversionsTitle")}>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          {data.conversions.map((step) => (
+            <div key={step.key} className="rounded-[12px] bg-[#f4f7f7] p-4">
+              <p className="text-[26px] font-semibold tabular-nums text-black">{step.total}</p>
+              <p className="mt-1 text-[13px] text-foreground">{t(`conversion.${step.key}`)}</p>
+              <p className="mt-0.5 text-[12px] text-muted-foreground">
+                {t("conversionLast30", { count: step.last30 })}
+              </p>
+            </div>
+          ))}
+        </div>
+        <p className="mt-4 text-[13px] text-muted-foreground">{t("conversionsNote")}</p>
+      </Section>
+
+      <Section title={t("meetingRequestsTitle")}>
+        {data.meetingRequests.length === 0 ? (
+          <p className="text-[14px] text-muted-foreground">{t("noMeetingRequests")}</p>
+        ) : (
+          <ul className="flex flex-col">
+            {data.meetingRequests.map((request) => (
+              <li
+                key={request.id}
+                className="flex flex-col gap-1 border-b border-border/50 py-3 text-[14px] last:border-0"
+              >
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <span className="font-medium text-foreground">
+                    {request.fullName} · {request.companyName}
+                  </span>
+                  <span className="text-[13px] text-muted-foreground">
+                    {new Date(request.createdAt).toLocaleString(locale === "en" ? "en-GB" : "he-IL", {
+                      timeZone: "Asia/Jerusalem",
+                      dateStyle: "short",
+                      timeStyle: "short",
+                    })}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+                  <a href={`mailto:${request.email}`} dir="ltr" className="text-primary hover:underline">
+                    {request.email}
+                  </a>
+                  <a href={`tel:${request.phone}`} dir="ltr" className="text-primary hover:underline">
+                    {request.phone}
+                  </a>
+                  <span>{t("teamSizeLabel", { size: request.teamSize })}</span>
+                </div>
+                {request.message && (
+                  <p className="whitespace-pre-line break-words text-foreground">{request.message}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
 
       {/* #100 — the funnel from registration onward */}
       <Section title={t("funnelTitle")}>

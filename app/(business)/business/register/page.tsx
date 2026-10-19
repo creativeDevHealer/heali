@@ -13,7 +13,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { FormField } from "@/components/ui/form-field";
 import { Spinner } from "@/components/ui/spinner";
 import { fetchBusinessRegistrationState, registerOrganization } from "../actions";
-import { trackEvent } from "@/lib/analytics/events";
+import { B2B_EVENTS, trackEvent } from "@/lib/analytics/events";
 
 /**
  * The stored `value` stays Hebrew — it is what lands on `organizations.industry`
@@ -92,6 +92,11 @@ function RegisterInner() {
       trackEvent("sign_up", { method: "email", role: "organization" });
       // An organisation registering is a B2B lead as well as a sign-up.
       trackEvent("generate_lead", { lead_source: "business_register" });
+      // Client notes 2026-10-19 — its own step in the B2B funnel.
+      trackEvent(B2B_EVENTS.orgRegistered, {
+        account: state?.signedIn ? "existing" : "new",
+        employee_count: employeeCount ? Number(employeeCount) : undefined,
+      });
       // A new account confirms its address first; the code screen then
       // continues straight to the organisation.
       if (result.needsVerification) {

@@ -20,6 +20,7 @@ import {
 import { toast } from "sonner";
 import { useLocale, useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
+import { B2B_EVENTS, trackEvent } from "@/lib/analytics/events";
 import { fetchEmployees, type EmployeeRow } from "../employees/actions";
 import {
   fetchRetainerPlans,
@@ -148,7 +149,13 @@ export default function RetainerPage() {
   useEffect(() => {
     const card = new URLSearchParams(window.location.search).get("card");
     if (!card) return;
-    if (card === "ok") toast.success(t("card.savedToast"));
+    if (card === "ok") {
+      toast.success(t("card.savedToast"));
+      // Client notes 2026-10-19 — for Heali Monthly the payment step is the
+      // card being saved; the monthly charges themselves run server-side and
+      // are counted on /admin/b2b-analytics.
+      trackEvent(B2B_EVENTS.paymentCompleted, { payment_type: "monthly_card" });
+    }
     else toast.error(t("card.failedToast"));
     window.history.replaceState(null, "", window.location.pathname);
   }, [t]);
@@ -186,6 +193,9 @@ export default function RetainerPage() {
       }),
     onSuccess: (result) => {
       if (result.success) {
+        const benefit = { benefit_type: "monthly", amount_per_employee: Number(amount) };
+        trackEvent(B2B_EVENTS.benefitCreated, benefit);
+        trackEvent(B2B_EVENTS.benefitAssigned, { ...benefit, employee_count: selected.size });
         toast.success(t("planActivated"));
         resetForm();
         refresh();
@@ -552,6 +562,7 @@ function PlanRow({
     mutationFn: () => addRetainerMembers(plan.id, [...toAdd]),
     onSuccess: (result) => {
       if (result.success) {
+        trackEvent(B2B_EVENTS.benefitAssigned, { benefit_type: "monthly", employee_count: toAdd.size });
         toast.success(t("membersAdded"));
         setToAdd(new Set());
         setIsAdding(false);

@@ -174,3 +174,22 @@ export const orgRetainerCharges = pgTable(
   },
   (t) => [unique().on(t.planId, t.billingMonth)]
 );
+
+/**
+ * "Book an intro meeting" requests from the business landing page (client
+ * notes 2026-10-19). Also sent to the CRM; read by /admin/b2b-analytics.
+ * Created by db/migrations/2026-10-business-meetings.sql.
+ */
+export const businessMeetingRequests = pgTable("business_meeting_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  fullName: text("full_name").notNull(),
+  companyName: text("company_name").notNull(),
+  email: text("email").notNull(),
+  phone: text("phone").notNull(),
+  /** "1-50" | "51-200" | "201-1000" | "1000+" */
+  teamSize: text("team_size").notNull(),
+  message: text("message"),
+  locale: text("locale").notNull().default("he"),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

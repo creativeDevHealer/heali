@@ -347,6 +347,53 @@ export function adminNewOrgEmail(params: {
   };
 }
 
+/** Every field below was typed into a public form, so none of it is trusted as markup. */
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Client notes 2026-10-19 — someone asked for an intro meeting on the business
+ * landing page. Internal, so the team can call back while the lead is warm.
+ */
+export function adminMeetingRequestEmail(params: {
+  fullName: string;
+  companyName: string;
+  email: string;
+  phone: string;
+  teamSize: string;
+  message: string | null;
+  requestedAt: string;
+  link: string;
+  locale?: Locale;
+}) {
+  const locale = params.locale ?? "he";
+  const he = locale !== "en";
+  const row = (label: string, value: string) =>
+    `<p><strong>${label}</strong> ${escapeHtml(value)}</p>`;
+  return {
+    subject: he
+      ? `בקשה לפגישת היכרות: ${params.companyName}`
+      : `Intro meeting request: ${params.companyName}`,
+    html: `${shellOpen(locale)}
+      <h1 style="color: #21544E;">${he ? "בקשה לפגישת היכרות" : "Intro meeting request"}</h1>
+      ${row(he ? "שם:" : "Name:", params.fullName)}
+      ${row(he ? "חברה:" : "Company:", params.companyName)}
+      ${row(he ? "מייל:" : "Email:", params.email)}
+      ${row(he ? "טלפון:" : "Phone:", params.phone)}
+      ${row(he ? "מספר עובדים:" : "Employees:", params.teamSize)}
+      ${params.message ? row(he ? "הודעה:" : "Message:", params.message) : ""}
+      ${row(he ? "התקבלה:" : "Received:", params.requestedAt)}
+      ${cta(params.link, he ? "לכל הבקשות" : "All requests")}
+    ${signOff(locale)}`,
+  };
+}
+
 /** #92.1 — one-time gift credit nearly used up, with nothing more coming. */
 export function employeeCreditLowEmail(params: {
   fullName: string;

@@ -3,6 +3,8 @@ import { getTranslations } from "next-intl/server";
 import { Clock, PartyPopper, XCircle } from "lucide-react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchMyOrg } from "../../actions";
+import { TrackOnMount } from "@/components/analytics/track-on-mount";
+import { B2B_EVENTS, GA_CURRENCY } from "@/lib/analytics/events";
 
 function formatDate(iso: string) {
   const [y, m, d] = iso.split("-");
@@ -57,6 +59,18 @@ export default async function GiftSendCompletePage({
   if (send.payment_status === "paid") {
     return card(
       <>
+        {/* Client notes 2026-10-19 — the payment step of the B2B funnel,
+            once per send however often this page is reloaded. */}
+        <TrackOnMount
+          event={B2B_EVENTS.paymentCompleted}
+          onceKey={`gift-paid-${send.id as string}`}
+          params={{
+            payment_type: "gift",
+            transaction_id: send.id as string,
+            value: Number(send.total_amount) || 0,
+            currency: GA_CURRENCY,
+          }}
+        />
         <PartyPopper className="size-10 text-primary" />
         <h1 className="text-[22px] font-semibold text-foreground">{t("giftSent")}</h1>
         <dl className="flex flex-col gap-1 text-[15px] text-muted-foreground">

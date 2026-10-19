@@ -12,6 +12,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { toast } from "sonner";
 import { useLocale, useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
+import { B2B_EVENTS, GA_CURRENCY, trackEvent } from "@/lib/analytics/events";
 import { fetchEmployees, type EmployeeRow } from "../dashboard/employees/actions";
 import { createGiftSend, fetchDepartments, fetchGiftConfig } from "./actions";
 import {
@@ -160,6 +161,19 @@ function SendWizardInner() {
       sendOn: scheduleLater && sendOn ? sendOn : null,
       greetingMessage: greeting,
     });
+    if (res.success) {
+      // Client notes 2026-10-19 — creating the gift and assigning it to its
+      // recipients are separate B2B funnel steps, even though one click does
+      // both. Payment is counted on /business/send/complete.
+      const benefit = { benefit_type: "gift", package_key: packageKey };
+      trackEvent(B2B_EVENTS.benefitCreated, {
+        ...benefit,
+        value: res.totalAmount ?? 0,
+        currency: GA_CURRENCY,
+        scheduled: Boolean(scheduleLater && sendOn),
+      });
+      trackEvent(B2B_EVENTS.benefitAssigned, { ...benefit, employee_count: res.recipientCount ?? 0 });
+    }
     if (res.success && res.redirectUrl) {
       // Paid on CardCom's page, which sends the organisation back to
       // /business/send/complete — the button stays busy until the page leaves.

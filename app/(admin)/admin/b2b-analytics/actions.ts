@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getTranslations } from "next-intl/server";
+import { isMissingTableError } from "@/lib/supabase/schema-errors";
 
 async function requireAdmin(): Promise<boolean> {
   const supabase = await createClient();
@@ -29,7 +30,32 @@ export interface DistributionRow {
   percent: number;
 }
 
+/** One step of the client's B2B measurement list, counted from the database. */
+export interface ConversionCount {
+  key: "orgRegistered" | "paymentCompleted" | "benefitCreated" | "benefitAssigned" | "meetingRequested";
+  total: number;
+  last30: number;
+}
+
+export interface MeetingRequestRow {
+  id: string;
+  fullName: string;
+  companyName: string;
+  email: string;
+  phone: string;
+  teamSize: string;
+  message: string | null;
+  createdAt: string;
+}
+
 export interface B2bAnalytics {
+  /**
+   * Client notes 2026-10-19 — sign-up, payment, benefit created, assigned to
+   * employees, sales meeting requested. The same five go to GA as b2b_* events.
+   */
+  conversions: ConversionCount[];
+  /** The latest "book an intro meeting" requests, newest first. */
+  meetingRequests: MeetingRequestRow[];
   /** #100 — registration onward. Pre-registration steps need web analytics. */
   funnel: FunnelStep[];
   /** #101 — median days from registration to first gift. */
@@ -112,19 +138,33 @@ export async function fetchB2bAnalytics(): Promise<B2bAnalytics | null> {
     { data: sends },
     { data: plans },
     { data: recipients },
+    { data: charges },
+    meetings,
   ] = await Promise.all([
     admin.from("organizations").select("id, legal_name, trade_name, created_at"),
     admin.from("org_employees").select("org_id"),
     admin
       .from("org_gift_sends")
-      .select("id, org_id, package_label, amount_per_employee, recipient_count, total_amount, send_on, sent_at, created_at"),
+      .select("id, org_id, package_label, amount_per_employee, recipient_count, total_amount, send_on, sent_at, created_at, payment_status, paid_at"),
     admin
       .from("org_retainer_plans")
-      .select("id, org_id, amount_per_employee, start_date, end_date, cancelled_at, org_retainer_members ( removed_at )"),
+      .select("id, org_id, amount_per_employee, start_date, end_date, cancelled_at, created_at, org_retainer_members ( added_at, removed_at )"),
     admin
       .from("org_gift_recipients")
       .select("id, claimed_by, claimed_at, created_at, org_gift_sends!inner ( sent_at )"),
+    admin.from("org_retainer_charges").select("charged_at").eq("status", "charged"),
+    admin
+      .from("business_meeting_requests")
+      .select("id, full_name, company_name, email, phone, team_size, message, created_at")
+      .order("created_at", { ascending: false }),
   ]);
+
+  // Before db/migrations/2026-10-business-meetings.sql runs there is no table;
+  // that reads as "no requests yet", not as a broken screen.
+  if (meetings.error && !isMissingTableError(meetings.error)) {
+    console.error("[fetchB2bAnalytics] meeting requests failed:", meetings.error);
+  }
+  const meetingRows = meetings.error ? [] : (meetings.data ?? []);
 
   const allOrgs = orgs ?? [];
   const totalOrgs = allOrgs.length;
@@ -306,7 +346,63 @@ export async function fetchB2bAnalytics(): Promise<B2bAnalytics | null> {
 
   const totalPlans = (plans ?? []).length;
 
+  // Client notes 2026-10-19 — each measured step, all-time and last 30 days.
+  // A gift send is one benefit; a monthly plan is another. Assignments count
+  // people: every gift recipient and every employee enrolled in a plan.
+  const cutoff30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const tally = (dates: (string | null | undefined)[], weights?: number[]) => {
+    let total = 0;
+    let last30 = 0;
+    dates.forEach((date, i) => {
+      if (!date) return;
+      const weight = weights ? weights[i] : 1;
+      total += weight;
+      if (date >= cutoff30) last30 += weight;
+    });
+    return { total, last30 };
+  };
+  const paidGifts = (sends ?? []).filter((s) => s.payment_status === "paid");
+  const planMembers = (plans ?? []).flatMap(
+    (p) => (p.org_retainer_members as { added_at: string | null }[] | null) ?? []
+  );
+  const conversions: ConversionCount[] = [
+    { key: "orgRegistered", ...tally(allOrgs.map((o) => o.created_at as string)) },
+    {
+      key: "paymentCompleted",
+      ...tally([
+        ...paidGifts.map((s) => (s.paid_at as string | null) ?? (s.created_at as string)),
+        ...(charges ?? []).map((c) => c.charged_at as string | null),
+      ]),
+    },
+    {
+      key: "benefitCreated",
+      ...tally([
+        ...(sends ?? []).map((s) => s.created_at as string),
+        ...(plans ?? []).map((p) => p.created_at as string),
+      ]),
+    },
+    {
+      key: "benefitAssigned",
+      ...tally(
+        [...(sends ?? []).map((s) => s.created_at as string), ...planMembers.map((m) => m.added_at)],
+        [...(sends ?? []).map((s) => Number(s.recipient_count) || 0), ...planMembers.map(() => 1)]
+      ),
+    },
+    { key: "meetingRequested", ...tally(meetingRows.map((m) => m.created_at as string)) },
+  ];
+
   return {
+    conversions,
+    meetingRequests: meetingRows.slice(0, 20).map((m) => ({
+      id: m.id as string,
+      fullName: m.full_name as string,
+      companyName: m.company_name as string,
+      email: m.email as string,
+      phone: m.phone as string,
+      teamSize: m.team_size as string,
+      message: (m.message as string | null) ?? null,
+      createdAt: m.created_at as string,
+    })),
     funnel,
     medianDaysToFirstGift: median(daysToFirstGift),
     percentOrgsThatSent: percent(sendsByOrg.size, totalOrgs),
