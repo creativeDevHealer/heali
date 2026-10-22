@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createLowProfile, getLowProfileResult } from "@/lib/payments/cardcom";
 import { deliverGiftSend, emailGiftInvoice } from "@/lib/business/gift-delivery";
 import { publicSiteUrl } from "@/lib/site-url";
+import { syncOrgEventToCrm } from "@/lib/crm/gohighlevel";
 
 /**
  * Organisation payments through CardCom (client notes, 2026-09-17: "connect
@@ -170,6 +171,14 @@ export async function completeOrgSession(lowProfileId: string, ref: string): Pro
     .eq("payment_status", "pending")
     .select("id");
   if (!claimed || claimed.length === 0) return done;
+
+  // Client notes 2026-10-19/20 — the payment step, as an operational CRM event.
+  syncOrgEventToCrm(
+    "b2b_payment_completed",
+    send.org_id as string,
+    { eventId: `b2b_payment_completed:gift:${id}` },
+    { payment_type: "heali_gifts", amount: expected, transaction_id: result.data.transactionId }
+  );
 
   if (result.data.token) await saveOrgCard(send.org_id as string, result.data.token, result.data.tokenExpiry);
   await emailGiftInvoice(id);

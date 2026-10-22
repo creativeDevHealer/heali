@@ -7,6 +7,8 @@ import { localeForEmail, localesForEmails } from "@/lib/email/locale";
 import { chargeToken, isCardcomEnabled } from "@/lib/payments/cardcom";
 import { deliverGiftSend } from "@/lib/business/gift-delivery";
 import { publicSiteUrl } from "@/lib/site-url";
+import { syncOrgEventToCrm } from "@/lib/crm/gohighlevel";
+import { b2bCreditExpiry, insertCredits } from "@/lib/credits/expiry";
 import type { Locale } from "@/i18n/request";
 
 /** Read one address out of a bulk lookup; anyone absent has never chosen. */
@@ -128,7 +130,7 @@ export const chargeMonthlyRetainers = inngest.createFunction(
             amount: total,
             returnValue: `retainer:${charge.id}`,
             // The line on CardCom's tax invoice, which is issued in Hebrew.
-            productName: `הטבה שוטפת — ${plan.name} (${members.length} עובדים)`,
+            productName: `Heali Monthly — ${plan.name} (${members.length} עובדים)`,
             createInvoice: true,
             customer: {
               fullName: (org.legal_name as string) ?? undefined,
@@ -150,6 +152,22 @@ export const chargeMonthlyRetainers = inngest.createFunction(
               transaction_id: payment.data.transactionId,
             })
             .eq("id", charge.id);
+
+          // Client notes 2026-10-19/20 — a Heali Monthly payment, keyed on the
+          // charge row so a retried step reports it under the same id.
+          syncOrgEventToCrm(
+            "b2b_payment_completed",
+            plan.org_id as string,
+            { eventId: `b2b_payment_completed:monthly:${charge.id as string}` },
+            {
+              payment_type: "heali_monthly",
+              plan_id: plan.id as string,
+              billing_month: billingMonth,
+              amount: total,
+              employee_count: members.length,
+              transaction_id: payment.data.transactionId,
+            }
+          );
         }
 
         // Credit lands in the wallet of the Heali account matching the
@@ -169,11 +187,16 @@ export const chargeMonthlyRetainers = inngest.createFunction(
 
         const matched = users ?? [];
         if (matched.length > 0) {
-          await admin.from("credits").insert(
+          // Client notes 2026-10-20 — each monthly allocation is valid for two
+          // years from the day it lands, and accumulates with earlier months.
+          const expiresAt = b2bCreditExpiry();
+          await insertCredits(
+            admin,
             matched.map((u: Record<string, unknown>) => ({
               patient_id: u.id as string,
               amount: amountPerEmployee,
               status: "active",
+              expires_at: expiresAt,
             }))
           );
         }
@@ -197,8 +220,8 @@ export const chargeMonthlyRetainers = inngest.createFunction(
             orgName: (org.trade_name as string) || (org.legal_name as string),
             description:
               locale === "en"
-                ? `Monthly benefit — ${plan.name} (${members.length} employees)`
-                : `הטבה שוטפת — ${plan.name} (${members.length} עובדים)`,
+                ? `Heali Monthly — ${plan.name} (${members.length} employees)`
+                : `Heali Monthly — ${plan.name} (${members.length} עובדים)`,
             amount: total,
             invoiceLink: `${publicSiteUrl()}/business/dashboard/budget/invoice/retainer/${charge.id}`,
             locale,

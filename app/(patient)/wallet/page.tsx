@@ -33,6 +33,7 @@ function StatusBadge({ status }: { status: WalletCredit["status"] }) {
     active: { labelKey: "creditActive", className: "bg-[#e0ffed] text-[#13D464]" },
     used: { labelKey: "creditUsed", className: "bg-[#f4f7f7] text-[#9F9F9F]" },
     refunded: { labelKey: "creditRefunded", className: "bg-[#f4f7f7] text-[#9F9F9F]" },
+    expired: { labelKey: "creditExpired", className: "bg-[#f4f7f7] text-[#9F9F9F]" },
   }[status];
   return (
     <span
@@ -321,6 +322,12 @@ function WalletContent() {
                         <p className="text-[13px] text-[#9F9F9F]">
                           {formatDate(c.createdAt, locale)}
                         </p>
+                        {/* Client notes 2026-10-20 — a business benefit's two-year date. */}
+                        {c.expiresAt && c.status === "active" && (
+                          <p className="text-[13px] text-[#9A6700]">
+                            {t("creditValidUntil", { date: formatDate(c.expiresAt, locale) })}
+                          </p>
+                        )}
                       </div>
                       <div className="flex items-center justify-between gap-3 shrink-0 sm:flex-row-reverse">
                         <span

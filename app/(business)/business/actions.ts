@@ -342,7 +342,8 @@ export async function registerOrganization(
       legal_name: legalName,
       industry: input.industry.trim() || null,
       employee_count: input.employeeCount,
-    }
+    },
+    { eventId: `organization_registered:${org.id as string}`, orgId: org.id as string }
   );
 
   // A brand-new owner verifies their address with a code, exactly like any

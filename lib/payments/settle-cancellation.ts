@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isCardcomEnabled, refundTransaction } from "./cardcom";
+import { appliedCreditPartsOf, restoreCreditParts } from "@/lib/credits/expiry";
 
 /**
  * Return a cancelled booking's money, and report where it went.
@@ -90,13 +91,19 @@ export async function settleCanceledBooking(args: {
   // `price_at_booking` is stored after credit, so the money rules below only
   // ever return the part paid by card; before `applied_credit_amount` existed a
   // cancelled or lapsed request silently kept the credit it had used.
+  //
+  // Client notes 2026-10-20 — each part comes back with the expiry it had, so
+  // cancelling never turns a two-year business benefit into credit that lasts
+  // forever. A booking made before that record existed returns one undated row.
   const creditRestored = await appliedCreditOf(bookingId);
   if (creditRestored > 0) {
-    const { error: creditError } = await admin.from("credits").insert({
-      patient_id: patientId,
-      amount: creditRestored,
-      source_booking_id: bookingId,
-      status: "active",
+    const parts = (await appliedCreditPartsOf(bookingId)) ?? [
+      { amount: creditRestored, expiresAt: null },
+    ];
+    const { error: creditError } = await restoreCreditParts({
+      patientId,
+      parts,
+      sourceBookingId: bookingId,
     });
     if (creditError) {
       console.error("[settleCanceledBooking] applied-credit restore failed:", creditError, { bookingId });

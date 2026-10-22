@@ -49,6 +49,8 @@ export const creditStatusEnum = pgEnum("credit_status", [
   "active",
   "used",
   "refunded",
+  // Client notes 2026-10-20 — a business benefit past its two-year validity.
+  "expired",
 ]);
 
 export const pricingModelEnum = pgEnum("pricing_model", [

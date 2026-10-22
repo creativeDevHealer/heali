@@ -582,16 +582,16 @@
     "organizations": {
       "title": "ארגונים",
       "transactionsLink": "רשומות פיננסיות",
-      "subtitle": "חשבונות עסקיים, רשימות העובדים שלהם, היסטוריית שליחות ותכניות הטבה שוטפת.",
+      "subtitle": "חשבונות עסקיים, רשימות העובדים שלהם, היסטוריית Heali Gifts ותכניות Heali Monthly.",
       "searchPlaceholder": "חיפוש לפי שם, ח״פ או מייל",
       "empty": "לא נמצאו ארגונים",
       "colOrg": "ארגון",
       "colCompanyId": "ח״פ",
       "colIndustry": "תחום",
       "colEmployees": "עובדים",
-      "colGifts": "מתנות",
+      "colGifts": "Heali Gifts",
       "colSpend": "הוצאה",
-      "colRetainer": "הטבה שוטפת",
+      "colRetainer": "Heali Monthly",
       "colStatus": "סטטוס",
       "statusActive": "פעיל",
       "statusSuspended": "מושעה",
@@ -601,7 +601,7 @@
       "toastReactivated": "החשבון הופעל מחדש",
       "confirmSuspendTitle": "להשעות את {name}?",
       "confirmReactivateTitle": "להפעיל מחדש את {name}?",
-      "confirmSuspendDescription": "הארגון לא יוכל לשלוח מתנות או להפעיל תכניות חדשות. הנתונים והקרדיט שכבר נטען לעובדים נשמרים.",
+      "confirmSuspendDescription": "הארגון לא יוכל לשלוח Heali Gifts או להפעיל תכניות Heali Monthly חדשות. הנתונים והקרדיט שכבר נטען לעובדים נשמרים.",
       "confirmReactivateDescription": "החשבון יחזור לפעילות מלאה עם כל הנתונים שנשמרו.",
       "confirmSuspendLabel": "השעה",
       "confirmReactivateLabel": "הפעל מחדש",
@@ -619,7 +619,7 @@
         "tabDetails": "פרטי החברה",
         "tabEmployees": "עובדים",
         "tabSends": "היסטוריית שליחות",
-        "tabPlans": "הטבה שוטפת",
+        "tabPlans": "Heali Monthly",
         "toastUpdated": "פרטי הארגון עודכנו",
         "fieldLegalName": "שם החברה",
         "fieldCompanyId": "ח״פ",
@@ -642,7 +642,7 @@
         "sendColTotal": "סה״כ",
         "sendColSentAt": "נשלח",
         "scheduledFor": "מתוזמן ל-{date}",
-        "emptySends": "לא נשלחו מתנות",
+        "emptySends": "לא נשלחו Heali Gifts",
         "planColName": "תכנית",
         "planColMembers": "עובדים",
         "planColPerEmployee": "לעובד",
@@ -651,15 +651,15 @@
         "planColStatus": "סטטוס",
         "planActive": "פעיל",
         "planCancelled": "בוטל",
-        "emptyPlans": "אין תכניות הטבה שוטפת"
+        "emptyPlans": "אין תכניות Heali Monthly"
       },
       "transactions": {
         "title": "רשומות פיננסיות",
-        "subtitle": "כל התנועות מכל הארגונים — מתנות חד-פעמיות וחיובי הטבה שוטפת.",
+        "subtitle": "כל התנועות מכל הארגונים — Heali Gifts וחיובי Heali Monthly.",
         "backToOrganizations": "חזרה לארגונים",
         "filterAll": "הכל",
-        "filterGifts": "מתנות",
-        "filterRetainer": "הטבה שוטפת",
+        "filterGifts": "Heali Gifts",
+        "filterRetainer": "Heali Monthly",
         "filterFailed": "חיובים שנכשלו",
         "totalLabel": "סה״כ:",
         "empty": "אין תנועות להצגה",
@@ -691,13 +691,13 @@
       "funnel": {
         "registered": "נרשמו",
         "uploadedRoster": "העלו רשימת עובדים",
-        "sentFirstGift": "שלחו מתנה ראשונה",
-        "sentSecondGift": "שלחו מתנה שנייה",
-        "startedRetainer": "הפעילו הטבה שוטפת"
+        "sentFirstGift": "שלחו Heali Gifts בפעם הראשונה",
+        "sentSecondGift": "שלחו Heali Gifts בפעם השנייה",
+        "startedRetainer": "הפעילו Heali Monthly"
       },
       "engagementTitle": "הפעלה ומעורבות",
-      "statMedianDaysToFirstGift": "ימים (חציון) עד המתנה הראשונה",
-      "statOrgsThatSent": "ארגונים ששלחו מתנה",
+      "statMedianDaysToFirstGift": "ימים (חציון) עד Heali Gifts הראשון",
+      "statOrgsThatSent": "ארגונים ששלחו Heali Gifts",
       "statOrgsWithRoster": "ארגונים שהעלו רשימת עובדים",
       "statSendsPerOrgPerMonth": "שליחות לארגון בחודש",
       "statAvgEmployeesPerSend": "עובדים ממוצע בשליחה",
@@ -706,13 +706,13 @@
       "statActiveOrgs60": "ארגונים פעילים ב-60 יום",
       "statActiveOrgs90": "ארגונים פעילים ב-90 יום",
       "preferencesTitle": "העדפות מוצר",
-      "popularPackages": "סוגי מתנה פופולריים",
+      "popularPackages": "סוגי Heali Gifts פופולריים",
       "chosenAmounts": "סכומים נבחרים",
       "noData": "אין נתונים",
-      "retainerTitle": "הטבה שוטפת",
-      "statOrgsWithActivePlan": "ארגונים עם תכנית פעילה",
+      "retainerTitle": "Heali Monthly",
+      "statOrgsWithActivePlan": "ארגונים עם תכנית Heali Monthly פעילה",
       "statMrr": "הכנסה חודשית חוזרת (MRR)",
-      "statPlanChurn": "נטישת תכניות",
+      "statPlanChurn": "נטישת תכניות Heali Monthly",
       "employeeSideTitle": "צד העובד",
       "statRedemptionRate": "שיעור מימוש כולל",
       "statMedianDaysToFirstBooking": "ימים (חציון) עד ההזמנה הראשונה",
@@ -736,9 +736,9 @@
     "b2bSettings": {
       "noPermission": "אין הרשאה לצפייה בהגדרות",
       "title": "הגדרות B2B",
-      "subtitle": "חבילות מתנה, סוגי אירועים, סכומי מינימום ותוכן דף הנחיתה העסקי — שינוי כאן משפיע מיד על אשף השליחה ועל דף הנחיתה, ללא פריסת קוד.",
+      "subtitle": "חבילות Heali Gifts, סוגי אירועים, סכומי מינימום ותוכן דף הנחיתה העסקי — שינוי כאן משפיע מיד על אשף השליחה ועל דף הנחיתה, ללא פריסת קוד.",
       "englishOptional": "שדות באנגלית הם רשות — כל שדה שיישאר ריק יוצג בעברית גם למשתמשים שבחרו אנגלית.",
-      "packagesTitle": "חבילות מתנה",
+      "packagesTitle": "חבילות Heali Gifts",
       "packagesNote": "מוצגות בדף הנחיתה ובאשף השליחה. המזהה נשמר על כל שליחה — שינוי מזהה קיים ינתק אותה מההיסטוריה.",
       "fieldKey": "מזהה",
       "fieldName": "שם",
@@ -760,9 +760,9 @@
       "saveEventTypes": "שמירת אירועים",
       "newEventType": "אירוע חדש",
       "pricingTitle": "מחירים וסכומי מינימום",
-      "pricingNote": "המינימום למתנה חד־פעמית ולהטבה שוטפת, והסכומים המוצעים באשף לפני ״סכום אחר״.",
-      "fieldMinGiftAmount": "מינימום למתנה חד־פעמית",
-      "fieldMinRetainerAmount": "מינימום להטבה שוטפת",
+      "pricingNote": "המינימום ל-Heali Gifts ול-Heali Monthly, והסכומים המוצעים באשף לפני ״סכום אחר״.",
+      "fieldMinGiftAmount": "מינימום ל-Heali Gifts",
+      "fieldMinRetainerAmount": "מינימום ל-Heali Monthly",
       "fieldAmountPresets": "סכומים מוצעים (מופרדים בפסיק)",
       "savePricing": "שמירת תמחור",
       "landingTitle": "תוכן דף הנחיתה העסקי",
@@ -786,9 +786,11 @@
         "duplicateEventKey": "מזהה אירוע כפול: {key}",
         "invalidDateField": "שדה תאריך לא חוקי",
         "minimumsMustBePositive": "סכומי מינימום חייבים להיות גדולים מאפס",
-        "retainerFloorEnforcedInDatabase": "מינימום ההטבה השוטפת נאכף גם במסד הנתונים — הורדה מתחת ל-₪150 דורשת שינוי סכימה",
+        "retainerFloorEnforcedInDatabase": "מינימום Heali Monthly נאכף גם במסד הנתונים — הורדה מתחת ל-₪150 דורשת שינוי סכימה",
         "atLeastOnePreset": "יש להגדיר לפחות סכום מוצע אחד",
-        "atLeastOneCard": "חייב להישאר לפחות כרטיס אחד"
+        "atLeastOneCard": "חייב להישאר לפחות כרטיס אחד",
+        "creditPriceMustBePositive": "מחיר הקרדיט חייב להיות גדול מאפס",
+        "amountsMustBeWholeCredits": "המינימומים והסכומים המוצעים חייבים להיות כפולות של מחיר הקרדיט (₪{price})"
       },
       "landingCopyTitle": "טקסטים בעמוד הנחיתה",
       "landingCopyNote": "כותרות וכפתורים בעמוד הנחיתה העסקי. שינוי נכנס לתוקף מיד, ללא פריסה.",
@@ -803,21 +805,22 @@
         "heroBody": "פסקה שנייה",
         "ctaRegister": "כפתור פתיחת חשבון",
         "ctaMeeting": "כפתור תיאום פגישה",
+        "trustTitle": "כותרת אמינות",
+        "trustBody": "טקסט אמינות",
         "platformEyebrow": "כותרת אנגלית — פלטפורמה",
         "platformTitle": "כותרת פלטפורמה",
         "platformBody": "טקסט פלטפורמה",
         "modelsTitle": "כותרת שני המסלולים",
         "modelsSubtitle": "תיאור שני המסלולים",
+        "termsTitle": "כותרת תנאי ההטבות",
         "builtTitle": "כותרת יתרונות המערכת",
-        "packagesTitle": "כותרת חבילות",
-        "packagesSubtitle": "תיאור חבילות",
-        "sendWithThis": "כפתור שליחה בחבילה",
         "finalCtaTitle": "כותרת סיום",
         "finalCtaBody": "טקסט סיום",
         "finalCtaButton": "כפתור סיום"
       },
       "fieldCardTagline": "שורת משנה",
-      "fieldCardTaglineEn": "שורת משנה באנגלית"
+      "fieldCardTaglineEn": "שורת משנה באנגלית",
+      "fieldCreditPrice": "מחיר קרדיט (₪, כולל מע״מ)"
     },
     "errorPage": {
       "description": "אירעה שגיאה בטעינת הדף",
@@ -1896,16 +1899,16 @@
   "claim": {
     "genericError": "שגיאה",
     "invalidLink": "הקישור אינו תקין",
-    "invalidBody": "ייתכן שהקישור פג, כבר נוצל, או שהמתנה עדיין לא נשלחה.",
+    "invalidBody": "ייתכן שהקישור פג, כבר נוצל, או שההטבה עדיין לא נשלחה.",
     "toHome": "לעמוד הבית",
-    "sentYouGift": "{org} שלחו לך מתנה",
+    "sentYouGift": "{org} שלחו לך הטבת Heali Gifts",
     "creditLabel": "קרדיט",
-    "giftType": "סוג המתנה",
-    "alreadyClaimed": "המתנה הזו כבר נטענה לארנק. אפשר להשתמש בה בכל טיפול בפלטפורמה.",
+    "giftType": "סוג ההטבה",
+    "alreadyClaimed": "ההטבה הזו כבר נטענה לארנק. אפשר להשתמש בה בכל טיפול בפלטפורמה.",
     "toMyWallet": "לארנק שלי",
     "signedInPrompt": "הקרדיט ייטען לארנק שלך, ותוכל/י לקבוע טיפול אצל כל מטפל שתבחר/י.",
     "loadToWallet": "טעינת הקרדיט לארנק",
-    "signInPrompt": "כדי לממש את המתנה יש להתחבר או להירשם. הקרדיט ייטען לארנק שלך מיד לאחר מכן.",
+    "signInPrompt": "כדי לממש את ההטבה יש להתחבר או להירשם. הקרדיט ייטען לארנק שלך מיד לאחר מכן.",
     "loginExisting": "כניסה לחשבון קיים",
     "quickRegister": "הרשמה מהירה"
   },
@@ -2193,10 +2196,10 @@
     "attendInvalidBody": "ייתכן שהקוד כבר מומש או שפג תוקפו. בקשו מהמטפל/ת להציג קוד חדש."
   },
   "actionErrors": {
-    "signInToClaim": "יש להתחבר כדי לממש את המתנה",
+    "signInToClaim": "יש להתחבר כדי לממש את ההטבה",
     "invalidLink": "הקישור אינו תקין",
-    "giftAlreadyClaimed": "המתנה כבר מומשה",
-    "giftNotSentYet": "המתנה טרם נשלחה",
+    "giftAlreadyClaimed": "ההטבה כבר מומשה",
+    "giftNotSentYet": "ההטבה טרם נשלחה",
     "creditLoadFailed": "שגיאה בטעינת הקרדיט",
     "tooManyAttempts": "יותר מדי ניסיונות, נסה שוב בעוד {seconds} שניות",
     "tryAgainInSeconds": "נסה שוב בעוד {seconds} שניות",
@@ -2401,12 +2404,13 @@
     "calendarSyncFailed": "סנכרון היומן נכשל",
     "calendarDisconnectFailed": "ניתוק היומן נכשל",
     "practitionerUpdateFailed": "עדכון המטפל נכשל",
-    "retainerCardRequired": "כדי להפעיל הטבה שוטפת יש קודם לשמור כרטיס אשראי לחיוב החודשי.",
+    "retainerCardRequired": "כדי להפעיל Heali Monthly יש קודם לשמור כרטיס אשראי לחיוב החודשי.",
     "paymentsNotConnected": "תשלום בכרטיס אשראי עדיין לא מחובר. פנו לצוות Heali.",
     "paymentStartFailed": "לא הצלחנו לפתוח את דף התשלום. נסו שוב.",
     "greetingTooLong": "הברכה ארוכה מדי — עד {max} תווים.",
     "employeeFileUnsupported": "יש להעלות את קובץ האקסל של התבנית (xlsx).",
-    "attendanceQrFailed": "יצירת קוד האישור נכשלה"
+    "attendanceQrFailed": "יצירת קוד האישור נכשלה",
+    "wholeCreditsRequired": "הסכום לעובד נקבע בקרדיטים שלמים — ₪{price} לקרדיט כולל מע״מ."
   },
   "business": {
     "landing": {
@@ -2421,17 +2425,28 @@
         "ctaMeeting": "תיאום פגישת היכרות",
         "loginPrompt": "כבר יש לכם חשבון ארגוני?",
         "ctaLogin": "כניסה",
-        "imageAlt": "שני אנשים עומדים בשקיעה על שפת אגם",
+        "imageAlt": "אישה מודטת מול הזריחה על מרפסת עץ",
         "card": {
           "title": "Heali Monthly",
-          "status": "פעילה",
           "members": "{count} עובדים",
-          "amount": "₪{amount} לעובד לחודש",
-          "booked": "{percent}% כבר קבעו טיפול"
+          "amount": "₪{amount} לעובד לחודש"
         }
       },
+      "trust": {
+        "title": "לא מתחילים מאפס.",
+        "body": "Heali נשענת על הפעילות הקיימת של מרידיאן, ומביאה לארגונים את הניסיון והתשתית שמאחוריה.",
+        "stats": {
+          "therapists": "מטפלים בפריסה ארצית",
+          "clients": "לקוחות פעילים"
+        },
+        "range": {
+          "title": "מגוון רחב של טיפולים",
+          "body": "טיפולי גוף, רפואה משלימה, טיפולים רגשיים, טיפולים זוגיים, בתי ספא ועוד."
+        },
+        "note": "הנתונים מתייחסים לפעילות הקיימת של מרידיאן."
+      },
       "platform": {
-        "eyebrow": "One platform. Endless possibilities.",
+        "eyebrow": "פלטפורמה אחת. אינסוף אפשרויות.",
         "title": "כל עובד הוא עולם בפני עצמו. עכשיו גם ההטבות שלכם יכולות להיות כאלה.",
         "body": "במקום להעניק לכולם את אותה מתנה, Heali מאפשרת לכל עובד לבחור את הטיפול המתאים לו מתוך מגוון תחומי טיפול ומטפלים בפריסה ארצית.",
         "tiles": {
@@ -2444,8 +2459,8 @@
         }
       },
       "models": {
-        "title": "Two ways to care",
-        "subtitle": "אפשר להפעיל את שני המסלולים במקביל — הטבה חודשית שוטפת לצד מתנות לאירועים.",
+        "title": "Two ways to care.",
+        "subtitle": "אפשר להפעיל את שני המסלולים במקביל — Heali Monthly לצד Heali Gifts לאירועים.",
         "retainerMinimum": "מינימום ₪{amount} לעובד לחודש",
         "points": {
           "selectEmployees": "בחירת עובדים לפי מחלקה, יום הולדת או ותק",
@@ -2455,8 +2470,17 @@
           "pauseAnytime": "עצירה או שינוי בכל שלב"
         }
       },
+      "terms": {
+        "title": "תנאי ההטבות",
+        "items": {
+          "validity": "ההטבות תקפות לשנתיים ממועד ההקצאה.",
+          "accumulation": "ניתן לצבור יתרות באופן מלא.",
+          "cancellation": "ביטול מסלול חודשי מפסיק חיובים והקצאות עתידיים בלבד. הטבות שכבר שולמו והוקצו נשארות לעובדים עד לתום תוקפן.",
+          "price": "מחיר קרדיט: ₪{price} כולל מע״מ."
+        }
+      },
       "built": {
-        "title": "Built for people. Designed for organizations.",
+        "title": "נבנה עבור אנשים. תוכנן עבור ארגונים.",
         "items": {
           "selfSignup": "הרשמה עצמאית של חברות וארגונים.",
           "distribution": "חלוקת הטבות חודשיות או חד-פעמיות.",
@@ -2469,22 +2493,18 @@
       },
       "preview": {
         "greeting": "שלום, צוות משאבי אנוש",
-        "chartTitle": "טיפולים שמומשו",
-        "monthlyTitle": "Heali Monthly",
-        "monthlyLine": "{count} עובדים · ₪{amount} לעובד",
-        "employeesTitle": "עובדים",
+        "departments": {
+          "rnd": "פיתוח",
+          "sales": "מכירות",
+          "marketing": "שיווק",
+          "operations": "תפעול"
+        },
         "sample": {
           "first": "נועה לוי",
           "second": "איתי כהן",
           "third": "מאיה פרץ"
         },
-        "statusBooked": "קבע טיפול",
-        "statusCredit": "קרדיט זמין"
-      },
-      "packages": {
-        "title": "שלחו בדיוק מה שמתאים",
-        "subtitle": "קרדיט פתוח או חבילה ממוקדת — סוג החבילה קובע אילו טיפולים העובד יכול לממש.",
-        "sendWithThis": "שליחה עם החבילה הזו"
+        "planName": "Heali Monthly"
       },
       "finalCta": {
         "title": "רווחה ארגונית שמרגישים באמת.",
@@ -2550,20 +2570,20 @@
       }
     },
     "dashboard": {
-      "sendGift": "שלח מתנה",
+      "sendGift": "שליחת Heali Gifts",
       "nav": {
         "home": "ראשי",
         "employees": "ניהול עובדים",
         "reports": "דוחות",
         "budget": "ניהול תקציב",
-        "retainer": "הטבה שוטפת",
+        "retainer": "Heali Monthly",
         "team": "ניהול צוות"
       },
       "home": {
         "emptyWithCount": "יש לכם {count} עובדים — התחילו בהוספתם",
         "emptyNoCount": "התחילו בהוספת רשימת העובדים שלכם",
         "statEmployeesAdded": "עובדים שהתווספו",
-        "statGiftsSent": "מתנות נשלחו",
+        "statGiftsSent": "Heali Gifts שנשלחו",
         "statEmployeesBooked": "עובדים שהזמינו טיפול",
         "eventsTitle": "אירועים החודש",
         "eventBirthday": "יום הולדת החודש",
@@ -2581,9 +2601,9 @@
       "joinButton": "הצטרפות לחשבון"
     },
     "retainer": {
-      "title": "הטבה שוטפת",
+      "title": "Heali Monthly",
       "newPlan": "תכנית חדשה",
-      "intro": "מגדירים פעם אחת, והמערכת טוענת קרדיט לארנק של כל עובד מדי חודש דרך הכרטיס השמור. הקרדיט נצבר ללא תפוגה וניתן לשימוש בכל טיפול בפלטפורמה. כל שינוי בתכנית — הוספת עובדים, הסרתם, שינוי סכום או תאריך סיום — נכנס לתוקף מהחודש הבא.",
+      "intro": "מגדירים פעם אחת, והמערכת טוענת קרדיט לארנק של כל עובד מדי חודש דרך הכרטיס השמור. הקרדיט נצבר במלואו, כל טעינה בתוקף לשנתיים ממועד ההקצאה, וניתן להשתמש בו בכל טיפול בפלטפורמה. כל שינוי בתכנית — הוספת עובדים, הסרתם, שינוי סכום או תאריך סיום — נכנס לתוקף מהחודש הבא.",
       "enrolledEmployees": "עובדים מוגדרים",
       "totalMonthlyCost": "עלות חודשית כוללת",
       "planNameLabel": "שם התכנית",
@@ -2604,7 +2624,7 @@
       "monthlyCost": "עלות חודשית",
       "mandateNotice": "בכל 1 לחודש ייגבה מהכרטיס השמור החיוב החודשי של התכנית, עד החודש האחרון שבחרתם. אין חיוב מראש על כל התקופה.",
       "confirmAndActivate": "אישור והפעלה",
-      "cancelPlanDescription": "החיוב החודשי יופסק מהחודש הבא. קרדיט שכבר נטען לעובדים יישאר שלהם.",
+      "cancelPlanDescription": "החיובים וההקצאות העתידיים יופסקו מהחודש הבא. קרדיט שכבר שולם והוקצה לעובדים נשאר שלהם עד תום תוקפו.",
       "cancelPlanConfirm": "בטל תכנית",
       "planActivated": "התכנית הופעלה",
       "planCancelled": "התכנית בוטלה",
@@ -2636,18 +2656,22 @@
       "periodTotalNote": "סה״כ לאורך כל התקופה: ₪{total}. הסכום נגבה בכל חודש בנפרד, לא בבת אחת.",
       "card": {
         "title": "אמצעי תשלום לחיוב החודשי",
-        "missing": "עדיין לא נשמר כרטיס אשראי. בלי כרטיס שמור אי אפשר להפעיל הטבה שוטפת.",
+        "missing": "עדיין לא נשמר כרטיס אשראי. בלי כרטיס שמור אי אפשר להפעיל Heali Monthly.",
         "saved": "כרטיס אשראי שמור לחיוב החודשי",
         "savedExpiry": "כרטיס אשראי שמור לחיוב החודשי · תוקף {expiry}",
         "add": "הוספת כרטיס אשראי",
         "replace": "החלפת כרטיס",
         "savedToast": "הכרטיס נשמר",
         "failedToast": "שמירת הכרטיס לא הושלמה",
-        "notConnected": "תשלום בכרטיס אשראי עדיין לא מחובר, ולכן אי אפשר להפעיל הטבה שוטפת כרגע."
-      }
+        "notConnected": "תשלום בכרטיס אשראי עדיין לא מחובר, ולכן אי אפשר להפעיל Heali Monthly כרגע."
+      },
+      "creditsPerEmployeeLabel": "קרדיטים לעובד לחודש",
+      "minimumCreditsPlaceholder": "מינימום {count}",
+      "creditsAmountLine": "₪{amount} לעובד לחודש · ₪{price} לקרדיט כולל מע״מ",
+      "creditPriceNote": "כל קרדיט ₪{price} כולל מע״מ."
     },
     "send": {
-      "title": "שליחת מתנה",
+      "title": "שליחת Heali Gifts",
       "exit": "יציאה",
       "searchPlaceholder": "חיפוש לפי שם או מייל...",
       "clearFilters": "נקה פילטרים",
@@ -2658,9 +2682,9 @@
       "employeesSelected": "{count} עובדים נבחרו",
       "continue": "המשך",
       "back": "חזור",
-      "giftTypeLabel": "סוג המתנה",
+      "giftTypeLabel": "סוג ההטבה",
       "creditPerEmployee": "קרדיט לעובד",
-      "customAmount": "סכום חופשי",
+      "customAmount": "מספר קרדיטים אחר",
       "customAmountLabel": "סכום לעובד (מינימום ₪{amount})",
       "whenToSend": "מתי לשלוח",
       "sendNow": "שלחו עכשיו",
@@ -2668,16 +2692,16 @@
       "paymentPendingNotice": "חיוב בכרטיס אשראי עבור ארגונים טרם חובר. השליחה תירשם עם סטטוס תשלום \"ממתין\", וניתן יהיה להשלים את החיוב לאחר חיבור הסליקה.",
       "invoiceNotice": "חשבונית תישלח אוטומטית למייל לאחר התשלום.",
       "confirmAndSend": "אישור ושליחה",
-      "giftSent": "המתנה נשלחה",
+      "giftSent": "הטבת Heali Gifts נשלחה",
       "recipientsLine": "עובדים שקיבלו: {count}",
-      "giftTypeLine": "סוג מתנה: {type}",
+      "giftTypeLine": "סוג ההטבה: {type}",
       "creditPerEmployeeLine": "קרדיט לעובד: ₪{amount}",
       "totalLine": "סה״כ: ₪{total}",
       "sendDateLine": "תאריך שליחה: {date}",
       "confirmationNote": "העובדים שנבחרו יקבלו עוד מעט מייל עם הקרדיט שלהם.",
       "backToDashboard": "חזרה לדשבורד",
       "employeesSelectedLabel": "עובדים שנבחרו",
-      "giftTypeShort": "סוג מתנה",
+      "giftTypeShort": "סוג ההטבה",
       "totalDue": "סה״כ לתשלום",
       "noMatchingEmployees": "אין עובדים שמתאימים לסינון",
       "colSelect": "סימון",
@@ -2701,16 +2725,19 @@
       },
       "greetingLabel": "ברכה מהחברה (לא חובה)",
       "greetingPlaceholder": "למשל: תודה על שנה מדהימה! מאחלים לכם בריאות ומנוחה — ההנהלה",
-      "greetingHint": "הברכה תופיע במייל שכל עובד/ת יקבלו עם המתנה.",
+      "greetingHint": "הברכה תופיע במייל שכל העובדים יקבלו עם ההטבה.",
       "continueToPayment": "מעבר לתשלום מאובטח",
       "securePaymentNotice": "התשלום מתבצע בדף המאובטח של קארדקום. חשבונית מס קבלה תישלח למייל הארגון מיד לאחר החיוב.",
-      "paymentFailed": "התשלום לא הושלם, והמתנה לא נשלחה. אפשר לנסות שוב.",
+      "paymentFailed": "התשלום לא הושלם, וההטבה לא נשלחה. אפשר לנסות שוב.",
       "complete": {
         "processingTitle": "התשלום בעיבוד",
-        "processingBody": "ברגע שהתשלום יאושר, המתנה תישלח לעובדים. אפשר לרענן את הדף בעוד רגע.",
-        "scheduledNote": "המתנה תישלח לעובדים ב-{date}.",
-        "notFound": "לא מצאנו את המשלוח הזה."
-      }
+        "processingBody": "ברגע שהתשלום יאושר, ההטבה תישלח לעובדים. אפשר לרענן את הדף בעוד רגע.",
+        "scheduledNote": "ההטבה תישלח לעובדים ב-{date}.",
+        "notFound": "לא מצאנו את שליחת ה-Heali Gifts הזו."
+      },
+      "creditCount": "{count, plural, one {קרדיט אחד} two {2 קרדיטים} other {# קרדיטים}}",
+      "customCreditsLabel": "מספר קרדיטים לעובד (מינימום {count})",
+      "creditPriceNote": "כל קרדיט ₪{price} כולל מע״מ."
     },
     "employees": {
       "title": "ניהול עובדים",
@@ -2765,15 +2792,15 @@
       },
       "templateNotes": {
         "fullName": "חובה. שם פרטי ושם משפחה, למשל: ישראל ישראלי",
-        "email": "חובה. כתובת המייל שאליה תישלח המתנה, למשל: israel@company.co.il",
+        "email": "חובה. כתובת המייל שאליה תישלח ההטבה, למשל: israel@company.co.il",
         "department": "חובה. המחלקה של העובד/ת, למשל: פיתוח",
-        "dateOfBirth": "לא חובה. בפורמט DD/MM/YYYY, למשל: 14/03/1990 — משמש לשליחת מתנות ביום ההולדת",
+        "dateOfBirth": "לא חובה. בפורמט DD/MM/YYYY, למשל: 14/03/1990 — משמש לשליחת Heali Gifts ביום ההולדת",
         "startDate": "חובה. תאריך תחילת העבודה בפורמט DD/MM/YYYY, למשל: 01/09/2023"
       },
       "nextStepsTitle": "הרשימה עלתה. מה עכשיו?",
-      "nextStepsBody": "אפשר לשלוח לעובדים מתנה כבר עכשיו, לתזמן אותה לתאריך מסוים או לצרף לה ברכה אישית מהחברה.",
-      "nextSendGift": "שליחת מתנה",
-      "nextScheduleGift": "תזמון מתנה",
+      "nextStepsBody": "אפשר לשלוח לעובדים Heali Gifts כבר עכשיו, לתזמן לתאריך מסוים או לצרף ברכה אישית מהחברה.",
+      "nextSendGift": "שליחת Heali Gifts",
+      "nextScheduleGift": "תזמון Heali Gifts",
       "nextAddGreeting": "הוספת ברכה מהחברה"
     },
     "team": {
@@ -2796,7 +2823,7 @@
       "cancelInviteTitle": "לבטל את ההזמנה שנשלחה ל-{email}?",
       "removeAccessTitle": "להסיר את הגישה של {name} לחשבון הארגון?",
       "cancelInviteDescription": "הקישור בהזמנה יפסיק לעבוד מיד.",
-      "removeAccessDescription": "הגישה נחסמת מיד. נתוני הארגון — עובדים והיסטוריית מתנות — נשארים כפי שהם.",
+      "removeAccessDescription": "הגישה נחסמת מיד. נתוני הארגון — עובדים והיסטוריית Heali Gifts — נשארים כפי שהם.",
       "cancelInviteConfirm": "בטל הזמנה",
       "removeAccessConfirm": "הסר גישה"
     },
@@ -2808,13 +2835,13 @@
       "emptyTitle": "אין הוצאות בתקופה שנבחרה",
       "emptyDescription": "שינוי טווח התאריכים יציג רכישות אחרות",
       "colDate": "תאריך",
-      "colGiftType": "סוג מתנה",
+      "colGiftType": "סוג ההטבה",
       "colEmployees": "עובדים",
       "colPerEmployee": "לעובד",
       "colTotal": "סה״כ",
       "colList": "רשימה",
       "colInvoice": "חשבונית",
-      "recurringBenefit": "הטבה שוטפת",
+      "recurringBenefit": "Heali Monthly",
       "download": "הורדה",
       "noRecipients": "לא נמצאו עובדים לשליחה זו",
       "csvFullName": "שם מלא",
@@ -2833,22 +2860,22 @@
         "vat": "מע״מ {rate}%",
         "totalDue": "סה״כ לתשלום",
         "footerNote": "מסמך זה מופק אוטומטית ממערכת Heali. לשאלות בנוגע לחיוב ניתן לפנות לתמיכה.",
-        "retainerLine": "הטבה שוטפת — {name}"
+        "retainerLine": "Heali Monthly — {name}"
       }
     },
     "reports": {
       "title": "דוחות",
-      "subtitle": "מדידת מימוש ההטבה — כמה עובדים קיבלו מתנה וכמה מהם קבעו טיפול בפועל",
+      "subtitle": "מדידת מימוש ההטבה — כמה עובדים קיבלו Heali Gifts וכמה מהם קבעו טיפול בפועל",
       "rangeFrom": "מ־",
       "rangeTo": "עד",
-      "giftsSent": "מתנות נשלחו",
+      "giftsSent": "Heali Gifts שנשלחו",
       "bookedAtLeastOne": "קבעו לפחות טיפול אחד",
       "emptyTitle": "אין נתונים בתקופה שנבחרה",
-      "emptyDescription": "לאחר שליחת מתנות יופיעו כאן נתוני המימוש לפי מחלקה וסוג מתנה",
-      "chartSentByDepartment": "מתנות שנשלחו לפי מחלקה",
+      "emptyDescription": "לאחר שליחת Heali Gifts יופיעו כאן נתוני המימוש לפי מחלקה וסוג הטבה",
+      "chartSentByDepartment": "Heali Gifts שנשלחו לפי מחלקה",
       "chartBookedByDepartment": "אחוז שקבעו טיפול לפי מחלקה",
-      "chartSentByPackage": "מתנות שנשלחו לפי סוג מתנה",
-      "chartBookedByPackage": "אחוז שקבעו טיפול לפי סוג מתנה",
+      "chartSentByPackage": "Heali Gifts שנשלחו לפי סוג הטבה",
+      "chartBookedByPackage": "אחוז שקבעו טיפול לפי סוג הטבה",
       "noDepartmentData": "אין נתוני מחלקות",
       "noPackageData": "אין נתוני חבילות"
     }
@@ -2934,7 +2961,9 @@
       "packageHistory": "היסטוריית טיפולים בחבילות",
       "moneyHistory": "היסטוריית זיכויים",
       "showHistory": "פירוט תנועות",
-      "bookFromPackage": "הזמנת טיפול מהחבילה"
+      "bookFromPackage": "הזמנת טיפול מהחבילה",
+      "creditExpired": "פג תוקף",
+      "creditValidUntil": "בתוקף עד {date}"
     },
     "home": {
       "treatmentsAvailable": "{count} טיפולים זמינים",
@@ -3141,7 +3170,7 @@
       "colContacts": "אנשי קשר",
       "colPlan": "מסלול",
       "ownerTag": "בעלים",
-      "lastGift": "מתנה אחרונה: {label}",
+      "lastGift": "Heali Gifts אחרון: {label}",
       "noPlan": "ללא מסלול פעיל",
       "emailAction": "שליחת מייל",
       "composeTitle": "שליחת מייל לארגונים",
@@ -3181,7 +3210,7 @@
       "revenueTitle": "הכנסות בתקופה",
       "revenueBookings": "טיפולים ששולמו בכרטיס",
       "revenuePackages": "מכירת חבילות ומתנות",
-      "revenueBusiness": "ארגונים (מתנות והטבות חודשיות)",
+      "revenueBusiness": "ארגונים (Heali Gifts ו-Heali Monthly)",
       "revenueNote": "טיפולים נספרים לפי תאריך הטיפול, חבילות ומתנות לפי תאריך הרכישה. טיפול שמומש מחבילה לא נספר פעמיים.",
       "projectionsTitle": "תחזית תשלומים למטפלים",
       "termsWhatIf": "תנאי תשלום (שוטף + ימים)",

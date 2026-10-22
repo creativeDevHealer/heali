@@ -139,8 +139,13 @@ export default function AdminPatientDetailPage() {
       });
 
       // Fetch credits
-      const { data: credits } = await supabase.from("credits").select("amount").eq("patient_id", id).eq("status", "active");
-      const creditBalance = (credits ?? []).reduce((sum: number, c: { amount: string }) => sum + Number(c.amount || 0), 0);
+      // `*` so `expires_at` is read once its migration has run. A business
+      // benefit past its two-year date (2026-10-20) no longer counts.
+      const { data: credits } = await supabase.from("credits").select("*").eq("patient_id", id).eq("status", "active");
+      const now = Date.now();
+      const creditBalance = (credits ?? [])
+        .filter((c: { expires_at?: string | null }) => !c.expires_at || new Date(c.expires_at).getTime() > now)
+        .reduce((sum: number, c: { amount: string }) => sum + Number(c.amount || 0), 0);
 
       return { patient, bookings, creditBalance };
     },

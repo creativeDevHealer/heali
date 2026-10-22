@@ -9,6 +9,8 @@ import type { Locale } from "@/i18n/request";
 import { isCardcomEnabled } from "@/lib/payments/cardcom";
 import { startGiftPayment } from "@/lib/payments/org-payments";
 import { deliverGiftSend, emailGiftInvoice } from "@/lib/business/gift-delivery";
+import { syncOrgEventToCrm } from "@/lib/crm/gohighlevel";
+import { isWholeCredits, minimumCreditAmount } from "@/lib/business/credits";
 
 interface ActionResult {
   success: boolean;
@@ -60,8 +62,13 @@ export async function createGiftSend(input: SendGiftInput): Promise<SendGiftResu
   // Re-read the configured minimum here rather than trusting the client: the
   // admin can change it, and the wizard's copy may be stale.
   const settings = await fetchB2bSettings();
-  if (input.amountPerEmployee < settings.minGiftAmount) {
-    return { success: false, error: t("minAmountPerEmployee", { amount: settings.minGiftAmount }) };
+  // Client notes 2026-10-20 — whole credits only, at least the minimum.
+  const minAmount = minimumCreditAmount(settings.minGiftAmount, settings.creditPrice);
+  if (!isWholeCredits(input.amountPerEmployee, settings.creditPrice)) {
+    return { success: false, error: t("wholeCreditsRequired", { price: settings.creditPrice }) };
+  }
+  if (input.amountPerEmployee < minAmount) {
+    return { success: false, error: t("minAmountPerEmployee", { amount: minAmount }) };
   }
 
   const greeting = input.greetingMessage?.trim() ?? "";
@@ -156,13 +163,37 @@ export async function createGiftSend(input: SendGiftInput): Promise<SendGiftResu
     totalAmount: total,
   };
 
+  // Client notes 2026-10-19/20 — creating the gift and assigning it are two
+  // operational CRM events, keyed on the send so a repeat is recognisable.
+  const giftCrm = (sendStatus: string) => {
+    const details = {
+      benefit_type: "heali_gifts",
+      package_key: input.packageKey,
+      amount_per_employee: input.amountPerEmployee,
+      total_amount: total,
+      send_on: input.sendOn,
+    };
+    syncOrgEventToCrm(
+      "b2b_benefit_created",
+      org.id,
+      { eventId: `b2b_benefit_created:gift:${send.id as string}`, status: sendStatus },
+      details
+    );
+    syncOrgEventToCrm(
+      "b2b_benefit_assigned",
+      org.id,
+      { eventId: `b2b_benefit_assigned:gift:${send.id as string}`, status: sendStatus },
+      { ...details, employee_count: finalRecipients.length }
+    );
+  };
+
   if (isCardcomEnabled()) {
     const count = finalRecipients.length;
     const payment = await startGiftPayment({
       sendId: send.id as string,
       total,
       // The line on CardCom's tax invoice, which is issued in Hebrew.
-      description: `${label} — ${count} ${count === 1 ? "עובד" : "עובדים"}`,
+      description: `Heali Gifts — ${label} — ${count} ${count === 1 ? "עובד" : "עובדים"}`,
       orgName: org.legalName,
       contactEmail: org.contactEmail,
     });
@@ -171,8 +202,10 @@ export async function createGiftSend(input: SendGiftInput): Promise<SendGiftResu
       await admin.from("org_gift_sends").delete().eq("id", send.id);
       return { success: false, error: t("paymentStartFailed") };
     }
+    giftCrm("awaiting_payment");
     return { ...result, redirectUrl: payment.url };
   }
+  giftCrm(input.sendOn ? "scheduled" : "sent");
 
   // #70/#71 — a scheduled send stays silent until its date arrives; the job
   // that stamps `sent_at` is what mails those.
@@ -189,6 +222,8 @@ export interface GiftConfig {
   packages: { key: string; label: string; description: string }[];
   presets: number[];
   minAmount: number;
+  /** Shekels per credit, VAT included — amounts are whole credits (2026-10-20). */
+  creditPrice: number;
   /** Whether the send is paid by card on CardCom's page before it goes out. */
   cardPayments: boolean;
 }
@@ -210,8 +245,17 @@ export async function fetchGiftConfig(): Promise<GiftConfig> {
       key: p.key,
       ...localisedGiftPackage(p, locale),
     })),
-    presets: settings.amountPresets,
-    minAmount: settings.minGiftAmount,
+    // Only whole-credit presets at or above the minimum; one, two and three
+    // credits when admin left none that qualify.
+    presets: (() => {
+      const min = minimumCreditAmount(settings.minGiftAmount, settings.creditPrice);
+      const valid = settings.amountPresets.filter(
+        (amount) => isWholeCredits(amount, settings.creditPrice) && amount >= min
+      );
+      return valid.length > 0 ? valid : [1, 2, 3].map((n) => min + (n - 1) * settings.creditPrice);
+    })(),
+    minAmount: minimumCreditAmount(settings.minGiftAmount, settings.creditPrice),
+    creditPrice: settings.creditPrice,
     cardPayments: isCardcomEnabled(),
   };
 }

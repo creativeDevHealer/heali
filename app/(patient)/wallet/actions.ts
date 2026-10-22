@@ -6,6 +6,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import type { Locale } from "@/i18n/request";
 import { localisedSnapshotName } from "@/lib/taxonomy/localised";
 import { fetchSharedPackages } from "@/lib/packages/family";
+import { isCreditExpired } from "@/lib/credits/expiry";
 
 interface ActionResult {
   success: boolean;
@@ -15,8 +16,13 @@ interface ActionResult {
 export interface WalletCredit {
   id: string;
   amount: number;
-  status: "active" | "used" | "refunded";
+  status: "active" | "used" | "refunded" | "expired";
   createdAt: string;
+  /**
+   * Client notes 2026-10-20 — when a business benefit stops being usable.
+   * Null for credit that never expires.
+   */
+  expiresAt: string | null;
   sourceLabel: string;
   /** #56 — did this move value into the wallet or out of it? */
   direction: "in" | "out";
@@ -91,9 +97,11 @@ export async function fetchWalletData(): Promise<WalletData> {
     return { activeBalance: 0, credits: [], treatmentsBalance: 0, packages: [], packageLedger: [] };
   }
 
+  // `*` so `expires_at` is read once db/migrations/2026-10-credit-expiry.sql
+  // has run, without failing before it.
   const { data: credits } = await supabase
     .from("credits")
-    .select("id, amount, status, source_booking_id, created_at")
+    .select("*")
     .eq("patient_id", user.id)
     .order("created_at", { ascending: false });
 
@@ -118,14 +126,21 @@ export async function fetchWalletData(): Promise<WalletData> {
   }
 
   let activeBalance = 0;
+  const now = new Date();
   const mapped: WalletCredit[] = (credits ?? []).map((c: Record<string, unknown>) => {
     const amount = Number(c.amount);
-    const status = c.status as WalletCredit["status"];
+    const expiresAt = (c.expires_at as string | null | undefined) ?? null;
+    // Past its date but not yet closed by the daily job — already expired.
+    const status: WalletCredit["status"] =
+      c.status === "active" && isCreditExpired(expiresAt, now)
+        ? "expired"
+        : (c.status as WalletCredit["status"]);
     if (status === "active") activeBalance += amount;
     return {
       id: c.id as string,
       amount,
       status,
+      expiresAt,
       createdAt: c.created_at as string,
       // source_booking_id present ⇒ refund from a cancelled booking.
       // null ⇒ admin manually granted credit (no source booking).
@@ -355,12 +370,13 @@ export async function requestRefund(
   // Validate credit belongs to caller and is currently active.
   const { data: credit } = await supabase
     .from("credits")
-    .select("id, patient_id, amount, status")
+    .select("*")
     .eq("id", creditId)
     .single();
   if (!credit) return { success: false, error: t("creditNotFound") };
   if (credit.patient_id !== user.id) return { success: false, error: t("noPermission") };
-  if (credit.status !== "active") {
+  // An expired business benefit has no value left to refund (2026-10-20).
+  if (credit.status !== "active" || isCreditExpired(credit.expires_at as string | null | undefined)) {
     return { success: false, error: t("refundOnlyAvailableCredits") };
   }
 

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
-import { ArrowLeft, Check } from "lucide-react";
+import { ArrowLeft, CalendarX, Check, Coins, Hourglass, PiggyBank } from "lucide-react";
 import { SiteHeader } from "@/components/shared/site-header";
 import { PublicFooter } from "@/components/shared/public-footer";
 import { PAGE_CONTAINER } from "@/components/shared/page-container";
@@ -10,14 +10,10 @@ import { MeetingRequestButton } from "@/components/business/landing/meeting-requ
 import { DashboardPreview } from "@/components/business/landing/dashboard-preview";
 import { BUSINESS_IMAGES } from "@/components/business/landing/images";
 import { ORG_HOME } from "@/lib/business/membership";
+import { minimumCreditAmount } from "@/lib/business/credits";
 import { cn } from "@/lib/utils";
 import { fetchBusinessRegistrationState } from "./actions";
-import {
-  fetchB2bSettings,
-  localisedGiftPackage,
-  localisedLandingCard,
-  landingCopyResolver,
-} from "@/lib/settings/b2b";
+import { fetchB2bSettings, localisedLandingCard, landingCopyResolver } from "@/lib/settings/b2b";
 import type { Locale } from "@/i18n/request";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -35,8 +31,9 @@ export async function generateMetadata(): Promise<Metadata> {
  * paragraph and button is still admin-overridable (#99).
  *
  * Its job is unchanged: get an HR decision-maker to open an account, or to ask
- * for a meeting first. Package cards still carry their choice into the wizard
- * (#11).
+ * for a meeting first. The gift-package catalogue was taken off this page on
+ * 2026-10-20 (the client wants the focus on the two plans, not a catalogue);
+ * the packages still live in the gift wizard.
  */
 
 /** Warm off-white behind alternating sections — Heali's neutral, not a token elsewhere. */
@@ -51,6 +48,27 @@ const MODEL_POINT_KEYS: Record<string, string[]> = {
   "one-time": ["selectEmployees", "scheduleAhead", "autoInvoice"],
   retainer: ["autoCharge", "pauseAnytime"],
 };
+
+/** Meridian's existing activity, as the client gave it on 2026-10-20. */
+const TRUST_STATS = [
+  { key: "therapists", value: "750+" },
+  { key: "clients", value: "2,000+" },
+] as const;
+
+/** Example plan on the hero card: what the plans page shows for 48 people at ₪500. */
+const HERO_PLAN = { members: 48, amount: 500 };
+
+/**
+ * Client notes 2026-10-20 §8 — the benefit terms, stated on the page. Each one
+ * is how the product behaves (lib/credits/expiry.ts, lib/business/credits.ts),
+ * so like the plan bullets they aren't admin-editable; only the heading is.
+ */
+const TERMS = [
+  { key: "validity", Icon: Hourglass },
+  { key: "accumulation", Icon: PiggyBank },
+  { key: "cancellation", Icon: CalendarX },
+  { key: "price", Icon: Coins },
+] as const;
 
 const BUILT_ITEMS = [
   "selfSignup",
@@ -102,14 +120,14 @@ export default async function BusinessLandingPage() {
     image: BUSINESS_IMAGES.plans[card.key] ?? BUSINESS_IMAGES.plans.fallback,
     points: [
       ...(card.key === "retainer"
-        ? [t("models.retainerMinimum", { amount: settings.minRetainerAmount })]
+        ? [
+            t("models.retainerMinimum", {
+              amount: minimumCreditAmount(settings.minRetainerAmount, settings.creditPrice),
+            }),
+          ]
         : []),
       ...(MODEL_POINT_KEYS[card.key] ?? []).map((point) => t(`models.points.${point}`)),
     ],
-  }));
-  const packages = settings.giftPackages.map((pkg) => ({
-    key: pkg.key,
-    ...localisedGiftPackage(pkg, locale),
   }));
   // Client notes 2026-10-04 — a signed-in visitor keeps their session and
   // their own header here, registers the organisation with the account they
@@ -117,6 +135,9 @@ export default async function BusinessLandingPage() {
   const visitor = await fetchBusinessRegistrationState();
   const tAccount = await getTranslations("accountFix");
   const tRegister = await getTranslations("business.register");
+  const tRetainer = await getTranslations("business.retainer");
+  const formatShekels = (value: number) =>
+    `₪${new Intl.NumberFormat(locale === "en" ? "en-GB" : "he-IL").format(value)}`;
 
   const registerLabel = copy("ctaRegister", t("hero.ctaRegister"));
   const meetingLabel = copy("ctaMeeting", t("hero.ctaMeeting"));
@@ -186,8 +207,9 @@ export default async function BusinessLandingPage() {
                   className="object-cover"
                 />
               </div>
-              {/* A taste of the product over the photo — the Monthly plan as
-                  the dashboard shows it. Illustrative figures. */}
+              {/* A taste of the product over the photo: a Monthly plan with the
+                  fields the plans page really shows (client notes 2026-10-20:
+                  nothing the system can't do). The figures are an example. */}
               <div
                 aria-hidden
                 className="absolute -bottom-6 end-4 w-[250px] rounded-[18px] bg-white/95 p-4 shadow-[0_20px_50px_-20px_rgba(16,36,36,0.45)] backdrop-blur sm:end-8 md:w-[280px] lg:end-auto lg:-start-10 lg:bottom-12"
@@ -197,16 +219,57 @@ export default async function BusinessLandingPage() {
                     {t("hero.card.title")}
                   </span>
                   <span className="rounded-full bg-accent/30 px-2 py-0.5 text-[12px] text-primary">
-                    {t("hero.card.status")}
+                    {tRetainer("status.active")}
                   </span>
                 </div>
-                <p className="mt-2 text-[13px] text-[#666]">{t("hero.card.members", { count: 48 })}</p>
-                <p className="text-[13px] text-[#666]">{t("hero.card.amount", { amount: 500 })}</p>
-                <div className="mt-3 h-1.5 rounded-full bg-[#eef2f2]">
-                  <div className="h-full w-[68%] rounded-full bg-primary" />
+                <p className="mt-2 text-[13px] text-[#666]">
+                  {t("hero.card.members", { count: HERO_PLAN.members })}
+                </p>
+                <p className="text-[13px] text-[#666]">{t("hero.card.amount", { amount: HERO_PLAN.amount })}</p>
+                <div className="mt-3 flex items-baseline justify-between gap-2 border-t border-border pt-3">
+                  <span className="text-[13px] text-[#666]">{tRetainer("monthlyCost")}</span>
+                  <span className="text-[17px] font-semibold tabular-nums text-primary">
+                    {formatShekels(HERO_PLAN.members * HERO_PLAN.amount)}
+                  </span>
                 </div>
-                <p className="mt-1.5 text-[12px] text-primary">{t("hero.card.booked", { percent: 68 })}</p>
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ── Trust — client notes 2026-10-20: Heali builds on Meridian ── */}
+        <section className="border-b border-border bg-white">
+          <div
+            className={cn(
+              PAGE_CONTAINER,
+              "grid gap-10 py-16 md:py-20 lg:grid-cols-[0.9fr_1.1fr] lg:items-center lg:gap-16"
+            )}
+          >
+            <div className="flex flex-col items-start gap-4">
+              <h2 className="max-w-[18ch] text-[30px] font-medium leading-[1.15] tracking-tight text-foreground md:text-[40px]">
+                {copy("trustTitle", t("trust.title"))}
+              </h2>
+              <p className="max-w-[46ch] text-[17px] font-light leading-relaxed text-[#555]">
+                {copy("trustBody", t("trust.body"))}
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-4">
+              <dl className="grid gap-4 sm:grid-cols-3">
+                {TRUST_STATS.map(({ key, value }) => (
+                  <div key={key} className={cn("flex flex-col gap-1 rounded-[20px] p-6", WARM)}>
+                    <dt className="order-last text-[15px] text-[#555]">{t(`trust.stats.${key}`)}</dt>
+                    <dd dir="ltr" className="text-start text-[40px] font-medium leading-none tracking-tight text-primary rtl:text-right md:text-[48px]">
+                      {value}
+                    </dd>
+                  </div>
+                ))}
+                <div className={cn("flex flex-col gap-2 rounded-[20px] p-6", WARM)}>
+                  <dt className="text-[17px] font-medium text-foreground">{t("trust.range.title")}</dt>
+                  <dd className="text-[14px] leading-relaxed text-[#555]">{t("trust.range.body")}</dd>
+                </div>
+              </dl>
+              <p className="text-[13px] text-[#777]">{t("trust.note")}</p>
             </div>
           </div>
         </section>
@@ -305,6 +368,25 @@ export default async function BusinessLandingPage() {
                 </article>
               ))}
             </div>
+
+            {/* Client notes 2026-10-20 §8 — benefit terms */}
+            <div className="flex flex-col gap-6 rounded-[24px] bg-white p-6 md:p-8">
+              <h3 className="text-[22px] font-medium text-foreground md:text-[26px]">
+                {copy("termsTitle", t("terms.title"))}
+              </h3>
+              <ul className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                {TERMS.map(({ key, Icon }) => (
+                  <li key={key} className="flex flex-col items-start gap-3">
+                    <span className="flex size-10 items-center justify-center rounded-full bg-accent/30">
+                      <Icon className="size-5 text-primary" aria-hidden />
+                    </span>
+                    <p className="text-[15px] leading-relaxed text-foreground">
+                      {t(`terms.items.${key}`, { price: settings.creditPrice })}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </section>
 
@@ -343,38 +425,6 @@ export default async function BusinessLandingPage() {
             </figure>
           </div>
         </section>
-
-        {/* ── #9 / #11 — gift packages carry their choice into the wizard ── */}
-        {packages.length > 0 && (
-          <section className={cn(WARM, "border-t border-black/5")}>
-            <div className={cn(PAGE_CONTAINER, "flex flex-col gap-8 py-16 md:py-20")}>
-              <div className="flex flex-col items-start gap-3">
-                <h2 className="text-[28px] font-medium tracking-tight text-foreground md:text-[36px]">
-                  {copy("packagesTitle", t("packages.title"))}
-                </h2>
-                <p className="max-w-[56ch] text-[16px] font-light text-[#555]">
-                  {copy("packagesSubtitle", t("packages.subtitle"))}
-                </p>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {packages.map((pkg) => (
-                  <Link
-                    key={pkg.key}
-                    href={`/business/register?package=${pkg.key}`}
-                    className="group flex flex-col gap-2 rounded-[18px] bg-white p-6 transition-shadow hover:shadow-[0_10px_30px_-15px_rgba(16,36,36,0.35)]"
-                  >
-                    <h3 className="text-[18px] font-medium text-foreground">{pkg.label}</h3>
-                    <p className="text-[14px] font-light leading-relaxed text-[#666]">{pkg.description}</p>
-                    <span className="mt-auto flex items-center gap-1 pt-3 text-[14px] font-medium text-primary">
-                      {copy("sendWithThis", t("packages.sendWithThis"))}
-                      <ForwardArrow className="size-3.5 transition-transform group-hover:-translate-x-1 ltr:group-hover:translate-x-1" />
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          </section>
-        )}
 
         {/* ── Final CTA ───────────────────────────────────────────────── */}
         <section className="bg-white">

@@ -109,8 +109,8 @@ export async function emailGiftInvoice(sendId: string): Promise<void> {
     orgName: org.trade_name || org.legal_name,
     description:
       locale === "en"
-        ? `${label} — ${count} ${count === 1 ? "employee" : "employees"}`
-        : `${label} — ${count} ${count === 1 ? "עובד" : "עובדים"}`,
+        ? `Heali Gifts — ${label} — ${count} ${count === 1 ? "employee" : "employees"}`
+        : `Heali Gifts — ${label} — ${count} ${count === 1 ? "עובד" : "עובדים"}`,
     amount: Number(send.total_amount),
     invoiceLink: `${publicSiteUrl()}/business/dashboard/budget/invoice/gift/${send.id as string}`,
     locale,

@@ -10,6 +10,7 @@ import {
 } from "@/lib/taxonomy/localised";
 import { isCardcomEnabled, createLowProfile } from "@/lib/payments/cardcom";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { isMissingColumnError } from "@/lib/supabase/schema-errors";
 import { type BusyWindow } from "@/lib/availability/busy";
 import { isPastSlot } from "@/lib/availability/app-time";
 import {
@@ -22,6 +23,13 @@ import { isPractitionerOnTrack, trackForBooking } from "@/lib/tracks";
 import { DEFAULT_SESSION_MINUTES, sessionMinutes } from "@/lib/availability/duration";
 import { minorInputProblem, type MinorBookingInput } from "@/lib/bookings/minor";
 import { emitLifecycleEvent } from "@/lib/inngest/lifecycle-events";
+import {
+  fetchUsableCredits,
+  insertCredits,
+  restoreCreditParts,
+  usableCreditBalance,
+  type AppliedCreditPart,
+} from "@/lib/credits/expiry";
 import { notifyPractitionerBookingReady } from "@/lib/bookings/payment-ready";
 import { fetchSharedPackages, isAuthorisedFamilyMember } from "@/lib/packages/family";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -245,16 +253,8 @@ export async function fetchActiveCreditBalance(): Promise<number> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return 0;
-  const { data } = await supabase
-    .from("credits")
-    .select("amount")
-    .eq("patient_id", user.id)
-    .eq("status", "active");
-  const total = (data ?? []).reduce(
-    (s: number, c: { amount: string | number }) => s + Number(c.amount),
-    0
-  );
-  return Number(total.toFixed(2));
+  // Client notes 2026-10-20 — expired business credit isn't spendable.
+  return usableCreditBalance(supabase, user.id);
 }
 
 export interface UsablePackage {
@@ -679,35 +679,38 @@ export async function createBooking(
   let priceAfterCredit = listedPrice;
   const creditsToConsumeFully: string[] = [];
   let partialCredit:
-    | { id: string; usedAmount: number; leftover: number }
+    | { id: string; usedAmount: number; leftover: number; expiresAt: string | null }
     | null = null;
   let appliedCreditAmount = 0;
+  // Client notes 2026-10-20 — what paid, part by part, so a cancellation can
+  // hand each part back with its own expiry.
+  const appliedParts: AppliedCreditPart[] = [];
 
   // A package covers the session outright, so credits stay untouched for a
   // booking the patient isn't paying money for.
   if (applyCredits && !packageToCharge) {
-    const { data: activeCredits } = await supabase
-      .from("credits")
-      .select("id, amount")
-      .eq("patient_id", user.id)
-      .eq("status", "active")
-      .order("created_at", { ascending: true });
+    // Soonest-expiring first, so a business benefit is used before it lapses;
+    // expired credit is never offered (lib/credits/expiry.ts).
+    const activeCredits = await fetchUsableCredits(supabase, user.id);
 
     let remaining = listedPrice;
-    for (const c of activeCredits ?? []) {
+    for (const c of activeCredits) {
       if (remaining <= 0) break;
-      const amt = Number(c.amount);
+      const amt = c.amount;
       if (amt <= remaining) {
-        creditsToConsumeFully.push(c.id as string);
+        creditsToConsumeFully.push(c.id);
         appliedCreditAmount += amt;
+        appliedParts.push({ amount: amt, expiresAt: c.expiresAt });
         remaining -= amt;
       } else {
         partialCredit = {
-          id: c.id as string,
+          id: c.id,
           usedAmount: remaining,
           leftover: Number((amt - remaining).toFixed(2)),
+          expiresAt: c.expiresAt,
         };
         appliedCreditAmount += remaining;
+        appliedParts.push({ amount: Number(remaining.toFixed(2)), expiresAt: c.expiresAt });
         remaining = 0;
       }
     }
@@ -813,21 +816,33 @@ export async function createBooking(
         .update({ amount: partialCredit.usedAmount, status: "used" })
         .eq("id", partialCredit.id);
       if (partialErr) console.error("[createBooking] partial-credit update failed:", partialErr);
-      const { error: splitErr } = await admin.from("credits").insert({
-        patient_id: user.id,
-        amount: partialCredit.leftover,
-        status: "active",
-        source_booking_id: null,
-      });
+      // The leftover keeps the expiry of the credit it was split from.
+      const { error: splitErr } = await insertCredits(admin, [
+        {
+          patient_id: user.id,
+          amount: partialCredit.leftover,
+          status: "active",
+          source_booking_id: null,
+          expires_at: partialCredit.expiresAt,
+        },
+      ]);
       if (splitErr) console.error("[createBooking] split-credit insert failed:", splitErr);
     }
     // price_at_booking is stored after credit, so this is the only record of
     // what a cancellation, decline or expiry has to give back. Service role:
     // the lifecycle guard trigger keeps the column out of the patient's reach.
-    const { error: appliedErr } = await admin
+    const appliedAmount = Number(appliedCreditAmount.toFixed(2));
+    let { error: appliedErr } = await admin
       .from("bookings")
-      .update({ applied_credit_amount: Number(appliedCreditAmount.toFixed(2)) })
+      .update({ applied_credit_amount: appliedAmount, applied_credits: appliedParts })
       .eq("id", data.id);
+    // Before db/migrations/2026-10-credit-expiry.sql: the amount alone, as before.
+    if (appliedErr && isMissingColumnError(appliedErr)) {
+      ({ error: appliedErr } = await admin
+        .from("bookings")
+        .update({ applied_credit_amount: appliedAmount })
+        .eq("id", data.id));
+    }
     if (appliedErr) console.error("[createBooking] applied-credit record failed:", appliedErr);
   }
 
@@ -866,11 +881,10 @@ export async function createBooking(
       // Roll the booking back so the slot reopens and the patient can retry.
       // The wallet credit it used was already spent above — hand it back first.
       if (appliedCreditAmount > 0) {
-        const { error: restoreErr } = await admin.from("credits").insert({
-          patient_id: user.id,
-          amount: Number(appliedCreditAmount.toFixed(2)),
-          source_booking_id: null,
-          status: "active",
+        const { error: restoreErr } = await restoreCreditParts({
+          patientId: user.id,
+          parts: appliedParts,
+          sourceBookingId: null,
         });
         if (restoreErr) console.error("[createBooking] credit restore failed:", restoreErr);
       }

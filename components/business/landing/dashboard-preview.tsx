@@ -6,13 +6,19 @@ import healiLogo from "@/public/images/brand/heali-logo.png";
 
 /**
  * A drawn replica of the organisation dashboard for the landing page — client
- * notes 2026-10-19 ask to show the real business system, Benepass-style.
+ * notes 2026-10-19 ask to show the real business system, Benepass-style, and
+ * 2026-10-20 that it shows only what the system really does.
  *
- * Built from the dashboard's own labels (business.dashboard.*) and layout, so
- * it stays truthful to the product and sharp at every width and in both
- * languages, where a screenshot would be one language and one size. The
- * figures are illustrative. It is a picture: hidden from assistive tech
- * behind a single label, and not interactive.
+ * So every block is lifted from a real screen and labelled with that screen's
+ * own strings:
+ *   - sidebar and "send gift"      → dashboard layout (business.dashboard.nav)
+ *   - the three figures            → dashboard home (business.dashboard.home)
+ *   - gifts sent per department    → reports (business.reports)
+ *   - the plan line and its status → Heali Monthly plans (business.retainer)
+ *   - name and department          → employee list (business.employees)
+ * A rename on any of those screens shows up here by itself. The figures and
+ * names are an example. It is a picture: hidden from assistive tech behind a
+ * single label, and not interactive.
  */
 
 const NAV = [
@@ -24,34 +30,37 @@ const NAV = [
   { key: "team", Icon: UserCog },
 ] as const;
 
-/** Redeemed treatments per month, oldest first — shape only. */
-const CHART = [38, 52, 47, 66, 74, 88];
-
 const STATS = [
   { key: "statEmployeesAdded", value: 48 },
   { key: "statGiftsSent", value: 32 },
   { key: "statEmployeesBooked", value: 29 },
 ] as const;
 
+/** Gifts sent per department, as the reports chart counts them. */
+const DEPARTMENTS = [
+  { key: "rnd", value: 12 },
+  { key: "sales", value: 9 },
+  { key: "marketing", value: 7 },
+  { key: "operations", value: 4 },
+] as const;
+
+const PLAN = { members: 36, amount: 500 };
+
 const EMPLOYEES = [
-  { key: "first", booked: true },
-  { key: "second", booked: false },
-  { key: "third", booked: true },
+  { key: "first", department: "rnd" },
+  { key: "second", department: "sales" },
+  { key: "third", department: "marketing" },
 ] as const;
 
 export async function DashboardPreview({ className }: { className?: string }) {
   const t = await getTranslations("business.landing");
   const tDash = await getTranslations("business.dashboard");
+  const tReports = await getTranslations("business.reports");
+  const tRetainer = await getTranslations("business.retainer");
+  const tEmployees = await getTranslations("business.employees");
   const locale = await getLocale();
-
-  const monthFormat = new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "he-IL", {
-    month: "short",
-  });
-  const now = new Date();
-  const months = CHART.map((_, i) =>
-    monthFormat.format(new Date(now.getFullYear(), now.getMonth() - (CHART.length - 1 - i), 1))
-  );
-  const peak = Math.max(...CHART);
+  const number = new Intl.NumberFormat(locale === "en" ? "en-GB" : "he-IL");
+  const peak = Math.max(...DEPARTMENTS.map((d) => d.value));
 
   return (
     <div
@@ -66,8 +75,8 @@ export async function DashboardPreview({ className }: { className?: string }) {
         {/* Sidebar — first in DOM, so it sits on the right in Hebrew like the real one. */}
         <aside className="hidden w-[150px] shrink-0 flex-col gap-1 border-e border-border bg-[#fbfbfa] p-3 sm:flex">
           <Image src={healiLogo} alt="" className="mb-3 h-7 w-auto self-start" sizes="80px" />
-          <span className="mb-2 flex h-8 items-center justify-center gap-1.5 rounded-[8px] bg-accent text-[11px] font-medium text-[#102424]">
-            <Gift className="size-3.5" />
+          <span className="mb-2 flex h-8 items-center justify-center gap-1.5 rounded-[8px] bg-accent px-1 text-center text-[11px] font-medium leading-tight text-[#102424]">
+            <Gift className="size-3.5 shrink-0" />
             {tDash("sendGift")}
           </span>
           {NAV.map(({ key, Icon }, i) => (
@@ -98,56 +107,62 @@ export async function DashboardPreview({ className }: { className?: string }) {
             ))}
           </div>
 
-          <div className="grid flex-1 gap-3 md:grid-cols-[1.4fr_1fr]">
-            <div className="flex flex-col rounded-[12px] border border-border p-3">
-              <p className="text-[11px] font-medium text-foreground">{t("preview.chartTitle")}</p>
-              <div className="mt-3 flex h-[110px] items-end gap-2">
-                {CHART.map((value, i) => (
-                  <div key={i} className="flex flex-1 flex-col items-center gap-1">
-                    <div
-                      className={cn(
-                        "w-full rounded-t-[5px]",
-                        i === CHART.length - 1 ? "bg-primary" : "bg-primary/25"
-                      )}
-                      style={{ height: `${Math.round((value / peak) * 90)}px` }}
-                    />
-                    <span className="text-[9px] text-[#999]">{months[i]}</span>
+          <div className="grid flex-1 gap-3 md:grid-cols-[1.25fr_1fr]">
+            {/* Reports — gifts sent by department. Bars grow from the reading start. */}
+            <div className="flex flex-col gap-2.5 rounded-[12px] border border-border p-3">
+              <p className="text-[11px] font-medium text-foreground">{tReports("chartSentByDepartment")}</p>
+              {DEPARTMENTS.map(({ key, value }) => (
+                <div key={key} className="flex flex-col gap-1">
+                  <div className="flex items-baseline justify-between gap-2 text-[10px]">
+                    <span className="text-foreground">{t(`preview.departments.${key}`)}</span>
+                    <span className="tabular-nums text-[#888]">{value}</span>
                   </div>
-                ))}
-              </div>
+                  <div className="h-1.5 rounded-full bg-[#eef2f2]">
+                    <div
+                      className="h-full rounded-full bg-primary"
+                      style={{ width: `${Math.round((value / peak) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
             </div>
 
             <div className="flex flex-col gap-3">
+              {/* Heali Monthly — one plan row as the plans page lists it. */}
               <div className="rounded-[12px] bg-primary p-3 text-white">
-                <p className="text-[11px] font-medium" dir="auto">
-                  {t("preview.monthlyTitle")}
-                </p>
-                <p className="mt-1 text-[10px] text-white/75">
-                  {t("preview.monthlyLine", { count: 36, amount: 500 })}
-                </p>
-                <div className="mt-2 h-1.5 rounded-full bg-white/20">
-                  <div className="h-full w-[72%] rounded-full bg-accent" />
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-medium" dir="auto">
+                    {t("preview.planName")}
+                  </p>
+                  <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-[9px]">
+                    {tRetainer("status.active")}
+                  </span>
                 </div>
-              </div>
-              <div className="flex flex-col rounded-[12px] border border-border p-3">
-                <p className="mb-1.5 text-[11px] font-medium text-foreground">
-                  {t("preview.employeesTitle")}
+                <p className="mt-1.5 text-[10px] leading-relaxed text-white/80">
+                  {tRetainer("planMeta", {
+                    count: PLAN.members,
+                    amount: number.format(PLAN.amount),
+                    monthly: number.format(PLAN.members * PLAN.amount),
+                  })}
                 </p>
-                {EMPLOYEES.map(({ key, booked }) => {
+              </div>
+
+              {/* Employee list — name and department, as the roster shows them. */}
+              <div className="flex flex-col rounded-[12px] border border-border p-3">
+                <div className="mb-1 flex justify-between gap-2 text-[9px] text-[#999]">
+                  <span>{tEmployees("fullName")}</span>
+                  <span>{tEmployees("department")}</span>
+                </div>
+                {EMPLOYEES.map(({ key, department }) => {
                   const name = t(`preview.sample.${key}`);
                   return (
-                    <div key={key} className="flex items-center gap-2 py-1">
+                    <div key={key} className="flex items-center gap-2 border-t border-border/60 py-1.5">
                       <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-accent/30 text-[9px] font-medium text-primary">
                         {name.charAt(0)}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-[10px] text-foreground">{name}</span>
-                      <span
-                        className={cn(
-                          "shrink-0 rounded-full px-1.5 py-0.5 text-[9px]",
-                          booked ? "bg-accent/30 text-primary" : "bg-[#f4f7f7] text-[#666]"
-                        )}
-                      >
-                        {booked ? t("preview.statusBooked") : t("preview.statusCredit")}
+                      <span className="shrink-0 rounded-full bg-[#f4f7f7] px-1.5 py-0.5 text-[9px] text-[#666]">
+                        {t(`preview.departments.${department}`)}
                       </span>
                     </div>
                   );

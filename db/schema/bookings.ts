@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, date, numeric, timestamp, integer, boolean } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, date, numeric, timestamp, integer, boolean, jsonb } from "drizzle-orm/pg-core";
 import { users } from "./users";
 import { practitionerProfiles } from "./practitioners";
 import { treatmentDomains } from "./taxonomy";
@@ -94,6 +94,11 @@ export const bookings = pgTable("bookings", {
    * stored after credit, so this is what a cancellation gives back.
    */
   appliedCreditAmount: numeric("applied_credit_amount", { precision: 10, scale: 2 }),
+  /**
+   * Which credits paid for the booking — [{ amount, expiresAt }] — so a
+   * cancellation returns each part with its original expiry (2026-10-20).
+   */
+  appliedCredits: jsonb("applied_credits"),
   /**
    * P64.1 — the package this session was paid from. The column has existed in
    * the database since packages shipped (scripts/apply-patient-packages.mjs);

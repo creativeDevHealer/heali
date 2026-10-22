@@ -568,24 +568,24 @@ export function orgGiftEmail(params: {
   const orgName = escapeHtml(params.orgName);
   return {
     subject: he
-      ? `${params.orgName} שלחו לך מתנה ב-Heali`
-      : `${params.orgName} sent you a gift on Heali`,
+      ? `${params.orgName} שלחו לך הטבת Heali Gifts`
+      : `${params.orgName} sent you a Heali Gifts benefit`,
     html: `
       <div dir="${emailDirection(params.locale ?? "he")}" style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <h1 style="color: #21544E;">${he ? "קיבלת מתנה 🎁" : "You've received a gift 🎁"}</h1>
+        <h1 style="color: #21544E;">${he ? "קיבלת הטבת Heali Gifts 🎁" : "You've received Heali Gifts 🎁"}</h1>
         <p>${he ? `שלום ${escapeHtml(params.fullName)},` : `Hi ${escapeHtml(params.fullName)},`}</p>
         <p>${he
-          ? `<strong>${orgName}</strong> שלחו לך מתנת בריאות ב-Heali.`
-          : `<strong>${orgName}</strong> sent you a wellness gift on Heali.`}</p>
+          ? `<strong>${orgName}</strong> שלחו לך הטבת בריאות אישית — Heali Gifts.`
+          : `<strong>${orgName}</strong> sent you a personal wellness benefit — Heali Gifts.`}</p>
         ${greeting
           ? `<blockquote style="margin:16px 0;padding:12px 16px;background:#f4f7f7;border-radius:10px;border-inline-start:4px solid #21544E;">${greeting}<br /><span style="color:#666;font-size:13px;">— ${orgName}</span></blockquote>`
           : ""}
-        <p><strong>${he ? "סוג המתנה:" : "Gift:"}</strong> ${escapeHtml(params.packageLabel)}</p>
+        <p><strong>${he ? "סוג ההטבה:" : "Benefit:"}</strong> ${escapeHtml(params.packageLabel)}</p>
         <p><strong>${he ? "שווי:" : "Value:"}</strong> ₪${escapeHtml(params.amount)}</p>
-        <a href="${escapeHtml(params.claimLink)}" style="display:inline-block;padding:12px 24px;background:#7DE4A8;color:#08190C;border-radius:8px;text-decoration:none;margin-top:16px;">${he ? "קבלת המתנה" : "Claim your gift"}</a>
+        <a href="${escapeHtml(params.claimLink)}" style="display:inline-block;padding:12px 24px;background:#7DE4A8;color:#08190C;border-radius:8px;text-decoration:none;margin-top:16px;">${he ? "קבלת ההטבה" : "Claim your benefit"}</a>
         <p style="margin-top:16px;">${he
-          ? "הקרדיט ייטען לארנק שלך, ותוכל/י לקבוע טיפול אצל כל מטפל בפלטפורמה."
-          : "The credit is loaded into your wallet, and you can book a session with any therapist on the platform."}</p>
+          ? "הקרדיט ייטען לארנק שלך, ואפשר לקבוע טיפול אצל כל מטפל בפלטפורמה. ההטבה בתוקף לשנתיים ממועד ההקצאה."
+          : "The credit is loaded into your wallet, and you can book a session with any therapist on the platform. The benefit is valid for two years from when it was allocated."}</p>
         <p style="color:#9f9f9f;margin-top:24px;">${he ? "צוות Heali" : "The Heali team"}</p>
       </div>
     `,
@@ -637,21 +637,21 @@ export function orgRetainerEnrollmentEmail(params: {
   const he = params.locale !== "en";
   return {
     subject: he
-      ? `${params.orgName} הגדירו לך הטבת בריאות חודשית ב-Heali`
-      : `${params.orgName} set up a monthly wellness benefit for you on Heali`,
+      ? `${params.orgName} הגדירו לך הטבת Heali Monthly`
+      : `${params.orgName} set up Heali Monthly for you`,
     html: `
       <div dir="${emailDirection(params.locale ?? "he")}" style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <h1 style="color: #21544E;">${he ? "יש לך הטבה חודשית" : "You have a monthly benefit"}</h1>
+        <h1 style="color: #21544E;">${he ? "יש לך הטבת Heali Monthly" : "You have Heali Monthly"}</h1>
         <p>${he ? `שלום ${escapeHtml(params.fullName)},` : `Hi ${escapeHtml(params.fullName)},`}</p>
         <p>${he
-          ? `<strong>${escapeHtml(params.orgName)}</strong> הגדירו עבורך הטבת בריאות חודשית ב-Heali.`
-          : `<strong>${escapeHtml(params.orgName)}</strong> has set up a monthly wellness benefit for you on Heali.`}</p>
+          ? `<strong>${escapeHtml(params.orgName)}</strong> הגדירו עבורך הטבת בריאות חודשית — Heali Monthly.`
+          : `<strong>${escapeHtml(params.orgName)}</strong> has set up a monthly wellness benefit for you — Heali Monthly.`}</p>
         <p><strong>${he ? "סכום חודשי:" : "Monthly amount:"}</strong> ₪${escapeHtml(params.amount)}</p>
         <p><strong>${he ? "תחילה:" : "Starts:"}</strong> ${escapeHtml(params.startDate)}</p>
         <p><strong>${he ? "סיום:" : "Ends:"}</strong> ${escapeHtml(params.endDate)}</p>
         <p>${he
-          ? "הקרדיט נטען לארנק שלך מדי חודש, נצבר ללא תפוגה, וניתן לשימוש בכל טיפול בפלטפורמה."
-          : "The credit is loaded into your wallet every month, rolls over with no expiry, and can be used for any session on the platform."}</p>
+          ? "הקרדיט נטען לארנק שלך מדי חודש ונצבר במלואו. כל טעינה בתוקף לשנתיים ממועד ההקצאה, וניתן להשתמש בה בכל טיפול בפלטפורמה."
+          : "The credit is loaded into your wallet every month and accumulates in full. Each top-up is valid for two years from when it was allocated and can be used for any session on the platform."}</p>
         <p style="color:#9f9f9f;margin-top:24px;">${he ? "צוות Heali" : "The Heali team"}</p>
       </div>
     `,

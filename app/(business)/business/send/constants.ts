@@ -23,8 +23,11 @@ export const GIFT_PACKAGES = [
 
 export type GiftPackageKey = (typeof GIFT_PACKAGES)[number]["key"];
 
-/** Minimum credit per employee (#64) — mirrors the DB check constraint. */
-export const MIN_GIFT_AMOUNT = 150;
+/**
+ * Minimum credit per employee (#64). One ₪250 credit since client notes
+ * 2026-10-20; the DB check constraint (₪150) stays below it.
+ */
+export const MIN_GIFT_AMOUNT = 250;
 
 /** #64 — the preset amounts offered before "custom". */
 export const AMOUNT_PRESETS = [250, 500, 750] as const;

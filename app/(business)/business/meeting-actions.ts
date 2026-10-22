@@ -7,6 +7,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { sendEmail } from "@/lib/email/client";
 import { adminMeetingRequestEmail } from "@/lib/email/b2b-templates";
 import { localesForEmails } from "@/lib/email/locale";
+import { randomUUID } from "node:crypto";
 import { isCrmEnabled, syncLeadToCrm } from "@/lib/crm/gohighlevel";
 import { isMissingTableError } from "@/lib/supabase/schema-errors";
 import { publicSiteUrl } from "@/lib/site-url";
@@ -93,7 +94,8 @@ export async function requestBusinessMeeting(
   syncLeadToCrm(
     "business_meeting_requested",
     { email, phone, fullName, companyName },
-    { team_size: teamSize, message, locale, lead_source: "business_landing" }
+    { team_size: teamSize, message, locale, lead_source: "business_landing" },
+    { eventId: `business_meeting_requested:${(row?.id as string | undefined) ?? randomUUID()}` }
   );
 
   const notified = await notifyAdminsOfMeetingRequest({
@@ -105,7 +107,7 @@ export async function requestBusinessMeeting(
     message,
   });
 
-  if (!stored && !isCrmEnabled() && !notified) {
+  if (!stored && !isCrmEnabled("sales") && !notified) {
     return { success: false, error: t("failed") };
   }
   return { success: true };

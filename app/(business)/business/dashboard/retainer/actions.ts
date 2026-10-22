@@ -9,6 +9,8 @@ import { fetchB2bSettings } from "@/lib/settings/b2b";
 import { getTranslations } from "next-intl/server";
 import { fetchMyOrg } from "../../actions";
 import { isCardcomEnabled } from "@/lib/payments/cardcom";
+import { syncOrgEventToCrm } from "@/lib/crm/gohighlevel";
+import { isWholeCredits, minimumCreditAmount } from "@/lib/business/credits";
 import { startOrgCardCapture } from "@/lib/payments/org-payments";
 
 function formatDate(iso: string) {
@@ -195,9 +197,14 @@ export async function createRetainerPlan(input: CreateRetainerInput): Promise<Ac
   const name =
     input.name.trim() || t("retainerDefaultPlanName", { count: input.employeeIds.length });
   // #96 — the floor is admin-configurable, but never below the DB constraint.
-  const { minRetainerAmount } = await fetchB2bSettings();
-  if (!(input.amountPerEmployee >= minRetainerAmount)) {
-    return { success: false, error: t("minAmountPerEmployee", { amount: minRetainerAmount }) };
+  // Client notes 2026-10-20 — whole credits only, at least the minimum.
+  const { minRetainerAmount, creditPrice } = await fetchB2bSettings();
+  const minAmount = minimumCreditAmount(minRetainerAmount, creditPrice);
+  if (!isWholeCredits(input.amountPerEmployee, creditPrice)) {
+    return { success: false, error: t("wholeCreditsRequired", { price: creditPrice }) };
+  }
+  if (!(input.amountPerEmployee >= minAmount)) {
+    return { success: false, error: t("minAmountPerEmployee", { amount: minAmount }) };
   }
   // #42 — one billing boundary for the whole org, so every plan starts on the 1st.
   if (new Date(input.startDate).getDate() !== 1) {
@@ -254,6 +261,29 @@ export async function createRetainerPlan(input: CreateRetainerInput): Promise<Ac
     startDate: input.startDate,
     endDate: input.endDate,
   });
+
+  // Client notes 2026-10-19/20 — the new plan and its first members, as
+  // operational CRM events keyed on the plan.
+  const planStatus = input.startDate > new Date().toISOString().slice(0, 10) ? "scheduled" : "active";
+  const planDetails = {
+    benefit_type: "heali_monthly",
+    plan_id: plan.id as string,
+    amount_per_employee: input.amountPerEmployee,
+    start_date: input.startDate,
+    end_date: input.endDate,
+  };
+  syncOrgEventToCrm(
+    "b2b_benefit_created",
+    org.id,
+    { eventId: `b2b_benefit_created:monthly:${plan.id as string}`, status: planStatus },
+    planDetails
+  );
+  syncOrgEventToCrm(
+    "b2b_benefit_assigned",
+    org.id,
+    { eventId: `b2b_benefit_assigned:monthly:${plan.id as string}:initial`, status: planStatus },
+    { ...planDetails, employee_count: input.employeeIds.length }
+  );
 
   return { success: true };
 }
@@ -415,6 +445,20 @@ export async function addRetainerMembers(
     endDate: plan.end_date as string,
   });
 
+  // Client notes 2026-10-19/20 — more employees assigned to a plan. Each
+  // addition is its own event, so the id is random rather than derived.
+  syncOrgEventToCrm(
+    "b2b_benefit_assigned",
+    org.id,
+    { status: "added_next_cycle" },
+    {
+      benefit_type: "heali_monthly",
+      plan_id: planId,
+      amount_per_employee: Number(plan.amount_per_employee),
+      employee_count: employeeIds.length,
+    }
+  );
+
   return { success: true };
 }
 
@@ -429,9 +473,13 @@ export async function updateRetainerPlan(
 
   const update: Record<string, unknown> = {};
   if (changes.amountPerEmployee !== undefined) {
-    const { minRetainerAmount } = await fetchB2bSettings();
-    if (!(changes.amountPerEmployee >= minRetainerAmount)) {
-      return { success: false, error: t("minAmountPerEmployee", { amount: minRetainerAmount }) };
+    const { minRetainerAmount, creditPrice } = await fetchB2bSettings();
+    const minAmount = minimumCreditAmount(minRetainerAmount, creditPrice);
+    if (!isWholeCredits(changes.amountPerEmployee, creditPrice)) {
+      return { success: false, error: t("wholeCreditsRequired", { price: creditPrice }) };
+    }
+    if (!(changes.amountPerEmployee >= minAmount)) {
+      return { success: false, error: t("minAmountPerEmployee", { amount: minAmount }) };
     }
     update.amount_per_employee = changes.amountPerEmployee;
   }
@@ -460,8 +508,10 @@ export async function updateRetainerPlan(
 }
 
 export interface RetainerBilling {
-  /** The plan minimum per employee per month (admin setting). */
+  /** The plan minimum per employee per month (admin setting), in whole credits' shekels. */
   minAmount: number;
+  /** Shekels per credit, VAT included (client notes 2026-10-20). */
+  creditPrice: number;
   /** Whether card payments are connected at all. */
   cardPayments: boolean;
   cardSaved: boolean;
@@ -488,7 +538,8 @@ export async function fetchRetainerBilling(): Promise<RetainerBilling | null> {
     fetchB2bSettings(),
   ]);
   return {
-    minAmount: settings.minRetainerAmount,
+    minAmount: minimumCreditAmount(settings.minRetainerAmount, settings.creditPrice),
+    creditPrice: settings.creditPrice,
     cardPayments: isCardcomEnabled(),
     cardSaved: Boolean(data?.saved_card_token),
     cardExpiry: formatCardExpiry(data?.saved_card_expiry as string | null),
@@ -509,7 +560,7 @@ export async function startRetainerCardCapture(): Promise<{ success: boolean; ur
     orgId: org.id,
     orgName: org.legalName,
     contactEmail: org.contactEmail,
-    productName: "שמירת כרטיס אשראי לחיוב חודשי — Heali",
+    productName: "שמירת כרטיס אשראי לחיוב Heali Monthly",
   });
   if ("error" in session) return { success: false, error: t("paymentStartFailed") };
   return { success: true, url: session.url };

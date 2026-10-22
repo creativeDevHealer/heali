@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getTranslations } from "next-intl/server";
+import { isWholeCredits } from "@/lib/business/credits";
 import {
   fetchB2bSettings,
   writeB2bSetting,
@@ -103,6 +104,7 @@ export async function savePricing(input: {
   minGiftAmount: number;
   minRetainerAmount: number;
   amountPresets: number[];
+  creditPrice: number;
 }): Promise<ActionResult> {
   const t = await getTranslations("admin.b2bSettings.errors");
   if (!(await requireAdmin())) return { success: false, error: t("noPermission") };
@@ -121,9 +123,21 @@ export async function savePricing(input: {
     return { success: false, error: t("atLeastOnePreset") };
   }
 
+  // Client notes 2026-10-20 — benefits are bought in whole credits, so every
+  // amount an organisation can pick has to be one.
+  if (!(input.creditPrice > 0)) return { success: false, error: t("creditPriceMustBePositive") };
+  if (
+    ![input.minGiftAmount, input.minRetainerAmount, ...presets].every((amount) =>
+      isWholeCredits(amount, input.creditPrice)
+    )
+  ) {
+    return { success: false, error: t("amountsMustBeWholeCredits", { price: input.creditPrice }) };
+  }
+
   await writeB2bSetting("minGiftAmount", input.minGiftAmount);
   await writeB2bSetting("minRetainerAmount", input.minRetainerAmount);
   await writeB2bSetting("amountPresets", presets);
+  await writeB2bSetting("creditPrice", input.creditPrice);
   return { success: true };
 }
 

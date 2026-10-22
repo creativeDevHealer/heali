@@ -74,6 +74,7 @@ export default function B2bSettingsPage() {
           minGiftAmount: data.minGiftAmount,
           minRetainerAmount: data.minRetainerAmount,
           amountPresets: data.amountPresets,
+          creditPrice: data.creditPrice,
         }}
         onSaved={refresh}
       />
@@ -331,7 +332,7 @@ function PricingBlock({
   initial,
   onSaved,
 }: {
-  initial: { minGiftAmount: number; minRetainerAmount: number; amountPresets: number[] };
+  initial: { minGiftAmount: number; minRetainerAmount: number; amountPresets: number[]; creditPrice: number };
   onSaved: () => void;
 }) {
   const t = useTranslations("admin.b2bSettings");
@@ -339,12 +340,14 @@ function PricingBlock({
   const [minGift, setMinGift] = useState(String(initial.minGiftAmount));
   const [minRetainer, setMinRetainer] = useState(String(initial.minRetainerAmount));
   const [presets, setPresets] = useState(initial.amountPresets.join(", "));
+  const [creditPrice, setCreditPrice] = useState(String(initial.creditPrice));
 
   const { mutate: save, isPending } = useMutation({
     mutationFn: () =>
       savePricing({
         minGiftAmount: Number(minGift),
         minRetainerAmount: Number(minRetainer),
+        creditPrice: Number(creditPrice),
         amountPresets: presets
           .split(",")
           .map((v) => Number(v.trim()))
@@ -360,7 +363,17 @@ function PricingBlock({
 
   return (
     <Block title={t("pricingTitle")} note={t("pricingNote")}>
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Client notes 2026-10-20 — benefits are bought in whole credits. */}
+        <FormField label={t("fieldCreditPrice")} htmlFor="creditPrice">
+          <Input
+            id="creditPrice"
+            type="number"
+            min={1}
+            value={creditPrice}
+            onChange={(e) => setCreditPrice(e.target.value)}
+          />
+        </FormField>
         <FormField label={t("fieldMinGiftAmount")} htmlFor="minGift">
           <Input
             id="minGift"

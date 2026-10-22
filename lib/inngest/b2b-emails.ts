@@ -16,6 +16,7 @@ import { localeForEmail, localesForEmails } from "@/lib/email/locale";
 import type { Locale } from "@/i18n/request";
 import { fetchB2bSettings, localisedEventLabel } from "@/lib/settings/b2b";
 import { publicSiteUrl } from "@/lib/site-url";
+import { isCreditExpired } from "@/lib/credits/expiry";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -492,13 +493,15 @@ export const employeeCreditReminders = inngest.createFunction(
       const userIds = [...claimants.keys()];
       const [{ data: users }, { data: credits }, { data: bookings }] = await Promise.all([
         admin.from("users").select("id, full_name, email").in("id", userIds),
-        admin.from("credits").select("patient_id, amount, status").in("patient_id", userIds),
+        // `*` so `expires_at` is read once its migration has run (2026-10-20).
+        admin.from("credits").select("*").in("patient_id", userIds),
         admin.from("bookings").select("patient_id").in("patient_id", userIds),
       ]);
 
       const balances = new Map<string, number>();
       for (const c of credits ?? []) {
-        if (c.status !== "active") continue;
+        // Expired business benefit isn't a balance worth a reminder.
+        if (c.status !== "active" || isCreditExpired(c.expires_at as string | null | undefined)) continue;
         const patientId = c.patient_id as string;
         balances.set(patientId, (balances.get(patientId) ?? 0) + Number(c.amount));
       }

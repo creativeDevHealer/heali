@@ -20,6 +20,7 @@ import {
   retainerChargeFailureAlerts,
   employeeCreditReminders,
 } from "@/lib/inngest/b2b-emails";
+import { expireBusinessCredits } from "@/lib/inngest/credit-expiry";
 import { normalisePractitionerPhoto } from "@/lib/inngest/photos";
 import { syncGoogleCalendars, syncOneGoogleCalendar } from "@/lib/inngest/calendar";
 import {
@@ -66,5 +67,7 @@ export const { GET, POST, PUT } = serve({
     packageMidpointFollowUpEmail,
     packageFinishedFollowUpEmail,
     dispatchAdminNewsletter,
+    // Client notes 2026-10-20 — business benefits expire after two years.
+    expireBusinessCredits,
   ],
 });

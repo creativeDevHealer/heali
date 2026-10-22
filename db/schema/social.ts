@@ -21,6 +21,11 @@ export const credits = pgTable("credits", {
   amount: numeric("amount", { precision: 10, scale: 2 }).notNull(),
   sourceBookingId: uuid("source_booking_id").references(() => bookings.id, { onDelete: "set null" }),
   status: creditStatusEnum("status").notNull().default("active"),
+  /**
+   * Client notes 2026-10-20 — business benefits are valid for two years from
+   * allocation. Null = never expires (every other kind of credit).
+   */
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

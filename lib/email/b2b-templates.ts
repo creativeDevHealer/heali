@@ -59,8 +59,8 @@ export function orgWelcomeEmail(params: {
         }</li>
         <li>${
           he
-            ? "<strong>שליחת מתנה ראשונה</strong> — בכפתור ״שלח מתנה״ שבראש הדשבורד."
-            : "<strong>Send your first gift</strong> — with the “Send a gift” button at the top of the dashboard."
+            ? "<strong>שליחת Heali Gifts או הפעלת Heali Monthly</strong> — בכפתור ״שליחת Heali Gifts״ שבראש הדשבורד, או במסך Heali Monthly להטבה חודשית מתחדשת."
+            : "<strong>Send Heali Gifts or start Heali Monthly</strong> — with the “Send Heali Gifts” button at the top of the dashboard, or from the Heali Monthly screen for a recurring monthly benefit."
         }</li>
       </ol>
       ${cta(params.dashboardLink, he ? "לדשבורד" : "Go to the dashboard")}
@@ -113,11 +113,11 @@ export function orgRetainerChargeFailedEmail(params: {
   return {
     subject: he
       ? params.isEscalation
-        ? "דחוף: החיוב החודשי עדיין לא בוצע — ההטבה לעובדים מושהית"
-        : "החיוב החודשי נכשל — נדרש עדכון אמצעי תשלום"
+        ? "דחוף: החיוב של Heali Monthly עדיין לא בוצע — ההטבה לעובדים מושהית"
+        : "החיוב של Heali Monthly נכשל — נדרש עדכון אמצעי תשלום"
       : params.isEscalation
-        ? "Urgent: monthly charge still unpaid — employee benefit paused"
-        : "Monthly charge failed — please update your payment method",
+        ? "Urgent: Heali Monthly charge still unpaid — employee benefit paused"
+        : "Heali Monthly charge failed — please update your payment method",
     html: `${shellOpen(locale)}
       <h1 style="color: #E70202;">${
         he
@@ -133,7 +133,7 @@ export function orgRetainerChargeFailedEmail(params: {
           ? `לא הצלחנו לחייב את הכרטיס השמור בחשבון <strong>${params.orgName}</strong> על סך ₪${params.amount}.`
           : `We couldn't charge ₪${params.amount} to the card saved on the <strong>${params.orgName}</strong> account.`
       }</p>
-      <p><strong>${he ? "תכניות מושפעות:" : "Plans affected:"}</strong> ${params.planNames.join(", ")}</p>
+      <p><strong>${he ? "תכניות Heali Monthly מושפעות:" : "Heali Monthly plans affected:"}</strong> ${params.planNames.join(", ")}</p>
       <p>${
         he
           ? "העובדים המשויכים לתכניות אלה <strong>לא יקבלו את הטעינה החודשית</strong> עד להסדרת התשלום. קרדיט שכבר נצבר בארנק שלהם אינו מושפע."
@@ -154,23 +154,23 @@ export function orgDormantEmail(params: {
   const he = locale !== "en";
   return {
     subject: he
-      ? "חודש בלי מתנה — כמה דקות וזה חוזר לפעול"
-      : "A month with no gifts — a few minutes is all it takes",
+      ? "חודש בלי Heali Gifts — כמה דקות וזה חוזר לפעול"
+      : "A month without Heali Gifts — a few minutes is all it takes",
     html: `${shellOpen(locale)}
       <h1 style="color: #21544E;">${
-        he ? "מזמן לא שלחתם מתנה" : "It has been a while since your last gift"
+        he ? "מזמן לא שלחתם Heali Gifts" : "It has been a while since you last sent Heali Gifts"
       }</h1>
       <p>${
         he
-          ? `בחודש האחרון לא נשלחה מתנה מחשבון <strong>${params.orgName}</strong>.`
-          : `No gift has been sent from the <strong>${params.orgName}</strong> account in the past month.`
+          ? `בחודש האחרון לא נשלחו Heali Gifts מחשבון <strong>${params.orgName}</strong>.`
+          : `No Heali Gifts have been sent from the <strong>${params.orgName}</strong> account in the past month.`
       }</p>
       <p>${
         he
-          ? "שליחה לקבוצת עובדים לוקחת פחות מחמש דקות: בוחרים עובדים, בוחרים סוג מתנה וסכום, ומשלמים. הקרדיט מגיע לארנק שלהם והם קובעים טיפול בעצמם."
-          : "Sending to a group of employees takes under five minutes: pick the employees, choose a gift type and an amount, and pay. The credit lands in their wallets and they book a session themselves."
+          ? "שליחה לקבוצת עובדים לוקחת פחות מחמש דקות: בוחרים עובדים, בוחרים סוג הטבה וסכום, ומשלמים. הקרדיט מגיע לארנק שלהם והם קובעים טיפול בעצמם."
+          : "Sending to a group of employees takes under five minutes: pick the employees, choose a benefit type and an amount, and pay. The credit lands in their wallets and they book a session themselves."
       }</p>
-      ${cta(params.sendLink, he ? "שליחת מתנה" : "Send a gift")}
+      ${cta(params.sendLink, he ? "שליחת Heali Gifts" : "Send Heali Gifts")}
     ${signOff(locale)}`,
   };
 }
@@ -217,7 +217,7 @@ export function orgEventReminderEmail(params: {
           ? "הקישור פותח את אשף השליחה כשהם כבר מסומנים."
           : "The link opens the send wizard with them already selected."
       }</p>
-      ${cta(params.wizardLink, he ? "שליחת מתנה" : "Send a gift")}
+      ${cta(params.wizardLink, he ? "שליחת Heali Gifts" : "Send Heali Gifts")}
     ${signOff(locale)}`,
   };
 }
@@ -257,25 +257,25 @@ export function employeeRetainerStoppedEmail(params: {
   const locale = params.locale ?? "he";
   const he = locale !== "en";
   return {
-    subject: he ? "ההטבה החודשית שלך מסתיימת" : "Your monthly benefit is ending",
+    subject: he ? "הטבת Heali Monthly שלך מסתיימת" : "Your Heali Monthly benefit is ending",
     html: `${shellOpen(locale)}
       <h1 style="color: #21544E;">${
-        he ? "ההטבה החודשית מסתיימת" : "Your monthly benefit is ending"
+        he ? "הטבת Heali Monthly מסתיימת" : "Your Heali Monthly benefit is ending"
       }</h1>
       <p>${he ? `שלום ${params.fullName},` : `Hello ${params.fullName},`}</p>
       <p>${
         he
           ? params.reason === "removed"
-            ? `ההטבה החודשית שהוגדרה עבורך על ידי ${params.orgName} תיפסק מהחודש הבא.`
-            : `${params.orgName} סיימו את תכנית ההטבה החודשית, ולכן לא תתבצע טעינה נוספת מהחודש הבא.`
+            ? `הטבת Heali Monthly שהוגדרה עבורך על ידי ${params.orgName} תיפסק מהחודש הבא.`
+            : `${params.orgName} סיימו את תכנית Heali Monthly, ולכן לא תתבצע טעינה נוספת מהחודש הבא.`
           : params.reason === "removed"
-            ? `The monthly benefit set up for you by ${params.orgName} will stop from next month.`
-            : `${params.orgName} has ended its monthly benefit plan, so there will be no further top-up from next month.`
+            ? `The Heali Monthly benefit set up for you by ${params.orgName} will stop from next month.`
+            : `${params.orgName} has ended its Heali Monthly plan, so there will be no further top-up from next month.`
       }</p>
       <p>${
         he
-          ? "<strong>הקרדיט שכבר נצבר בארנק שלך נשאר שלך</strong> וניתן להשתמש בו בכל טיפול, ללא תפוגה."
-          : "<strong>The credit already in your wallet stays yours</strong> and can be used for any session, with no expiry date."
+          ? "<strong>הקרדיט שכבר נצבר בארנק שלך נשאר שלך</strong> וניתן להשתמש בו בכל טיפול, עד שנתיים ממועד ההקצאה."
+          : "<strong>The credit already in your wallet stays yours</strong> and can be used for any session for two years from when it was allocated."
       }</p>
     ${signOff(locale)}`,
   };
@@ -295,14 +295,14 @@ export function orgRetainerEndingEmail(params: {
   const he = locale !== "en";
   return {
     subject: he
-      ? `תכנית ההטבה ״${params.planName}״ מסתיימת בקרוב`
-      : `Benefit plan “${params.planName}” is ending soon`,
+      ? `תכנית Heali Monthly ״${params.planName}״ מסתיימת בקרוב`
+      : `Heali Monthly plan “${params.planName}” is ending soon`,
     html: `${shellOpen(locale)}
       <h1 style="color: #21544E;">${he ? "התכנית מסתיימת בקרוב" : "The plan is ending soon"}</h1>
       <p>${
         he
-          ? `תכנית ההטבה השוטפת <strong>${params.planName}</strong> של ${params.orgName} מסתיימת בתאריך ${params.endDate}.`
-          : `The monthly benefit plan <strong>${params.planName}</strong> for ${params.orgName} ends on ${params.endDate}.`
+          ? `תכנית Heali Monthly <strong>${params.planName}</strong> של ${params.orgName} מסתיימת בתאריך ${params.endDate}.`
+          : `The Heali Monthly plan <strong>${params.planName}</strong> for ${params.orgName} ends on ${params.endDate}.`
       }</p>
       <p><strong>${he ? "עובדים מוגדרים:" : "Employees enrolled:"}</strong> ${params.employees}</p>
       <p><strong>${
@@ -410,8 +410,8 @@ export function employeeCreditLowEmail(params: {
       <p>${he ? `שלום ${params.fullName},` : `Hello ${params.fullName},`}</p>
       <p>${
         he
-          ? `בארנק שלך נותרו ₪${params.balance} מהמתנה שקיבלת.`
-          : `You have ₪${params.balance} left in your wallet from the gift you received.`
+          ? `בארנק שלך נותרו ₪${params.balance} מהטבת Heali Gifts שקיבלת.`
+          : `You have ₪${params.balance} left in your wallet from the Heali Gifts benefit you received.`
       }</p>
       <p>${
         he
@@ -434,7 +434,7 @@ export function employeeRetainerEndingEmail(params: {
   const locale = params.locale ?? "he";
   const he = locale !== "en";
   return {
-    subject: he ? "הטעינה החודשית מסתיימת בקרוב" : "Your monthly top-up is ending soon",
+    subject: he ? "הטעינה החודשית של Heali Monthly מסתיימת בקרוב" : "Your Heali Monthly top-up is ending soon",
     html: `${shellOpen(locale)}
       <h1 style="color: #21544E;">${
         he ? "הטעינה החודשית מסתיימת" : "Your monthly top-up is ending"
@@ -442,13 +442,13 @@ export function employeeRetainerEndingEmail(params: {
       <p>${he ? `שלום ${params.fullName},` : `Hello ${params.fullName},`}</p>
       <p>${
         he
-          ? `ההטבה החודשית שהגדירו עבורך ב-${params.orgName} מסתיימת בתאריך ${params.endDate}, ולאחריה לא תתבצע טעינה נוספת.`
-          : `The monthly benefit set up for you at ${params.orgName} ends on ${params.endDate}, and no further top-up will be made after that.`
+          ? `הטבת Heali Monthly שהגדירו עבורך ב-${params.orgName} מסתיימת בתאריך ${params.endDate}, ולאחריה לא תתבצע טעינה נוספת.`
+          : `The Heali Monthly benefit set up for you at ${params.orgName} ends on ${params.endDate}, and no further top-up will be made after that.`
       }</p>
       <p>${
         he
-          ? "הקרדיט שנצבר בארנק נשאר שלך ללא תפוגה."
-          : "The credit already in your wallet stays yours, with no expiry date."
+          ? "הקרדיט שנצבר בארנק נשאר שלך, בתוקף לשנתיים ממועד ההקצאה."
+          : "The credit already in your wallet stays yours, valid for two years from when it was allocated."
       }</p>
       ${cta(params.discoveryLink, he ? "מציאת מטפל" : "Find a therapist")}
     ${signOff(locale)}`,

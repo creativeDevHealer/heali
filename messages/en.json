@@ -582,16 +582,16 @@
     "organizations": {
       "title": "Organisations",
       "transactionsLink": "Financial records",
-      "subtitle": "Business accounts, their employee rosters, send history and recurring benefit plans.",
+      "subtitle": "Business accounts, their employee rosters, Heali Gifts history and Heali Monthly plans.",
       "searchPlaceholder": "Search by name, company number or email",
       "empty": "No organisations found",
       "colOrg": "Organisation",
       "colCompanyId": "Company no.",
       "colIndustry": "Industry",
       "colEmployees": "Employees",
-      "colGifts": "Gifts",
+      "colGifts": "Heali Gifts",
       "colSpend": "Spend",
-      "colRetainer": "Recurring benefit",
+      "colRetainer": "Heali Monthly",
       "colStatus": "Status",
       "statusActive": "Active",
       "statusSuspended": "Suspended",
@@ -601,7 +601,7 @@
       "toastReactivated": "The account has been reactivated",
       "confirmSuspendTitle": "Suspend {name}?",
       "confirmReactivateTitle": "Reactivate {name}?",
-      "confirmSuspendDescription": "The organisation will not be able to send gifts or start new plans. Existing data and credit already loaded to employees are kept.",
+      "confirmSuspendDescription": "The organisation will not be able to send Heali Gifts or start new Heali Monthly plans. Existing data and credit already loaded to employees are kept.",
       "confirmReactivateDescription": "The account returns to full activity with all its saved data.",
       "confirmSuspendLabel": "Suspend",
       "confirmReactivateLabel": "Reactivate",
@@ -619,7 +619,7 @@
         "tabDetails": "Company details",
         "tabEmployees": "Employees",
         "tabSends": "Send history",
-        "tabPlans": "Recurring benefit",
+        "tabPlans": "Heali Monthly",
         "toastUpdated": "The organisation details were updated",
         "fieldLegalName": "Company name",
         "fieldCompanyId": "Company number",
@@ -642,7 +642,7 @@
         "sendColTotal": "Total",
         "sendColSentAt": "Sent",
         "scheduledFor": "Scheduled for {date}",
-        "emptySends": "No gifts sent yet",
+        "emptySends": "No Heali Gifts sent yet",
         "planColName": "Plan",
         "planColMembers": "Employees",
         "planColPerEmployee": "Per employee",
@@ -651,15 +651,15 @@
         "planColStatus": "Status",
         "planActive": "Active",
         "planCancelled": "Cancelled",
-        "emptyPlans": "No recurring benefit plans"
+        "emptyPlans": "No Heali Monthly plans"
       },
       "transactions": {
         "title": "Financial records",
-        "subtitle": "Every transaction across all organisations — one-off gifts and recurring benefit charges.",
+        "subtitle": "Every transaction across all organisations — Heali Gifts and Heali Monthly charges.",
         "backToOrganizations": "Back to organisations",
         "filterAll": "All",
-        "filterGifts": "Gifts",
-        "filterRetainer": "Recurring benefit",
+        "filterGifts": "Heali Gifts",
+        "filterRetainer": "Heali Monthly",
         "filterFailed": "Failed charges",
         "totalLabel": "Total:",
         "empty": "No transactions to show",
@@ -691,13 +691,13 @@
       "funnel": {
         "registered": "Registered",
         "uploadedRoster": "Uploaded an employee roster",
-        "sentFirstGift": "Sent a first gift",
-        "sentSecondGift": "Sent a second gift",
-        "startedRetainer": "Started a recurring benefit"
+        "sentFirstGift": "Sent Heali Gifts for the first time",
+        "sentSecondGift": "Sent Heali Gifts a second time",
+        "startedRetainer": "Started Heali Monthly"
       },
       "engagementTitle": "Activation and engagement",
-      "statMedianDaysToFirstGift": "Days (median) to first gift",
-      "statOrgsThatSent": "Organisations that sent a gift",
+      "statMedianDaysToFirstGift": "Days (median) to the first Heali Gifts",
+      "statOrgsThatSent": "Organisations that sent Heali Gifts",
       "statOrgsWithRoster": "Organisations that uploaded a roster",
       "statSendsPerOrgPerMonth": "Sends per organisation per month",
       "statAvgEmployeesPerSend": "Average employees per send",
@@ -706,13 +706,13 @@
       "statActiveOrgs60": "Organisations active in 60 days",
       "statActiveOrgs90": "Organisations active in 90 days",
       "preferencesTitle": "Product preferences",
-      "popularPackages": "Popular gift types",
+      "popularPackages": "Popular Heali Gifts types",
       "chosenAmounts": "Chosen amounts",
       "noData": "No data",
-      "retainerTitle": "Recurring benefit",
-      "statOrgsWithActivePlan": "Organisations with an active plan",
+      "retainerTitle": "Heali Monthly",
+      "statOrgsWithActivePlan": "Organisations with an active Heali Monthly plan",
       "statMrr": "Monthly recurring revenue (MRR)",
-      "statPlanChurn": "Plan churn",
+      "statPlanChurn": "Heali Monthly plan churn",
       "employeeSideTitle": "Employee side",
       "statRedemptionRate": "Overall redemption rate",
       "statMedianDaysToFirstBooking": "Days (median) to first booking",
@@ -736,9 +736,9 @@
     "b2bSettings": {
       "noPermission": "You do not have permission to view these settings",
       "title": "B2B settings",
-      "subtitle": "Gift packages, event types, minimum amounts and business landing page content — a change here takes effect immediately in the send wizard and on the landing page, with no code deploy.",
+      "subtitle": "Heali Gifts packages, event types, minimum amounts and business landing page content — a change here takes effect immediately in the send wizard and on the landing page, with no code deploy.",
       "englishOptional": "English fields are optional — anything left empty is shown in Hebrew, even to users who chose English.",
-      "packagesTitle": "Gift packages",
+      "packagesTitle": "Heali Gifts packages",
       "packagesNote": "Shown on the landing page and in the send wizard. The key is stored on every send — changing an existing key disconnects it from the history.",
       "fieldKey": "Key",
       "fieldName": "Name",
@@ -760,9 +760,9 @@
       "saveEventTypes": "Save event types",
       "newEventType": "New event type",
       "pricingTitle": "Prices and minimum amounts",
-      "pricingNote": "The minimum for a one-off gift and for a recurring benefit, and the amounts suggested in the wizard before “Other amount”.",
-      "fieldMinGiftAmount": "Minimum for a one-off gift",
-      "fieldMinRetainerAmount": "Minimum for a recurring benefit",
+      "pricingNote": "The minimum for Heali Gifts and for Heali Monthly, and the amounts suggested in the wizard before “Other amount”.",
+      "fieldMinGiftAmount": "Minimum for Heali Gifts",
+      "fieldMinRetainerAmount": "Minimum for Heali Monthly",
       "fieldAmountPresets": "Suggested amounts (comma separated)",
       "savePricing": "Save pricing",
       "landingTitle": "Business landing page content",
@@ -786,9 +786,11 @@
         "duplicateEventKey": "Duplicate event key: {key}",
         "invalidDateField": "Invalid date field",
         "minimumsMustBePositive": "Minimum amounts must be greater than zero",
-        "retainerFloorEnforcedInDatabase": "The recurring benefit minimum is also enforced in the database — lowering it below ₪150 requires a schema change",
+        "retainerFloorEnforcedInDatabase": "The Heali Monthly minimum is also enforced in the database — lowering it below ₪150 requires a schema change",
         "atLeastOnePreset": "Define at least one suggested amount",
-        "atLeastOneCard": "At least one card must remain"
+        "atLeastOneCard": "At least one card must remain",
+        "creditPriceMustBePositive": "The credit price must be greater than zero",
+        "amountsMustBeWholeCredits": "Minimums and suggested amounts must be multiples of the credit price (₪{price})"
       },
       "landingCopyTitle": "Landing page copy",
       "landingCopyNote": "Headings and buttons on the business landing page. Changes apply immediately, no deploy.",
@@ -803,21 +805,22 @@
         "heroBody": "Second paragraph",
         "ctaRegister": "Open-account button",
         "ctaMeeting": "Book-a-meeting button",
+        "trustTitle": "Trust heading",
+        "trustBody": "Trust text",
         "platformEyebrow": "English heading — platform",
         "platformTitle": "Platform heading",
         "platformBody": "Platform text",
         "modelsTitle": "Two-plans heading",
         "modelsSubtitle": "Two-plans description",
+        "termsTitle": "Benefit terms heading",
         "builtTitle": "System benefits heading",
-        "packagesTitle": "Packages heading",
-        "packagesSubtitle": "Packages description",
-        "sendWithThis": "Send-with-package button",
         "finalCtaTitle": "Closing heading",
         "finalCtaBody": "Closing text",
         "finalCtaButton": "Closing button"
       },
       "fieldCardTagline": "Tagline",
-      "fieldCardTaglineEn": "English tagline"
+      "fieldCardTaglineEn": "English tagline",
+      "fieldCreditPrice": "Credit price (₪, VAT included)"
     },
     "errorPage": {
       "description": "Something went wrong loading this page",
@@ -1896,16 +1899,16 @@
   "claim": {
     "genericError": "Something went wrong",
     "invalidLink": "This link isn't valid",
-    "invalidBody": "It may have expired, already been used, or the gift hasn't been sent yet.",
+    "invalidBody": "It may have expired, already been used, or the benefit hasn't been sent yet.",
     "toHome": "Go to homepage",
-    "sentYouGift": "{org} sent you a gift",
+    "sentYouGift": "{org} sent you a Heali Gifts benefit",
     "creditLabel": "Credit",
-    "giftType": "Gift type",
-    "alreadyClaimed": "This gift has already been added to a wallet. You can use it on any treatment on the platform.",
+    "giftType": "Benefit type",
+    "alreadyClaimed": "This benefit has already been added to a wallet. You can use it on any treatment on the platform.",
     "toMyWallet": "Go to my wallet",
     "signedInPrompt": "The credit lands in your wallet, and you can book a session with any therapist you choose.",
     "loadToWallet": "Add the credit to my wallet",
-    "signInPrompt": "To claim this gift, log in or sign up. The credit lands in your wallet right after.",
+    "signInPrompt": "To claim this benefit, log in or sign up. The credit lands in your wallet right after.",
     "loginExisting": "Log in to an existing account",
     "quickRegister": "Quick sign-up"
   },
@@ -2193,10 +2196,10 @@
     "attendInvalidBody": "It may already have been used or expired. Ask your therapist to show a new one."
   },
   "actionErrors": {
-    "signInToClaim": "Sign in to claim this gift",
+    "signInToClaim": "Sign in to claim this benefit",
     "invalidLink": "This link isn't valid",
-    "giftAlreadyClaimed": "This gift has already been claimed",
-    "giftNotSentYet": "This gift hasn't been sent yet",
+    "giftAlreadyClaimed": "This benefit has already been claimed",
+    "giftNotSentYet": "This benefit hasn't been sent yet",
     "creditLoadFailed": "We couldn't add the credit to your wallet. Please try again.",
     "tooManyAttempts": "Too many attempts. Try again in {seconds} seconds.",
     "tryAgainInSeconds": "Please try again in {seconds} seconds.",
@@ -2401,12 +2404,13 @@
     "calendarSyncFailed": "Calendar sync failed",
     "calendarDisconnectFailed": "Could not disconnect the calendar",
     "practitionerUpdateFailed": "Could not update the therapist",
-    "retainerCardRequired": "Save a credit card for the monthly charge before activating a recurring benefit.",
+    "retainerCardRequired": "Save a credit card for the monthly charge before activating Heali Monthly.",
     "paymentsNotConnected": "Card payments aren't connected yet. Please contact the Heali team.",
     "paymentStartFailed": "We couldn't open the payment page. Please try again.",
     "greetingTooLong": "The greeting is too long — up to {max} characters.",
     "employeeFileUnsupported": "Upload the template's Excel file (.xlsx).",
-    "attendanceQrFailed": "Could not create the confirmation code"
+    "attendanceQrFailed": "Could not create the confirmation code",
+    "wholeCreditsRequired": "The amount per employee is set in whole credits — ₪{price} per credit, VAT included."
   },
   "business": {
     "landing": {
@@ -2421,14 +2425,25 @@
         "ctaMeeting": "Book an intro meeting",
         "loginPrompt": "Already have a business account?",
         "ctaLogin": "Log in",
-        "imageAlt": "Two people standing by a lake at sunset",
+        "imageAlt": "A woman meditating at sunrise on a wooden deck",
         "card": {
           "title": "Heali Monthly",
-          "status": "Active",
           "members": "{count} employees",
-          "amount": "₪{amount} per employee a month",
-          "booked": "{percent}% have already booked"
+          "amount": "₪{amount} per employee a month"
         }
+      },
+      "trust": {
+        "title": "We're not starting from scratch.",
+        "body": "Heali builds on Meridian's existing operation, bringing organisations the experience and infrastructure behind it.",
+        "stats": {
+          "therapists": "therapists across the country",
+          "clients": "active clients"
+        },
+        "range": {
+          "title": "A wide range of treatments",
+          "body": "Bodywork, complementary medicine, emotional therapy, couples therapy, spas and more."
+        },
+        "note": "Figures reflect Meridian's existing activity."
       },
       "platform": {
         "eyebrow": "One platform. Endless possibilities.",
@@ -2444,8 +2459,8 @@
         }
       },
       "models": {
-        "title": "Two ways to care",
-        "subtitle": "Both can run side by side — a recurring monthly benefit alongside gifts for occasions.",
+        "title": "Two ways to care.",
+        "subtitle": "Both can run side by side — Heali Monthly alongside Heali Gifts for occasions.",
         "retainerMinimum": "Minimum ₪{amount} per employee a month",
         "points": {
           "selectEmployees": "Pick employees by department, birthday or seniority",
@@ -2453,6 +2468,15 @@
           "autoInvoice": "Automatic invoice after payment",
           "autoCharge": "Automatic charge to the saved card",
           "pauseAnytime": "Stop or change it at any point"
+        }
+      },
+      "terms": {
+        "title": "Benefit terms",
+        "items": {
+          "validity": "Benefits are valid for two years from allocation.",
+          "accumulation": "Balances accumulate in full.",
+          "cancellation": "Cancelling a monthly plan stops future charges and allocations only. Benefits already paid for and allocated stay with employees until they expire.",
+          "price": "Credit price: ₪{price}, VAT included."
         }
       },
       "built": {
@@ -2469,22 +2493,18 @@
       },
       "preview": {
         "greeting": "Hello, People team",
-        "chartTitle": "Treatments redeemed",
-        "monthlyTitle": "Heali Monthly",
-        "monthlyLine": "{count} employees · ₪{amount} each",
-        "employeesTitle": "Employees",
+        "departments": {
+          "rnd": "R&D",
+          "sales": "Sales",
+          "marketing": "Marketing",
+          "operations": "Operations"
+        },
         "sample": {
           "first": "Noa Levi",
           "second": "Itai Cohen",
           "third": "Maya Peretz"
         },
-        "statusBooked": "Booked",
-        "statusCredit": "Credit available"
-      },
-      "packages": {
-        "title": "Send exactly what fits",
-        "subtitle": "Open credit or a focused package — the package type decides which treatments the employee can redeem.",
-        "sendWithThis": "Send with this package"
+        "planName": "Heali Monthly"
       },
       "finalCta": {
         "title": "Workplace wellbeing people actually feel.",
@@ -2550,20 +2570,20 @@
       }
     },
     "dashboard": {
-      "sendGift": "Send a gift",
+      "sendGift": "Send Heali Gifts",
       "nav": {
         "home": "Home",
         "employees": "Employees",
         "reports": "Reports",
         "budget": "Budget",
-        "retainer": "Recurring benefit",
+        "retainer": "Heali Monthly",
         "team": "Team"
       },
       "home": {
         "emptyWithCount": "You have {count} employees — start by adding them",
         "emptyNoCount": "Start by adding your employee list",
         "statEmployeesAdded": "Employees added",
-        "statGiftsSent": "Gifts sent",
+        "statGiftsSent": "Heali Gifts sent",
         "statEmployeesBooked": "Employees who booked a session",
         "eventsTitle": "Events this month",
         "eventBirthday": "Birthdays this month",
@@ -2581,9 +2601,9 @@
       "joinButton": "Join the account"
     },
     "retainer": {
-      "title": "Recurring benefit",
+      "title": "Heali Monthly",
       "newPlan": "New plan",
-      "intro": "Set it up once and the system loads credit into each employee wallet every month using the saved card. The credit never expires and can be used for any session on the platform. Every change to a plan — adding employees, removing them, changing the amount or the end date — takes effect from next month.",
+      "intro": "Set it up once and the system loads credit into each employee wallet every month using the saved card. The credit accumulates in full, each top-up is valid for two years from when it was allocated, and it can be used for any session on the platform. Every change to a plan — adding employees, removing them, changing the amount or the end date — takes effect from next month.",
       "enrolledEmployees": "Employees enrolled",
       "totalMonthlyCost": "Total monthly cost",
       "planNameLabel": "Plan name",
@@ -2604,7 +2624,7 @@
       "monthlyCost": "Monthly cost",
       "mandateNotice": "On the 1st of every month the plan's monthly charge is taken from the saved card, until the last month you chose. Nothing is charged in advance for the whole period.",
       "confirmAndActivate": "Confirm and activate",
-      "cancelPlanDescription": "The monthly charge will stop from next month. Credit already loaded to employees stays theirs.",
+      "cancelPlanDescription": "Future charges and allocations stop from next month. Credit already paid for and allocated stays with your employees until it expires.",
       "cancelPlanConfirm": "Cancel plan",
       "planActivated": "Plan activated",
       "planCancelled": "Plan cancelled",
@@ -2636,18 +2656,22 @@
       "periodTotalNote": "Total over the whole period: ₪{total}. It is charged month by month, never all at once.",
       "card": {
         "title": "Payment method for the monthly charge",
-        "missing": "No credit card is saved yet. A recurring benefit can't be activated without one.",
+        "missing": "No credit card is saved yet. Heali Monthly can't be activated without one.",
         "saved": "Credit card saved for the monthly charge",
         "savedExpiry": "Credit card saved for the monthly charge · expires {expiry}",
         "add": "Add a credit card",
         "replace": "Replace card",
         "savedToast": "Card saved",
         "failedToast": "The card wasn't saved",
-        "notConnected": "Card payments aren't connected yet, so a recurring benefit can't be activated right now."
-      }
+        "notConnected": "Card payments aren't connected yet, so Heali Monthly can't be activated right now."
+      },
+      "creditsPerEmployeeLabel": "Credits per employee a month",
+      "minimumCreditsPlaceholder": "Minimum {count}",
+      "creditsAmountLine": "₪{amount} per employee a month · ₪{price} per credit, VAT included",
+      "creditPriceNote": "Each credit is ₪{price}, VAT included."
     },
     "send": {
-      "title": "Send a gift",
+      "title": "Send Heali Gifts",
       "exit": "Exit",
       "searchPlaceholder": "Search by name or email...",
       "clearFilters": "Clear filters",
@@ -2658,9 +2682,9 @@
       "employeesSelected": "{count} employees selected",
       "continue": "Continue",
       "back": "Back",
-      "giftTypeLabel": "Gift type",
+      "giftTypeLabel": "Benefit type",
       "creditPerEmployee": "Credit per employee",
-      "customAmount": "Custom amount",
+      "customAmount": "Other number of credits",
       "customAmountLabel": "Amount per employee (minimum ₪{amount})",
       "whenToSend": "When to send",
       "sendNow": "Send now",
@@ -2668,16 +2692,16 @@
       "paymentPendingNotice": "Credit card charging for organisations is not connected yet. The send will be recorded with payment status \"pending\", and the charge can be completed once payment processing is connected.",
       "invoiceNotice": "An invoice will be emailed automatically after payment.",
       "confirmAndSend": "Confirm and send",
-      "giftSent": "Gift sent",
+      "giftSent": "Heali Gifts sent",
       "recipientsLine": "Employees who received it: {count}",
-      "giftTypeLine": "Gift type: {type}",
+      "giftTypeLine": "Benefit type: {type}",
       "creditPerEmployeeLine": "Credit per employee: ₪{amount}",
       "totalLine": "Total: ₪{total}",
       "sendDateLine": "Send date: {date}",
       "confirmationNote": "The selected employees will receive an email with their credit shortly.",
       "backToDashboard": "Back to dashboard",
       "employeesSelectedLabel": "Employees selected",
-      "giftTypeShort": "Gift type",
+      "giftTypeShort": "Benefit type",
       "totalDue": "Total due",
       "noMatchingEmployees": "No employees match the filters",
       "colSelect": "Select",
@@ -2701,16 +2725,19 @@
       },
       "greetingLabel": "A greeting from the company (optional)",
       "greetingPlaceholder": "e.g. Thank you for an amazing year! Wishing you rest and good health — the management",
-      "greetingHint": "The greeting appears in the email each employee receives with the gift.",
+      "greetingHint": "The greeting appears in the email each employee receives with the benefit.",
       "continueToPayment": "Continue to secure payment",
       "securePaymentNotice": "Payment runs on CardCom's secure page. A tax invoice and receipt is emailed to the organisation right after the charge.",
-      "paymentFailed": "The payment wasn't completed, so the gift wasn't sent. You can try again.",
+      "paymentFailed": "The payment wasn't completed, so the benefit wasn't sent. You can try again.",
       "complete": {
         "processingTitle": "Payment processing",
-        "processingBody": "As soon as the payment is confirmed, the gift is sent to your employees. Refresh this page in a moment.",
-        "scheduledNote": "The gift will be sent to your employees on {date}.",
-        "notFound": "We couldn't find this gift send."
-      }
+        "processingBody": "As soon as the payment is confirmed, the benefit is sent to your employees. Refresh this page in a moment.",
+        "scheduledNote": "The benefit will be sent to your employees on {date}.",
+        "notFound": "We couldn't find this Heali Gifts send."
+      },
+      "creditCount": "{count, plural, one {1 credit} other {# credits}}",
+      "customCreditsLabel": "Credits per employee (minimum {count})",
+      "creditPriceNote": "Each credit is ₪{price}, VAT included."
     },
     "employees": {
       "title": "Employee management",
@@ -2765,15 +2792,15 @@
       },
       "templateNotes": {
         "fullName": "Required. First and last name, e.g. Israel Israeli",
-        "email": "Required. The address the gift is sent to, e.g. israel@company.co.il",
+        "email": "Required. The address the benefit is sent to, e.g. israel@company.co.il",
         "department": "Required. The employee's department, e.g. Engineering",
-        "dateOfBirth": "Optional. DD/MM/YYYY, e.g. 14/03/1990 — used for birthday gifts",
+        "dateOfBirth": "Optional. DD/MM/YYYY, e.g. 14/03/1990 — used for Heali Gifts on birthdays",
         "startDate": "Required. Start date as DD/MM/YYYY, e.g. 01/09/2023"
       },
       "nextStepsTitle": "Your list is uploaded. What next?",
-      "nextStepsBody": "Send your employees a gift right away, schedule it for a date, or add a personal greeting from the company.",
-      "nextSendGift": "Send a gift",
-      "nextScheduleGift": "Schedule a gift",
+      "nextStepsBody": "Send your employees Heali Gifts right away, schedule it for a date, or add a personal greeting from the company.",
+      "nextSendGift": "Send Heali Gifts",
+      "nextScheduleGift": "Schedule Heali Gifts",
       "nextAddGreeting": "Add a company greeting"
     },
     "team": {
@@ -2796,7 +2823,7 @@
       "cancelInviteTitle": "Cancel the invitation sent to {email}?",
       "removeAccessTitle": "Remove access to the organisation account for {name}?",
       "cancelInviteDescription": "The invitation link will stop working immediately.",
-      "removeAccessDescription": "Access is revoked immediately. Organisation data — employees and gift history — stays exactly as it is.",
+      "removeAccessDescription": "Access is revoked immediately. Organisation data — employees and Heali Gifts history — stays exactly as it is.",
       "cancelInviteConfirm": "Cancel invitation",
       "removeAccessConfirm": "Remove access"
     },
@@ -2808,13 +2835,13 @@
       "emptyTitle": "No spending in the selected period",
       "emptyDescription": "Change the date range to see other purchases",
       "colDate": "Date",
-      "colGiftType": "Gift type",
+      "colGiftType": "Benefit type",
       "colEmployees": "Employees",
       "colPerEmployee": "Per employee",
       "colTotal": "Total",
       "colList": "List",
       "colInvoice": "Invoice",
-      "recurringBenefit": "Ongoing benefit",
+      "recurringBenefit": "Heali Monthly",
       "download": "Download",
       "noRecipients": "No employees found for this send",
       "csvFullName": "Full name",
@@ -2833,22 +2860,22 @@
         "vat": "VAT {rate}%",
         "totalDue": "Total due",
         "footerNote": "This document is generated automatically by Heali. For any billing question, please contact support.",
-        "retainerLine": "Ongoing benefit — {name}"
+        "retainerLine": "Heali Monthly — {name}"
       }
     },
     "reports": {
       "title": "Reports",
-      "subtitle": "Measuring how the benefit is used — how many employees received a gift, and how many of them actually booked a session",
+      "subtitle": "Measuring how the benefit is used — how many employees received Heali Gifts, and how many of them actually booked a session",
       "rangeFrom": "From",
       "rangeTo": "To",
-      "giftsSent": "Gifts sent",
+      "giftsSent": "Heali Gifts sent",
       "bookedAtLeastOne": "Booked at least one session",
       "emptyTitle": "No data for the selected period",
-      "emptyDescription": "Once gifts are sent, uptake by department and gift type will appear here",
-      "chartSentByDepartment": "Gifts sent by department",
+      "emptyDescription": "Once Heali Gifts are sent, uptake by department and benefit type will appear here",
+      "chartSentByDepartment": "Heali Gifts sent by department",
       "chartBookedByDepartment": "Share who booked a session, by department",
-      "chartSentByPackage": "Gifts sent by gift type",
-      "chartBookedByPackage": "Share who booked a session, by gift type",
+      "chartSentByPackage": "Heali Gifts sent by benefit type",
+      "chartBookedByPackage": "Share who booked a session, by benefit type",
       "noDepartmentData": "No department data",
       "noPackageData": "No package data"
     }
@@ -2934,7 +2961,9 @@
       "packageHistory": "Package treatment history",
       "moneyHistory": "Credit history",
       "showHistory": "Transaction details",
-      "bookFromPackage": "Book a treatment from your package"
+      "bookFromPackage": "Book a treatment from your package",
+      "creditExpired": "Expired",
+      "creditValidUntil": "Valid until {date}"
     },
     "home": {
       "treatmentsAvailable": "{count} treatments available",
@@ -3141,7 +3170,7 @@
       "colContacts": "Contacts",
       "colPlan": "Plan",
       "ownerTag": "Owner",
-      "lastGift": "Last gift: {label}",
+      "lastGift": "Last Heali Gifts: {label}",
       "noPlan": "No active plan",
       "emailAction": "Email",
       "composeTitle": "Email organisations",
@@ -3181,7 +3210,7 @@
       "revenueTitle": "Revenue in the period",
       "revenueBookings": "Sessions paid by card",
       "revenuePackages": "Package and gift sales",
-      "revenueBusiness": "Organisations (gifts and monthly benefits)",
+      "revenueBusiness": "Organisations (Heali Gifts and Heali Monthly)",
       "revenueNote": "Sessions count by session date, packages and gifts by purchase date. A session paid from a package is not counted twice.",
       "projectionsTitle": "Projected therapist payouts",
       "termsWhatIf": "Payment terms (end of month + days)",

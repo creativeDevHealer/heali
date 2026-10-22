@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import { useLocale, useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { B2B_EVENTS, trackEvent } from "@/lib/analytics/events";
+import { DEFAULT_CREDIT_PRICE } from "@/lib/business/credits";
 import { fetchEmployees, type EmployeeRow } from "../employees/actions";
 import {
   fetchRetainerPlans,
@@ -126,7 +127,8 @@ export default function RetainerPage() {
   const [cancelTarget, setCancelTarget] = useState<RetainerPlanRow | null>(null);
 
   const [name, setName] = useState("");
-  const [amount, setAmount] = useState("");
+  // Client notes 2026-10-20 — chosen in whole credits; `amount` (shekels) is derived below.
+  const [creditCount, setCreditCount] = useState("");
   const [startDate, setStartDate] = useState(monthOptions[0].value);
   const [endDate, setEndDate] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -144,6 +146,9 @@ export default function RetainerPage() {
     queryFn: fetchRetainerBilling,
   });
   const minAmount = billing?.minAmount ?? DEFAULT_MIN_AMOUNT;
+  const creditPrice = billing?.creditPrice ?? DEFAULT_CREDIT_PRICE;
+  const minCredits = Math.max(1, Math.round(minAmount / creditPrice));
+  const amount = creditCount === "" ? "" : String(Math.floor(Number(creditCount) || 0) * creditPrice);
 
   // Back from CardCom's card page — say whether the card was saved.
   useEffect(() => {
@@ -166,7 +171,7 @@ export default function RetainerPage() {
     setShowForm(false);
     setShowConfirm(false);
     setName("");
-    setAmount("");
+    setCreditCount("");
     setEndDate("");
     setStartDate(monthOptions[0].value);
     setSelected(new Set());
@@ -343,15 +348,22 @@ export default function RetainerPage() {
             <EmployeePicker employees={employees} selected={selected} onChange={setSelected} />
           </div>
 
-          <FormField label={t("amountPerEmployeeLabel")} htmlFor="amount" required>
+          <FormField label={t("creditsPerEmployeeLabel")} htmlFor="amount" required>
             <Input
               id="amount"
               type="number"
-              min={minAmount}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder={t("minimumAmountPlaceholder", { amount: minAmount })}
+              inputMode="numeric"
+              min={minCredits}
+              step={1}
+              value={creditCount}
+              onChange={(e) => setCreditCount(e.target.value)}
+              placeholder={t("minimumCreditsPlaceholder", { count: minCredits })}
             />
+            <p className="mt-1 text-[13px] text-muted-foreground">
+              {amount !== "" && Number(amount) > 0
+                ? t("creditsAmountLine", { amount: Number(amount), price: creditPrice })
+                : t("creditPriceNote", { price: creditPrice })}
+            </p>
             {amount !== "" && Number(amount) < minAmount && (
               <p className="mt-1 text-[14px] text-destructive">
                 {t("minimumAmountError", { amount: minAmount })}
@@ -437,6 +449,7 @@ export default function RetainerPage() {
               plan={plan}
               employees={employees}
               minAmount={minAmount}
+              creditPrice={creditPrice}
               isOpen={expanded === plan.id}
               onToggle={() => setExpanded(expanded === plan.id ? null : plan.id)}
               onCancel={() => setCancelTarget(plan)}
@@ -520,6 +533,7 @@ function PlanRow({
   plan,
   employees,
   minAmount,
+  creditPrice,
   isOpen,
   onToggle,
   onCancel,
@@ -529,6 +543,7 @@ function PlanRow({
   plan: RetainerPlanRow;
   employees: EmployeeRow[];
   minAmount: number;
+  creditPrice: number;
   isOpen: boolean;
   onToggle: () => void;
   onCancel: () => void;
@@ -544,7 +559,11 @@ function PlanRow({
   const [isAdding, setIsAdding] = useState(false);
   const [toAdd, setToAdd] = useState<Set<string>>(new Set());
   const [isEditing, setIsEditing] = useState(false);
-  const [newAmount, setNewAmount] = useState(String(plan.amountPerEmployee));
+  // Edited in whole credits, like a new plan (client notes 2026-10-20).
+  const [newCredits, setNewCredits] = useState(
+    String(Math.max(1, Math.round(plan.amountPerEmployee / creditPrice)))
+  );
+  const newAmount = String(Math.floor(Number(newCredits) || 0) * creditPrice);
   const [newEnd, setNewEnd] = useState(plan.endDate);
 
   // #45 — an edit never lands mid-cycle: the earliest last month is this one.
@@ -717,14 +736,19 @@ function PlanRow({
           {isEditing && (
             <div className="flex flex-col gap-3 rounded-[10px] bg-[#fafafa] p-3">
               <div className="grid gap-4 sm:grid-cols-2">
-                <FormField label={t("amountPerEmployeeLabel")} htmlFor={`amount-${plan.id}`}>
+                <FormField label={t("creditsPerEmployeeLabel")} htmlFor={`amount-${plan.id}`}>
                   <Input
                     id={`amount-${plan.id}`}
                     type="number"
-                    min={minAmount}
-                    value={newAmount}
-                    onChange={(e) => setNewAmount(e.target.value)}
+                    inputMode="numeric"
+                    min={Math.max(1, Math.round(minAmount / creditPrice))}
+                    step={1}
+                    value={newCredits}
+                    onChange={(e) => setNewCredits(e.target.value)}
                   />
+                  <p className="mt-1 text-[13px] text-muted-foreground">
+                    {t("creditsAmountLine", { amount: Number(newAmount), price: creditPrice })}
+                  </p>
                 </FormField>
                 <FormField label={t("endLabel")} htmlFor={`end-${plan.id}`}>
                   <select

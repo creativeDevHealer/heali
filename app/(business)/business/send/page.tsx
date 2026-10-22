@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { useLocale, useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { B2B_EVENTS, GA_CURRENCY, trackEvent } from "@/lib/analytics/events";
+import { DEFAULT_CREDIT_PRICE } from "@/lib/business/credits";
 import { fetchEmployees, type EmployeeRow } from "../dashboard/employees/actions";
 import { createGiftSend, fetchDepartments, fetchGiftConfig } from "./actions";
 import {
@@ -37,6 +38,7 @@ function fallbackConfig(t: (key: string) => string) {
     })),
     presets: [...AMOUNT_PRESETS] as number[],
     minAmount: MIN_GIFT_AMOUNT,
+    creditPrice: DEFAULT_CREDIT_PRICE,
     cardPayments: false,
   };
 }
@@ -139,7 +141,10 @@ function SendWizardInner() {
   // Derived rather than seeded into state, so the first preset is correct as
   // soon as the config lands without an effect writing state mid-render.
   const selectedPreset = amount ?? config.presets[0] ?? MIN_GIFT_AMOUNT;
-  const finalAmount = useCustom ? Number(customAmount) || 0 : selectedPreset;
+  // Client notes 2026-10-20 — "other" is a number of whole credits, not shekels.
+  const minCredits = Math.max(1, Math.round(config.minAmount / config.creditPrice));
+  const customCredits = Math.floor(Number(customAmount) || 0);
+  const finalAmount = useCustom ? customCredits * config.creditPrice : selectedPreset;
   const total = finalAmount * selected.size;
   const amountValid = finalAmount >= config.minAmount;
 
@@ -371,6 +376,9 @@ function SendWizardInner() {
                     )}
                   >
                     ₪{preset}
+                    <span className="ms-1.5 text-[13px] text-muted-foreground">
+                      · {t("creditCount", { count: Math.round(preset / config.creditPrice) })}
+                    </span>
                   </button>
                 ))}
                 <button
@@ -388,18 +396,23 @@ function SendWizardInner() {
               </div>
               {useCustom && (
                 <FormField
-                  label={t("customAmountLabel", { amount: config.minAmount })}
+                  label={t("customCreditsLabel", { count: minCredits })}
                   htmlFor="customAmount"
                 >
                   <Input
                     id="customAmount"
                     type="number"
-                    min={config.minAmount}
+                    inputMode="numeric"
+                    min={minCredits}
+                    step={1}
                     value={customAmount}
                     onChange={(e) => setCustomAmount(e.target.value)}
                   />
                 </FormField>
               )}
+              <p className="text-[13px] text-muted-foreground">
+                {t("creditPriceNote", { price: config.creditPrice })}
+              </p>
             </div>
 
             {/* #65 — live order summary */}

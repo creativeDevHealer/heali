@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Locale } from "@/i18n/request";
+import { DEFAULT_CREDIT_PRICE } from "@/lib/business/credits";
 
 /**
  * Admin-editable B2B configuration — notes #94, #95, #96, #99.
@@ -62,6 +63,8 @@ export interface B2bSettings {
   minGiftAmount: number;
   minRetainerAmount: number;
   amountPresets: number[];
+  /** Client notes 2026-10-20 — one credit, VAT included (lib/business/credits.ts). */
+  creditPrice: number;
   landingCards: LandingCardSetting[];
   landingCopy: LandingCopySetting[];
 }
@@ -114,10 +117,13 @@ export const B2B_DEFAULTS: B2bSettings = {
       field: "start_date",
     },
   ],
-  minGiftAmount: 150,
+  // Client notes 2026-10-20 — benefits are bought in whole ₪250 credits, so
+  // the smallest gift is one credit.
+  minGiftAmount: 250,
   // Client notes, 2026-09-17.
   minRetainerAmount: 250,
   amountPresets: [250, 500, 750],
+  creditPrice: DEFAULT_CREDIT_PRICE,
   // Client notes 2026-10-19 — the two plans are marketed as Heali Monthly and
   // Heali Gifts, monthly first. The names stay English in both languages.
   landingCards: [
@@ -190,6 +196,7 @@ const KEYS = {
   minGiftAmount: "b2b_min_gift_amount",
   minRetainerAmount: "b2b_min_retainer_amount",
   amountPresets: "b2b_amount_presets",
+  creditPrice: "b2b_credit_price",
   landingCards: "b2b_landing_cards",
   landingCopy: "b2b_landing_copy",
 } as const;
@@ -217,6 +224,7 @@ export async function fetchB2bSettings(): Promise<B2bSettings> {
     minGiftAmount: Number(read("minGiftAmount")) || B2B_DEFAULTS.minGiftAmount,
     minRetainerAmount: Number(read("minRetainerAmount")) || B2B_DEFAULTS.minRetainerAmount,
     amountPresets: read("amountPresets"),
+    creditPrice: Number(read("creditPrice")) || B2B_DEFAULTS.creditPrice,
     landingCards: read("landingCards"),
     landingCopy: read("landingCopy"),
   };

@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { b2bCreditExpiry, insertCredits, isCreditExpired } from "@/lib/credits/expiry";
 import { getTranslations } from "next-intl/server";
 
 export interface ClaimPreview {
@@ -51,6 +52,9 @@ export async function fetchClaimPreview(token: string): Promise<ClaimPreview | n
 
   // A scheduled send isn't claimable until its date arrives (#66).
   if (!send.sent_at) return null;
+  // Client notes 2026-10-20 — two years from allocation; an unclaimed link
+  // lapses with the benefit. The page's "invalid" copy already says so.
+  if (!data.claimed_at && isCreditExpired(b2bCreditExpiry(send.sent_at))) return null;
 
   return {
     fullName: data.full_name as string,
@@ -95,6 +99,10 @@ export async function claimGift(token: string): Promise<ClaimResult> {
     sent_at: string | null;
   };
   if (!send.sent_at) return { success: false, error: t("giftNotSentYet") };
+  // Client notes 2026-10-20 — valid for two years from allocation, which for a
+  // gift is the day it was sent, not the day the employee happens to claim it.
+  const expiresAt = b2bCreditExpiry(send.sent_at);
+  if (isCreditExpired(expiresAt)) return { success: false, error: t("invalidLink") };
 
   const amount = Number(send.amount_per_employee);
 
@@ -112,11 +120,12 @@ export async function claimGift(token: string): Promise<ClaimResult> {
     return { success: false, error: t("giftAlreadyClaimed") };
   }
 
-  const { data: credit, error: creditError } = await admin
-    .from("credits")
-    .insert({ patient_id: user.id, amount, status: "active" })
-    .select("id")
-    .single();
+  const { data: inserted, error: creditError } = await insertCredits(
+    admin,
+    [{ patient_id: user.id, amount, status: "active", expires_at: expiresAt }],
+    "id"
+  );
+  const credit = inserted?.[0] as { id: string } | undefined;
 
   if (creditError || !credit) {
     console.error("[claimGift] credit insert failed:", creditError);
