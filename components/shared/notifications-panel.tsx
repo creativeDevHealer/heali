@@ -39,7 +39,12 @@ export function NotificationsPanel({ open, onClose, userId, role }: Notification
   const tBooking = useTranslations("bookingPlus.notifications");
   // Therapist account notices — PRD §7.2, §7.3, note #53.
   const tPrac = useTranslations("practitionerPlus.notifications");
+  // Packages-track approvals and invites that name packages (client notes 2026-10-25).
+  const tTrack = useTranslations("packageTrack");
   const tCommon = useTranslations("common");
+  // Therapist receipts and direct profile edits (client notes 2026-10-25).
+  const tReceiptNotif = useTranslations("practitionerReceipts.notifications");
+  const tProfileEdit = useTranslations("profileEdit");
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   // Captured when the list loads rather than read during render: Date.now() in
@@ -170,6 +175,69 @@ export function NotificationsPanel({ open, onClose, userId, role }: Notification
             period,
           }),
           href: "/admin/invoices",
+        };
+      }
+      // Client notes 2026-10-25 — a therapist's own monthly receipt: uploaded
+      // (to every admin), then approved / rejected / paid (to the therapist).
+      // Rows store the ISO month start; each reader sees it in their language.
+      case "receipt_submitted":
+      case "receipt_reviewed": {
+        const period = payload.periodStart
+          ? (() => {
+              const [y, m] = String(payload.periodStart).split("-").map(Number);
+              return new Date(y, (m || 1) - 1, 1).toLocaleDateString(
+                locale === "he" ? "he-IL" : "en-GB",
+                { month: "long", year: "numeric" }
+              );
+            })()
+          : "";
+        if (n.type === "receipt_submitted") {
+          return {
+            title: tReceiptNotif("submittedTitle"),
+            description: tReceiptNotif("submittedDescription", {
+              name: String(payload.name || t("defaultPractitionerName")),
+              period,
+            }),
+            href: "/admin/invoices",
+          };
+        }
+        const decision =
+          payload.decision === "rejected" || payload.decision === "paid" ? payload.decision : "approved";
+        const payDate = payload.expectedPayDate
+          ? String(payload.expectedPayDate).split("-").reverse().join("/")
+          : "";
+        return {
+          title: tReceiptNotif(`${decision}Title`),
+          description: tReceiptNotif(`${decision}Description`, {
+            period,
+            date: payDate,
+            reason: String(payload.reason ?? ""),
+          }),
+          href: "/income#receipts",
+        };
+      }
+      // Client notes 2026-10-25 — an approved therapist edited their profile
+      // directly; admin reviews it and can revert from the edit panel (#80).
+      case "practitioner_profile_updated": {
+        const fields = Array.isArray(payload.fields)
+          ? payload.fields
+              .filter((f): f is string => typeof f === "string")
+              .map((f) =>
+                ["phone", "clinics", "languages", "bio", "certification"].includes(f)
+                  ? tProfileEdit(`fieldNames.${f}`)
+                  : f
+              )
+              .join(", ")
+          : "";
+        return {
+          title: tProfileEdit("adminNotifTitle"),
+          description: tProfileEdit("adminNotifDescription", {
+            name: String(payload.practitionerName || t("defaultPractitionerName")),
+            fields,
+          }),
+          href: payload.practitionerId
+            ? `/admin/practitioners/${String(payload.practitionerId)}`
+            : "/admin/practitioners",
         };
       }
       case "booking_approved":
@@ -444,9 +512,14 @@ export function NotificationsPanel({ open, onClose, userId, role }: Notification
       case "track_updated": {
         const track = payload.track === "package" ? "package" : "private";
         const state = payload.approved ? "On" : "Off";
+        // Client notes 2026-10-25 — an approval or invite names its packages.
+        const packages = Array.isArray(payload.packageNames) ? payload.packageNames.join(", ") : "";
         return {
           title: tPlus("notifications.trackTitle"),
-          description: tPlus(`notifications.${track}Track${state}`),
+          description:
+            track === "package" && payload.approved && packages
+              ? tTrack(payload.invited ? "notifInvited" : "notifApproved", { packages })
+              : tPlus(`notifications.${track}Track${state}`),
           href: String(payload.actionUrl ?? "/profile"),
         };
       }

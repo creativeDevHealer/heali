@@ -21,6 +21,9 @@ import {
 } from "@/lib/maps/google-maps-loader";
 import type { PractitionerMapItem } from "@/app/(public)/discovery/actions";
 import { practitionerHref } from "@/lib/packages/book-with-package";
+import { boundsKey, parseBoundsKey, viewportBounds, type MapBounds } from "@/lib/maps/bounds";
+import { trackMapGestures, type MapGestureTracker } from "@/lib/maps/map-gestures";
+import { MapAreaEmptyNotice } from "@/components/shared/map-area-controls";
 
 /** Everyone whose clinic is at the same spot shares one pin. */
 interface MarkerGroup {
@@ -78,6 +81,11 @@ function markerElement(count: number, approximate: boolean): HTMLElement {
  *
  * There is no default viewport: the map frames the pins, or the searched city's
  * centre when there are none, and shows an empty state when it has neither.
+ *
+ * Client notes 2026-10-25 — filtering by the map: a move the visitor makes is
+ * reported through `onUserMove` (the page offers "search this area"), and an
+ * active map-area filter frames that area instead of the pins — except when it
+ * is the very view the visitor just searched, which is left exactly as it is.
  */
 export function PractitionerMap({
   practitioners,
@@ -85,6 +93,8 @@ export function PractitionerMap({
   radiusKm,
   isLoading,
   redeemPackageId,
+  areaBounds = null,
+  onUserMove,
 }: {
   practitioners: PractitionerMapItem[];
   centre: { lat: number; lng: number } | null;
@@ -92,6 +102,10 @@ export function PractitionerMap({
   isLoading: boolean;
   /** A package being redeemed — the profile links carry it (lib/packages/book-with-package.ts). */
   redeemPackageId?: string | null;
+  /** The map-area filter in force, if any. */
+  areaBounds?: MapBounds | null;
+  /** The visible area after the visitor panned or zoomed. */
+  onUserMove?: (bounds: MapBounds) => void;
 }) {
   const t = useTranslations("sitePlus.map");
   const locale = useLocale();
@@ -106,8 +120,21 @@ export function PractitionerMap({
   // The InfoWindow's content node; React renders the popup into it.
   const [popupNode] = useState(() => (typeof document === "undefined" ? null : document.createElement("div")));
 
+  const trackerRef = useRef<MapGestureTracker | null>(null);
+  // The area the current view stands for — the one the visitor last moved to,
+  // or the filter's area the map last framed.
+  const viewKeyRef = useRef<string | null>(null);
+  const onUserMoveRef = useRef(onUserMove);
+  useEffect(() => {
+    onUserMoveRef.current = onUserMove;
+  }, [onUserMove]);
+  useEffect(() => () => trackerRef.current?.dispose(), []);
+
+  const areaKey = areaBounds ? boundsKey(areaBounds) : null;
   const groups = useMemo(() => groupByLocation(practitioners), [practitioners]);
-  const hasSomethingToShow = groups.length > 0 || centre !== null;
+  // A searched area with nobody in it is still somewhere to look at — the
+  // visitor has to be able to move the map on from it.
+  const hasSomethingToShow = groups.length > 0 || centre !== null || areaKey !== null;
   const selected = groups.find((g) => g.key === selectedKey) ?? null;
 
   // Load the API and create the map once there is somewhere to point it.
@@ -136,6 +163,20 @@ export function PractitionerMap({
         const infoWindow = new InfoWindow({ ariaLabel: t("popupLabel") });
         infoWindow.addListener("closeclick", () => setSelectedKey(null));
         infoWindowRef.current = infoWindow;
+
+        // Client notes 2026-10-25 — `idle` follows every settled move, the
+        // map's own framing included; the tracker says which were the visitor's.
+        const map = mapRef.current;
+        const tracker = trackMapGestures(containerRef.current);
+        trackerRef.current = tracker;
+        map.addListener("idle", () => {
+          if (!tracker.consume(map.getZoom())) return;
+          const visible = map.getBounds()?.toJSON();
+          if (!visible) return;
+          const area = viewportBounds(visible);
+          viewKeyRef.current = boundsKey(area);
+          onUserMoveRef.current?.(area);
+        });
         setStatus("ready");
       } catch (err) {
         console.error("[practitioner-map]", err);
@@ -200,6 +241,19 @@ export function PractitionerMap({
         });
       }
 
+      // The visitor's own searched view stays put; the results inside it change.
+      if (areaKey && areaKey === viewKeyRef.current) return;
+      trackerRef.current?.reset();
+      // A map-area filter (from the address — a shared link, back/forward)
+      // frames its area rather than the pins inside it.
+      const area = parseBoundsKey(areaKey);
+      if (area) {
+        map.fitBounds(area, 0);
+        viewKeyRef.current = areaKey;
+        return;
+      }
+      viewKeyRef.current = null;
+
       if (groups.length > 1) {
         map.fitBounds(bounds, 48);
       } else {
@@ -214,7 +268,7 @@ export function PractitionerMap({
     return () => {
       cancelled = true;
     };
-  }, [status, groups, centre, radiusKm]);
+  }, [status, groups, centre, radiusKm, areaKey]);
 
   // Open the popup on the chosen pin.
   useEffect(() => {
@@ -231,9 +285,12 @@ export function PractitionerMap({
   }, [selectedKey, popupNode]);
 
   const isEmpty = !isLoading && !hasSomethingToShow;
+  const isAreaEmpty = !isLoading && areaKey !== null && groups.length === 0 && status === "ready";
 
   return (
-    <div className="relative h-[70vh] min-h-[420px] w-full overflow-hidden rounded-[16px] border border-border bg-[#eef2f2] lg:h-[640px]">
+    // `isolate` keeps Google's internal z-indexes below the page's controls
+    // drawn over the map ("search this area").
+    <div className="relative isolate h-[70vh] min-h-[420px] w-full overflow-hidden rounded-[16px] border border-border bg-[#eef2f2] lg:h-[640px]">
       {/* Stays mounted even while empty: the map instance is bound to this
           element, and a remounted element would leave it drawing nowhere. */}
       <div
@@ -252,6 +309,7 @@ export function PractitionerMap({
           <Spinner />
         </div>
       )}
+      {isAreaEmpty && <MapAreaEmptyNotice />}
       {status === "error" && (
         <div className="absolute inset-0 flex items-center justify-center p-6 text-center">
           <p className="text-[15px] text-muted-foreground">{t("loadError")}</p>

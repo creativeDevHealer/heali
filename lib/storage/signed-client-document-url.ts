@@ -38,7 +38,9 @@ export async function getSignedClientDocumentUrl(
       : { url: null, error: "not authorized" };
   }
 
-  if (!/^(invoices|references)\/[0-9a-f-]{36}\/[^/]+$/i.test(pathOrUrl)) {
+  // `receipts/` — the therapist's own monthly receipts (client notes
+  // 2026-10-25), same owner-or-admin rule as the onboarding documents.
+  if (!/^(invoices|references|receipts)\/[0-9a-f-]{36}\/[^/]+$/i.test(pathOrUrl)) {
     return { url: null, error: "invalid path" };
   }
 

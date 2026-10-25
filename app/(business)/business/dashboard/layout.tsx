@@ -55,28 +55,36 @@ export default async function BusinessDashboardLayout({
               <ExternalLink className="size-4" />
               {t("backToSite")}
             </Link>
-            {/* P3/T1 — every header carries the language switch */}
-            <LanguageToggle />
+            {/* P3/T1 — every header carries the language switch. Client notes
+                2026-10-25: on phones it squeezed the send button into two
+                lines and its own letters stacked, so on phones it moves into
+                the section grid below. */}
+            <LanguageToggle className="hidden sm:flex" />
             <Link
               href="/business/send"
-              className="flex min-h-[42px] items-center justify-center gap-2 rounded-[10px] bg-accent px-3 text-center text-[14px] font-medium leading-tight text-[#102424] sm:px-5 sm:text-[15px]"
+              className="flex min-h-[42px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] bg-accent px-3 text-center text-[14px] font-medium leading-tight text-[#102424] sm:px-5 sm:text-[15px]"
             >
               <Send className="size-4" />
               <span>{t("sendGift")}</span>
             </Link>
           </div>
         </div>
-        <nav className="mx-auto flex max-w-[1400px] items-center gap-2 overflow-x-auto border-t border-border/70 px-4 py-2 lg:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {/* Client notes 2026-10-25 — a sideways-scrolling row hid half the
+            sections off-screen on phones; every section is visible now. */}
+        <nav className="mx-auto grid max-w-[1400px] grid-cols-2 gap-2 border-t border-border/70 px-4 py-2 sm:grid-cols-3 lg:hidden">
           {SIDEBAR.map(({ href, labelKey, Icon }) => (
             <Link
               key={href}
               href={href}
-              className="flex min-h-10 shrink-0 items-center gap-2 rounded-[10px] bg-muted/30 px-3 text-[14px] text-foreground"
+              className="flex min-h-10 min-w-0 items-center gap-2 rounded-[10px] bg-muted/30 px-3 text-[14px] leading-tight text-foreground"
             >
               <Icon className="size-4 text-primary" />
               {t(`nav.${labelKey}`)}
             </Link>
           ))}
+          <div className="col-span-2 flex justify-center sm:hidden">
+            <LanguageToggle />
+          </div>
         </nav>
       </header>
 

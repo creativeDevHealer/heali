@@ -205,15 +205,29 @@ export async function getOrCreateConversation(
     roleMap[row.id] = row.role;
   }
 
+  // Client notes 2026-10-25 — a patient who also joined as a therapist keeps
+  // role 'patient'; their practitioner profile makes them a therapist too
+  // (lib/auth/practitioner-capability.ts). Writing to a therapist, such an
+  // account is the patient side; writing to a plain patient, the therapist.
+  const { data: profileRows } = await admin
+    .from("practitioner_profiles")
+    .select("user_id")
+    .in("user_id", [user.id, otherUserId]);
+  const hasPractitionerProfile = new Set(
+    (profileRows ?? []).map((r) => (r as { user_id: string }).user_id)
+  );
+  const isTherapist = (id: string) =>
+    roleMap[id] === "practitioner" || (roleMap[id] === "patient" && hasPractitionerProfile.has(id));
+
   let patientId: string;
   let practitionerUserId: string;
-  if (roleMap[user.id] === "patient" && roleMap[otherUserId] === "practitioner") {
+  if (roleMap[user.id] === "patient" && isTherapist(otherUserId)) {
     patientId = user.id;
     practitionerUserId = otherUserId;
-  } else if (roleMap[user.id] === "practitioner" && roleMap[otherUserId] === "patient") {
+  } else if (isTherapist(user.id) && roleMap[otherUserId] === "patient") {
     patientId = otherUserId;
     practitionerUserId = user.id;
-  } else if (roleMap[otherUserId] === "practitioner") {
+  } else if (isTherapist(otherUserId)) {
     // An admin, or a therapist writing to another therapist (client notes
     // 2026-10-04 §4: this used to read as the button simply not working).
     const tFix = await getTranslations("discoveryFix");

@@ -174,6 +174,10 @@ export function ProfilePhotoField({
                   zoom={zoom}
                   aspect={1}
                   cropShape="round"
+                  // The photo fills the circle from the start, like WhatsApp's
+                  // crop; with "contain" it opened small inside a black frame
+                  // on phones (client notes 2026-10-25).
+                  objectFit="cover"
                   onCropChange={setCrop}
                   onZoomChange={setZoom}
                   onCropComplete={(_, pixels) => setCropArea(pixels)}

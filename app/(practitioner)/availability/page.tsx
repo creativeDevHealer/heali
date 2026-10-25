@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
-import { ChevronLeft, ChevronRight, Plus, Trash2, CalendarOff, Clock } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Trash2, CalendarOff, Clock, Repeat, CalendarDays } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { MinorBookingDetails } from "@/components/shared/minor-booking-details";
@@ -18,8 +18,43 @@ import {
   deleteAvailabilitySlot,
   addBlockedDate,
   removeBlockedDate,
+  saveDateAvailabilitySlot,
+  deleteDateAvailabilitySlot,
+  type AvailabilityData,
   type BookingForCalendar,
+  type DateAvailabilitySlot,
 } from "./actions";
+
+const AVAILABILITY_KEY = ["practitioner-availability"] as const;
+
+/** Rows shown before the server has answered — not yet deletable. */
+const OPTIMISTIC_PREFIX = "optimistic-";
+
+/** Date-specific rows in the order the list shows them: by date, then start. */
+function sortDateSlots(rows: DateAvailabilitySlot[]): DateAvailabilitySlot[] {
+  return [...rows].sort((a, b) =>
+    a.date === b.date ? a.startTime.localeCompare(b.startTime) : a.date.localeCompare(b.date)
+  );
+}
+
+/** "YYYY-MM-DD" as a local Date — `new Date(iso)` would parse it as UTC. */
+function parseIsoDate(iso: string): Date {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+/**
+ * Today through Saturday — the "this week" shortcuts. Client notes
+ * 2026-10-25 ask for days marked "specifically for the current week".
+ */
+function restOfThisWeek(): Date[] {
+  const today = new Date();
+  return Array.from({ length: WEEKDAY_COUNT - today.getDay() }, (_, i) => {
+    const d = new Date(today);
+    d.setDate(today.getDate() + i);
+    return d;
+  });
+}
 
 const WEEKDAY_COUNT = 7;
 const HOURS = Array.from({ length: 13 }, (_, i) => i + 8); // 8:00 - 20:00
@@ -152,11 +187,16 @@ export default function AvailabilityPage() {
   const t = useTranslations("practitioner.calendar");
   const tAria = useTranslations("sitePlus.ariaLabels");
   const tOptions = useTranslations("bookingOptions");
+  const tDates = useTranslations("practitioner.calendar.specificDates");
   const locale = useLocale();
+  const queryClient = useQueryClient();
   const [weekOffset, setWeekOffset] = useState(0);
   const [activeTab, setActiveTab] = useState<"daily" | "calendar" | "manage">("daily");
 
-  // Add slot form
+  // Add slot form. Client notes 2026-10-25: hours repeat every week, or apply
+  // to one date only — the therapist's choice.
+  const [repeatMode, setRepeatMode] = useState<"weekly" | "date">("weekly");
+  const [newDate, setNewDate] = useState("");
   const [newWeekday, setNewWeekday] = useState(0);
   const [newStart, setNewStart] = useState("09:00");
   const [newEnd, setNewEnd] = useState("10:00");
@@ -171,15 +211,28 @@ export default function AvailabilityPage() {
   const selectedIso = formatDate(selectedDate);
 
   const { data: availability, isLoading, isError, refetch } = useQuery({
-    queryKey: ["practitioner-availability"],
+    queryKey: AVAILABILITY_KEY,
     queryFn: fetchAvailability,
   });
 
   const slots = useMemo(() => availability?.slots ?? [], [availability]);
   const blocks = useMemo(() => availability?.blocks ?? [], [availability]);
+  const dateSlots = useMemo(() => availability?.dateSlots ?? [], [availability]);
+  // False until the date-availability migration has run: weekly hours only.
+  const dateSlotsSupported = availability?.dateSlotsSupported ?? false;
 
   const weekDates = useMemo(() => getWeekDates(weekOffset), [weekOffset]);
+  const thisWeekDates = useMemo(() => restOfThisWeek(), []);
   const blockedSet = useMemo(() => new Set(blocks.map((b) => b.blockedDate)), [blocks]);
+  const dateSlotsByDate = useMemo(() => {
+    const map = new Map<string, DateAvailabilitySlot[]>();
+    for (const slot of dateSlots) {
+      const list = map.get(slot.date) ?? [];
+      list.push(slot);
+      map.set(slot.date, list);
+    }
+    return map;
+  }, [dateSlots]);
   const monthGrid = useMemo(() => buildMonthGrid(miniMonthCursor), [miniMonthCursor]);
   const dayNames = useMemo(() => weekdayNames(locale, "long"), [locale]);
   const dayNamesShort = useMemo(() => weekdayNames(locale, "short"), [locale]);
@@ -199,8 +252,62 @@ export default function AvailabilityPage() {
     enabled: activeTab === "daily",
   });
 
+  /** Apply a change to the cached date-specific rows only. */
+  const updateDateSlots = (fn: (rows: DateAvailabilitySlot[]) => DateAvailabilitySlot[]) =>
+    queryClient.setQueryData<AvailabilityData>(AVAILABILITY_KEY, (old) =>
+      old ? { ...old, dateSlots: fn(old.dateSlots) } : old
+    );
+
+  // Optimistic: the row shows at once, then takes the server's id. Rollback
+  // removes just that row, so it can't undo another change made meanwhile.
+  const addDateSlot = useMutation({
+    mutationFn: async (row: DateAvailabilitySlot) => {
+      const result = await saveDateAvailabilitySlot(row.date, row.startTime, row.endTime);
+      if (!result.success || !result.id) throw new Error(result.error);
+      return result.id;
+    },
+    onMutate: async (row) => {
+      await queryClient.cancelQueries({ queryKey: AVAILABILITY_KEY });
+      updateDateSlots((rows) => sortDateSlots([...rows, row]));
+    },
+    onError: (error, row) => {
+      updateDateSlots((rows) => rows.filter((r) => r.id !== row.id));
+      toast.error(error.message);
+    },
+    onSuccess: (id, row) => {
+      updateDateSlots((rows) => rows.map((r) => (r.id === row.id ? { ...r, id } : r)));
+      toast.success(tDates("added"));
+    },
+  });
+
+  const removeDateSlot = useMutation({
+    mutationFn: async (row: DateAvailabilitySlot) => {
+      const result = await deleteDateAvailabilitySlot(row.id);
+      if (!result.success) throw new Error(result.error);
+    },
+    onMutate: async (row) => {
+      await queryClient.cancelQueries({ queryKey: AVAILABILITY_KEY });
+      updateDateSlots((rows) => rows.filter((r) => r.id !== row.id));
+    },
+    onError: (error, row) => {
+      updateDateSlots((rows) => sortDateSlots([...rows, row]));
+      toast.error(error.message);
+    },
+    onSuccess: () => toast.success(tDates("removed")),
+  });
+
   const handleAddSlot = async () => {
     if (newStart >= newEnd) { toast.error(t("endAfterStart")); return; }
+    if (repeatMode === "date") {
+      if (!newDate) { toast.error(tDates("chooseDate")); return; }
+      addDateSlot.mutate({
+        id: `${OPTIMISTIC_PREFIX}${Date.now()}`,
+        date: newDate,
+        startTime: newStart,
+        endTime: newEnd,
+      });
+      return;
+    }
     setIsSaving(true);
     const result = await saveAvailabilitySlot(newWeekday, newStart, newEnd);
     if (result.success) {
@@ -260,13 +367,13 @@ export default function AvailabilityPage() {
 
       {/* Tabs */}
       <div className="flex rounded-[10px] bg-white p-[6px] mb-6 w-full max-w-[600px]">
-        <button type="button" aria-pressed={activeTab === "daily"} onClick={() => setActiveTab("daily")} className={`flex-1 py-2.5 rounded-[8px] text-[16px] transition-colors ${activeTab === "daily" ? "bg-accent font-normal text-black" : "font-light text-black"}`}>
+        <button type="button" aria-pressed={activeTab === "daily"} onClick={() => setActiveTab("daily")} className={`flex-1 min-w-0 px-1 py-2.5 rounded-[8px] text-[14px] leading-tight sm:text-[16px] transition-colors ${activeTab === "daily" ? "bg-accent font-normal text-black" : "font-light text-black"}`}>
           {t("tabDaily")}
         </button>
-        <button type="button" aria-pressed={activeTab === "calendar"} onClick={() => setActiveTab("calendar")} className={`flex-1 py-2.5 rounded-[8px] text-[16px] transition-colors ${activeTab === "calendar" ? "bg-accent font-normal text-black" : "font-light text-black"}`}>
+        <button type="button" aria-pressed={activeTab === "calendar"} onClick={() => setActiveTab("calendar")} className={`flex-1 min-w-0 px-1 py-2.5 rounded-[8px] text-[14px] leading-tight sm:text-[16px] transition-colors ${activeTab === "calendar" ? "bg-accent font-normal text-black" : "font-light text-black"}`}>
           {t("tabCalendar")}
         </button>
-        <button type="button" aria-pressed={activeTab === "manage"} onClick={() => setActiveTab("manage")} className={`flex-1 py-2.5 rounded-[8px] text-[16px] transition-colors ${activeTab === "manage" ? "bg-accent font-normal text-black" : "font-light text-black"}`}>
+        <button type="button" aria-pressed={activeTab === "manage"} onClick={() => setActiveTab("manage")} className={`flex-1 min-w-0 px-1 py-2.5 rounded-[8px] text-[14px] leading-tight sm:text-[16px] transition-colors ${activeTab === "manage" ? "bg-accent font-normal text-black" : "font-light text-black"}`}>
           {t("tabManage")}
         </button>
       </div>
@@ -466,37 +573,42 @@ export default function AvailabilityPage() {
           {/* Same arrangement as the mini calendar: "back" on the visual
               right pointing right, "forward" on the left pointing left. The
               two icon-only buttons had no accessible name. */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+          <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-3 border-b border-border">
             <button
               type="button"
               onClick={() => setWeekOffset((w) => w - 1)}
               aria-label={tOptions("previousWeek")}
-              className="p-1 rounded hover:bg-muted/20"
+              className="p-1 rounded hover:bg-muted/20 shrink-0"
             >
               <ChevronRight className="size-5" aria-hidden />
             </button>
-            <span className="text-[16px] font-medium text-black">
+            <span className="min-w-0 text-center text-[14px] sm:text-[16px] font-medium text-black">
               {weekDates[0].toLocaleDateString(dateLocale(locale), { day: "numeric", month: "long" })} — {weekDates[6].toLocaleDateString(dateLocale(locale), { day: "numeric", month: "long", year: "numeric" })}
             </span>
             <button
               type="button"
               onClick={() => setWeekOffset((w) => w + 1)}
               aria-label={tOptions("nextWeek")}
-              className="p-1 rounded hover:bg-muted/20"
+              className="p-1 rounded hover:bg-muted/20 shrink-0"
             >
               <ChevronLeft className="size-5" aria-hidden />
             </button>
           </div>
 
-          {/* Day headers */}
-          <div className="grid grid-cols-[60px_repeat(7,1fr)] border-b border-border">
+          {/* Day headers. Eight columns share ~290px on a 320px phone, so the
+              time column narrows and day names drop to one letter there;
+              minmax(0,1fr) stops a long label from widening its column. */}
+          <div className="grid grid-cols-[40px_repeat(7,minmax(0,1fr))] sm:grid-cols-[60px_repeat(7,minmax(0,1fr))] border-b border-border">
             <div className="border-l border-border" />
             {weekDates.map((date, i) => {
               const isToday = formatDate(date) === formatDate(new Date());
               const isBlocked = blockedSet.has(formatDate(date));
               return (
-                <div key={i} className={`text-center py-2 border-l border-border ${isToday ? "bg-accent/10" : ""} ${isBlocked ? "bg-red-50" : ""}`}>
-                  <p className="text-[12px] text-muted-foreground">{dayNamesShort[date.getDay()]}</p>
+                <div key={i} className={`min-w-0 text-center py-2 border-l border-border ${isToday ? "bg-accent/10" : ""} ${isBlocked ? "bg-red-50" : ""}`}>
+                  <p className="text-[12px] text-muted-foreground">
+                    <span className="sm:hidden">{dayLetters[date.getDay()]}</span>
+                    <span className="hidden sm:inline">{dayNamesShort[date.getDay()]}</span>
+                  </p>
                   <p className={`text-[16px] font-medium ${isToday ? "text-primary" : "text-black"}`}>{date.getDate()}</p>
                   {isBlocked && <p className="text-[10px] text-destructive">{t("blocked")}</p>}
                 </div>
@@ -507,13 +619,18 @@ export default function AvailabilityPage() {
           {/* Hourly grid */}
           <div className="max-h-[600px] overflow-y-auto">
             {HOURS.map((hour) => (
-              <div key={hour} className="grid grid-cols-[60px_repeat(7,1fr)] min-h-[48px] border-b border-border/50">
-                <div className="flex items-start justify-center pt-1 text-[12px] text-muted-foreground border-l border-border">
+              <div key={hour} className="grid grid-cols-[40px_repeat(7,minmax(0,1fr))] sm:grid-cols-[60px_repeat(7,minmax(0,1fr))] min-h-[48px] border-b border-border/50">
+                <div className="flex items-start justify-center pt-1 text-[11px] sm:text-[12px] text-muted-foreground border-l border-border">
                   {hour.toString().padStart(2, "0")}:00
                 </div>
                 {weekDates.map((date, dayIdx) => {
                   const weekday = date.getDay();
-                  const daySlots = slotsByDay[weekday] ?? [];
+                  // Weekly hours plus any opened for this date only (client
+                  // notes 2026-10-25).
+                  const daySlots = [
+                    ...(slotsByDay[weekday] ?? []),
+                    ...(dateSlotsByDate.get(formatDate(date)) ?? []),
+                  ];
                   const hasSlot = daySlots.some((s) => {
                     const startH = parseInt(s.startTime.split(":")[0]);
                     const endH = parseInt(s.endTime.split(":")[0]);
@@ -523,14 +640,16 @@ export default function AvailabilityPage() {
                   return (
                     <div
                       key={dayIdx}
-                      className={`border-l border-border/50 ${
+                      className={`min-w-0 overflow-hidden border-l border-border/50 ${
                         isBlocked ? "bg-red-50/50" : hasSlot ? "bg-accent/15" : ""
                       }`}
                     >
                       {hasSlot && !isBlocked && (
                         <div className="h-full flex items-center justify-center">
                           <div className="w-[90%] h-[80%] rounded-[4px] bg-accent/30 flex items-center justify-center text-[11px] text-primary">
-                            {t("available")}
+                            {/* No room for the word in a ~35px phone column;
+                                the colour carries it and readers still hear it. */}
+                            <span className="sr-only sm:not-sr-only">{t("available")}</span>
                           </div>
                         </div>
                       )}
@@ -547,35 +666,120 @@ export default function AvailabilityPage() {
       {activeTab === "manage" && (
         <>
           {/* Add slot form */}
-          <div className="rounded-[16px] border border-border bg-white p-5 mb-6">
+          <div className="rounded-[16px] border border-border bg-white p-4 sm:p-5 mb-6">
             <h2 className="text-[18px] font-semibold text-black mb-4">{t("addHoursTitle")}</h2>
-            <div className="flex flex-col sm:flex-row gap-3 items-end">
-              <div className="flex flex-col gap-1 flex-1">
-                <label className="text-[14px] text-muted-foreground">{t("dayLabel")}</label>
-                <select value={newWeekday} onChange={(e) => setNewWeekday(Number(e.target.value))} className="h-[44px] rounded-[10px] border border-border-input bg-white px-3 text-[14px]">
-                  {dayNames.map((name, i) => <option key={i} value={i}>{name}</option>)}
-                </select>
+
+            {/* Client notes 2026-10-25 — every week, or one date only. Hidden
+                until the date-availability migration has run, leaving the
+                weekly form exactly as it was. "Every week" first = visual
+                right in RTL. */}
+            {dateSlotsSupported && (
+              <div
+                role="radiogroup"
+                aria-label={tDates("repeatLabel")}
+                className="mb-4 flex w-full rounded-[10px] bg-[#f4f7f7] p-1 sm:max-w-[420px]"
+              >
+                {(["weekly", "date"] as const).map((mode) => {
+                  const Icon = mode === "weekly" ? Repeat : CalendarDays;
+                  const selected = repeatMode === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setRepeatMode(mode)}
+                      className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[8px] px-2 py-2 text-[14px] leading-tight transition-colors ${
+                        selected ? "bg-white font-medium text-black shadow-sm" : "font-light text-black"
+                      }`}
+                    >
+                      <Icon className="size-4 shrink-0" aria-hidden />
+                      <span className="min-w-0">{mode === "weekly" ? tDates("recurring") : tDates("specificDate")}</span>
+                    </button>
+                  );
+                })}
               </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[14px] text-muted-foreground">{t("fromHour")}</label>
-                <select value={newStart} onChange={(e) => setNewStart(e.target.value)} className="h-[44px] rounded-[10px] border border-border-input bg-white px-3 text-[14px]">
+            )}
+
+            {/* Phones: day/date across the full width, the two times side by
+                side, the button full width. From sm up, one row. */}
+            <div className="grid grid-cols-2 gap-3 sm:flex sm:items-end">
+              {repeatMode === "date" && dateSlotsSupported ? (
+                <div className="col-span-2 flex min-w-0 flex-col gap-1 sm:flex-1">
+                  <label htmlFor="availability-specific-date" className="text-[14px] text-muted-foreground">
+                    {tDates("dateLabel")}
+                  </label>
+                  <input
+                    id="availability-specific-date"
+                    type="date"
+                    value={newDate}
+                    min={todayIso}
+                    onChange={(e) => setNewDate(e.target.value)}
+                    className="h-[44px] w-full min-w-0 rounded-[10px] border border-border-input bg-white px-3 text-[14px]"
+                  />
+                </div>
+              ) : (
+                <div className="col-span-2 flex min-w-0 flex-col gap-1 sm:flex-1">
+                  <label htmlFor="availability-weekday" className="text-[14px] text-muted-foreground">{t("dayLabel")}</label>
+                  <select id="availability-weekday" value={newWeekday} onChange={(e) => setNewWeekday(Number(e.target.value))} className="h-[44px] w-full min-w-0 rounded-[10px] border border-border-input bg-white px-3 text-[14px]">
+                    {dayNames.map((name, i) => <option key={i} value={i}>{name}</option>)}
+                  </select>
+                </div>
+              )}
+              <div className="flex min-w-0 flex-col gap-1">
+                <label htmlFor="availability-start" className="text-[14px] text-muted-foreground">{t("fromHour")}</label>
+                <select id="availability-start" value={newStart} onChange={(e) => setNewStart(e.target.value)} className="h-[44px] w-full min-w-0 rounded-[10px] border border-border-input bg-white px-3 text-[14px]">
                   {TIME_OPTIONS.map((time) => <option key={time} value={time}>{time}</option>)}
                 </select>
               </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[14px] text-muted-foreground">{t("toHour")}</label>
-                <select value={newEnd} onChange={(e) => setNewEnd(e.target.value)} className="h-[44px] rounded-[10px] border border-border-input bg-white px-3 text-[14px]">
+              <div className="flex min-w-0 flex-col gap-1">
+                <label htmlFor="availability-end" className="text-[14px] text-muted-foreground">{t("toHour")}</label>
+                <select id="availability-end" value={newEnd} onChange={(e) => setNewEnd(e.target.value)} className="h-[44px] w-full min-w-0 rounded-[10px] border border-border-input bg-white px-3 text-[14px]">
                   {TIME_OPTIONS.map((time) => <option key={time} value={time}>{time}</option>)}
                 </select>
               </div>
-              <Button onClick={handleAddSlot} disabled={isSaving} className="h-[44px] bg-accent text-black">
-                {isSaving ? <Spinner size="sm" /> : <><Plus className="size-4 me-1" /> {t("add")}</>}
+              <Button
+                onClick={handleAddSlot}
+                disabled={isSaving || addDateSlot.isPending}
+                className="col-span-2 h-[44px] w-full bg-accent text-black sm:w-auto"
+              >
+                {isSaving || addDateSlot.isPending ? <Spinner size="sm" /> : <><Plus className="size-4 me-1" /> {t("add")}</>}
               </Button>
             </div>
+
+            {/* "This week" shortcuts — the client's "specifically for the
+                current week". Any later date goes through the picker. */}
+            {repeatMode === "date" && dateSlotsSupported && (
+              <div className="mt-4">
+                <p className="mb-2 text-[14px] text-muted-foreground">{tDates("thisWeek")}</p>
+                <div className="flex flex-wrap gap-2">
+                  {thisWeekDates.map((d) => {
+                    const iso = formatDate(d);
+                    const selected = iso === newDate;
+                    return (
+                      <button
+                        key={iso}
+                        type="button"
+                        aria-pressed={selected}
+                        aria-label={formatLongDate(d, locale)}
+                        onClick={() => setNewDate(iso)}
+                        className={`min-w-[52px] rounded-[8px] border px-2.5 py-1.5 text-[13px] transition-colors ${
+                          selected
+                            ? "border-[#13D464] bg-[#CCFFE1] font-medium text-black"
+                            : "border-border-input bg-white text-black hover:bg-muted"
+                        }`}
+                      >
+                        {dayNamesShort[d.getDay()]} {d.getDate()}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Weekly schedule */}
-          <div className="rounded-[16px] border border-border bg-white p-5 mb-6">
+          <div className="rounded-[16px] border border-border bg-white p-4 sm:p-5 mb-6">
             <h2 className="text-[18px] font-semibold text-black mb-4">{t("weeklySchedule")}</h2>
             <div className="flex flex-col gap-4">
               {dayNames.map((dayName, dayIndex) => (
@@ -605,15 +809,72 @@ export default function AvailabilityPage() {
             </div>
           </div>
 
+          {/* Specific dates — client notes 2026-10-25. Upcoming only (the
+              server drops past dates); a blocked date keeps its rows but they
+              offer nothing while the block stands, so say so. */}
+          {dateSlotsSupported && (
+            <div className="rounded-[16px] border border-border bg-white p-4 sm:p-5 mb-6">
+              <h2 className="text-[18px] font-semibold text-black mb-1">{tDates("listTitle")}</h2>
+              <p className="mb-4 text-[14px] text-muted-foreground">{tDates("listHint")}</p>
+              {dateSlotsByDate.size === 0 ? (
+                <span className="text-[14px] text-muted-foreground">{tDates("empty")}</span>
+              ) : (
+                <div className="flex flex-col gap-4">
+                  {[...dateSlotsByDate.entries()].map(([iso, rows]) => {
+                    const label = formatLongDate(parseIsoDate(iso), locale);
+                    const isBlocked = blockedSet.has(iso);
+                    return (
+                      <div key={iso} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <div className="flex min-w-0 flex-col sm:w-[180px] sm:shrink-0">
+                          <span className="text-[16px] font-medium text-black">{label}</span>
+                          {isBlocked && (
+                            <span className="text-[12px] text-destructive">{tDates("blockedNote")}</span>
+                          )}
+                        </div>
+                        <div className="flex min-w-0 flex-1 flex-wrap gap-2">
+                          {rows.map((slot) => {
+                            const pending = slot.id.startsWith(OPTIMISTIC_PREFIX);
+                            return (
+                              <div
+                                key={slot.id}
+                                className={`flex items-center gap-2 rounded-[8px] border px-3 py-1.5 ${
+                                  isBlocked
+                                    ? "border-border-input bg-muted"
+                                    : "border-[#13d464] bg-[#e0ffed]"
+                                } ${pending ? "opacity-60" : ""}`}
+                              >
+                                <span className="text-[14px] text-black" dir="ltr">{slot.startTime} — {slot.endTime}</span>
+                                <button
+                                  type="button"
+                                  // Not deletable until the server has given it a real id.
+                                  disabled={pending}
+                                  onClick={() => removeDateSlot.mutate(slot)}
+                                  aria-label={tDates("deleteAria", { date: label, start: slot.startTime, end: slot.endTime })}
+                                  className="text-destructive hover:text-destructive/80 disabled:opacity-40"
+                                >
+                                  <Trash2 className="size-3.5" aria-hidden />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Block dates */}
-          <div className="rounded-[16px] border border-border bg-white p-5">
+          <div className="rounded-[16px] border border-border bg-white p-4 sm:p-5">
             <h2 className="text-[18px] font-semibold text-black mb-4">{t("blockDatesTitle")}</h2>
             <div className="flex gap-3 items-end mb-4">
-              <div className="flex flex-col gap-1 flex-1">
-                <label className="text-[14px] text-muted-foreground">{t("dateToBlock")}</label>
-                <input type="date" value={blockDate} onChange={(e) => setBlockDate(e.target.value)} className="h-[44px] rounded-[10px] border border-border-input bg-white px-3 text-[14px]" />
+              <div className="flex min-w-0 flex-col gap-1 flex-1">
+                <label htmlFor="availability-block-date" className="text-[14px] text-muted-foreground">{t("dateToBlock")}</label>
+                <input id="availability-block-date" type="date" value={blockDate} onChange={(e) => setBlockDate(e.target.value)} className="h-[44px] w-full min-w-0 rounded-[10px] border border-border-input bg-white px-3 text-[14px]" />
               </div>
-              <Button onClick={handleAddBlock} className="h-[44px] bg-[#ffe0e2] text-destructive hover:bg-[#ffd0d3]">
+              <Button onClick={handleAddBlock} className="h-[44px] shrink-0 bg-[#ffe0e2] text-destructive hover:bg-[#ffd0d3]">
                 <CalendarOff className="size-4 me-1" /> {t("block")}
               </Button>
             </div>

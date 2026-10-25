@@ -9,8 +9,9 @@ import { saveLanguages } from "../actions";
 
 // The stored `value` stays Hebrew — it is written to practitioner_profiles.languages
 // and matched against the discovery language filter, so it must never change — while
-// `key` picks the label to display under sharedUi.languages.
-const AVAILABLE_LANGUAGES = [
+// `key` picks the label to display under sharedUi.languages. Exported for the
+// profile page, where the list is edited directly (client notes 2026-10-25).
+export const AVAILABLE_LANGUAGES = [
   { value: "עברית", key: "hebrew" },
   { value: "אנגלית", key: "english" },
   { value: "ערבית", key: "arabic" },

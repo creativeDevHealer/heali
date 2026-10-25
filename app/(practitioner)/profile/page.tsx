@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { Link2, Lock, Trash2 } from "lucide-react";
+import { ArrowLeft, Link2, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Button } from "@/components/ui/button";
@@ -22,13 +22,16 @@ import {
   type BlockDraft,
 } from "@/components/practitioner/treatment-types-editor";
 import {
+  PackageTrackPicker,
+  PACKAGE_TRACK_OPTIONS_KEY,
+} from "@/components/practitioner/package-track-picker";
+import {
   saveTreatmentTypes,
   savePackageModel,
   fetchPackageSessionPayout,
   fetchMyTreatmentTypes,
 } from "@/app/(practitioner)/practitioner-onboarding/actions";
 import { ProfilePhotoField } from "@/app/(practitioner)/practitioner-onboarding/_steps/profile-photo-field";
-import { useLanguageLabel } from "@/app/(practitioner)/practitioner-onboarding/_steps/step-languages";
 import {
   fetchProfileData,
   updatePassword,
@@ -38,9 +41,25 @@ import {
 } from "./actions";
 import { removeTreatmentTypeCertificate } from "./change-actions";
 import { RequestChangeDialog } from "./request-change-dialog";
+import { ProfileDetailsSection } from "./profile-details-section";
 import { PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 
 const PROFILE_QUERY_KEY = ["practitioner-profile"];
+
+/**
+ * Client notes 2026-10-25 — "I didn't see where … bank account details are
+ * updated / where the practitioner sets עוסק פטור or מורשה / uploads a
+ * receipt". Everything was there, two tabs and a long editor deep. This index
+ * names each part and jumps to it (switching tab when needed); the receipts
+ * live on My Income, so that entry is a link.
+ */
+type ProfileTab = "business" | "personal";
+const SECTION_INDEX: { key: string; tab: ProfileTab; anchor: string }[] = [
+  { key: "details", tab: "personal", anchor: "personal-details" },
+  { key: "treatments", tab: "business", anchor: "treatment-types" },
+  { key: "payment", tab: "business", anchor: "payment-details" },
+  { key: "password", tab: "personal", anchor: "change-password" },
+];
 
 /** The last path segment of a storage URL, for certificates saved without a name. */
 function fileNameFromUrl(url: string): string {
@@ -55,13 +74,12 @@ function fileNameFromUrl(url: string): string {
 export default function PractitionerProfilePage() {
   const t = useTranslations("practitioner.profile");
   const tPractitioner = useTranslations("practitioner");
-  const tOnboarding = useTranslations("onboarding.practitioner");
   const tProfile = useTranslations("practitionerPlus.profile");
   const tErrors = useTranslations("errors");
   const tPlus = useTranslations("adminPlus");
-  const languageLabel = useLanguageLabel();
+  const tEdit = useTranslations("profileEdit");
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<"business" | "personal">("business");
+  const [activeTab, setActiveTab] = useState<ProfileTab>("business");
   // #43-46 — shared block editor state.
   const {
     blocks,
@@ -71,6 +89,10 @@ export default function PractitionerProfilePage() {
     isLoading: typesLoading,
   } = useTreatmentTypeData();
   const [packageEnabled, setPackageEnabled] = useState(false);
+  // Client notes 2026-10-25 — which packages the request is for. Bumping the
+  // key remounts the picker, which re-reads the saved request (cancel).
+  const [packageIds, setPackageIds] = useState<string[] | undefined>(undefined);
+  const [packagePickerKey, setPackagePickerKey] = useState(0);
   const [packagePayout, setPackagePayout] = useState(150);
   const [vatStatus, setVatStatus] = useState("");
   const [businessNumber, setBusinessNumber] = useState("");
@@ -122,6 +144,25 @@ export default function PractitionerProfilePage() {
     void fetchPackageSessionPayout().then(setPackagePayout);
   }, []);
 
+  /** Show the section's tab, then bring the section into view once it renders. */
+  const jumpTo = (tab: ProfileTab, anchor: string) => {
+    setActiveTab(tab);
+    requestAnimationFrame(() =>
+      document.getElementById(anchor)?.scrollIntoView({ behavior: "smooth", block: "start" })
+    );
+  };
+
+  // Deep links from My Income (/profile#payment-details) and elsewhere: the
+  // browser's own hash jump fires before the profile has loaded, so redo it.
+  const hasProfile = Boolean(profile);
+  useEffect(() => {
+    if (!hasProfile) return;
+    const anchor = window.location.hash.slice(1);
+    const target = SECTION_INDEX.find((s) => s.anchor === anchor);
+    if (target) jumpTo(target.tab, target.anchor);
+    // Once per load — not on every refetch.
+  }, [hasProfile]);
+
   /** Reload the blocks as saved — after a save (statuses move) or a cancel. */
   const reloadBlocks = async () => {
     const saved = await fetchMyTreatmentTypes();
@@ -146,7 +187,16 @@ export default function PractitionerProfilePage() {
    */
   const handleSaveBusiness = async () => {
     setIsSavingBusiness(true);
-    const packageResult = await savePackageModel(packageEnabled);
+    const packageResult = await savePackageModel(packageEnabled, packageIds);
+    if (!packageResult.success && packageIds !== undefined) {
+      // A packages-track request has to name a package (client notes 2026-10-25).
+      setIsSavingBusiness(false);
+      toast.error(packageResult.error ?? t("saveError"));
+      return;
+    }
+    if (packageResult.success) {
+      void queryClient.invalidateQueries({ queryKey: PACKAGE_TRACK_OPTIONS_KEY });
+    }
     const blocksResult = await saveTreatmentTypes(toPayload(blocks));
     if (!blocksResult.success) {
       setIsSavingBusiness(false);
@@ -183,6 +233,7 @@ export default function PractitionerProfilePage() {
 
   const handleResetTreatments = () => {
     if (profile) setPackageEnabled(profile.packageModelEnabled);
+    setPackagePickerKey((k) => k + 1);
     void reloadBlocks();
   };
 
@@ -281,9 +332,10 @@ export default function PractitionerProfilePage() {
     return <div className="flex min-h-[60vh] items-center justify-center text-muted-foreground">{t("notFound")}</div>;
   }
 
-  // PRD §7.3 — after approval only the price is the therapist's to change
-  // (through treatment-type approval); bio, languages and the rest go through
-  // admin. Before approval they are edited in the registration flow.
+  // Treatment types, price and certificates go back to approval when changed
+  // (#44); contact details, locations, languages and the "about" text are
+  // edited directly and go live, with admin notified (client notes 2026-10-25,
+  // see ./details-actions.ts).
   const isApproved = profile.verificationStatus === "approved";
   // #53 — approved, but not on the site because there is no photo yet.
   const waitingForPhoto = isApproved && !profile.isPubliclyVisible && !avatarUrl;
@@ -302,13 +354,38 @@ export default function PractitionerProfilePage() {
       fileName: profile.certificateNames[b.certificateUrl] || fileNameFromUrl(b.certificateUrl),
     }));
 
-  const readOnlyBox =
-    "min-h-[48px] rounded-[10px] border border-border-input bg-[#f9f9f9] px-3 py-3 text-[14px] text-black";
-
   return (
     <div className={`${PAGE_CONTAINER} ${PAGE_BODY_Y}`}>
       <div className="w-full max-w-[1100px] me-auto">
-      <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-6">{tPractitioner("myProfile")}</h1>
+      <h1 className="text-[28px] md:text-[36px] font-bold text-black mb-4">{tPractitioner("myProfile")}</h1>
+
+      {/* Section index — client notes 2026-10-25. Wraps on phones; nothing
+          scrolls sideways. */}
+      <nav aria-label={tEdit("sectionIndexLabel")} className="mb-5">
+        <ul className="flex flex-wrap gap-2">
+          {SECTION_INDEX.map((s) => (
+            <li key={s.key}>
+              <button
+                type="button"
+                onClick={() => jumpTo(s.tab, s.anchor)}
+                className="rounded-full border border-border-input bg-white px-3 py-1.5 text-[14px] text-foreground transition-colors hover:border-primary/40 hover:text-primary"
+              >
+                {tEdit(`index.${s.key}`)}
+              </button>
+            </li>
+          ))}
+          <li>
+            <Link
+              href="/income#receipts"
+              className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/5 px-3 py-1.5 text-[14px] font-medium text-primary transition-colors hover:bg-primary/10"
+            >
+              {tEdit("index.receipts")}
+              {/* Points "onward" — left, in RTL. */}
+              <ArrowLeft className="size-3.5 ltr:rotate-180" aria-hidden />
+            </Link>
+          </li>
+        </ul>
+      </nav>
 
       {/* Tab switcher */}
       <div className="flex rounded-[10px] bg-white p-[6px] mb-8 w-full max-w-[567px]">
@@ -338,15 +415,15 @@ export default function PractitionerProfilePage() {
       {activeTab === "business" && (
         <div className="flex flex-col lg:flex-row gap-8">
           {/* Right column — business form */}
-          <div className="flex-1 max-w-[499px]">
-            <div className="rounded-[12px] border border-border bg-white p-6">
+          <div className="min-w-0 flex-1 lg:max-w-[499px]">
+            <div className="rounded-[12px] border border-border bg-white p-4 sm:p-6">
               <h2 className="text-[22px] font-semibold text-black mb-6">{t("businessDetails")}</h2>
 
               <div className="flex flex-col gap-5">
                 {/* #43-46 — treatment types are editable here, each with its
                     own approval badge. Same editor as onboarding (#39), so a
                     therapist manages the same fields in both places. */}
-                <div className="flex flex-col gap-3">
+                <div id="treatment-types" className="flex scroll-mt-24 flex-col gap-3">
                   <h3 className="text-[16px] font-medium text-black">{t("myTreatmentAreas")}</h3>
                   {typesLoading ? (
                     <Spinner />
@@ -383,6 +460,15 @@ export default function PractitionerProfilePage() {
                       </span>
                     </span>
                   </label>
+                  {/* Client notes 2026-10-25 — the request names its packages. */}
+                  {packageEnabled && (
+                    <PackageTrackPicker
+                      key={packagePickerKey}
+                      blocks={blocks}
+                      selected={packageIds}
+                      onChange={setPackageIds}
+                    />
+                  )}
                   {/* Agreement §3.1 — the switch is a request; Heali approves
                       the packages track. Say where the request stands. */}
                   {packageEnabled && (
@@ -460,14 +546,15 @@ export default function PractitionerProfilePage() {
                 )}
               </div>
 
-              {/* Save / Cancel */}
+              {/* Save / Cancel — share the row on phones (two fixed 136px
+                  buttons overflowed a 320px card). */}
               <div className="flex gap-3 mt-8">
-                <Button onClick={handleSaveBusiness} disabled={isSavingBusiness} className="w-[136px] bg-accent text-black">
+                <Button onClick={handleSaveBusiness} disabled={isSavingBusiness} className="flex-1 sm:flex-none sm:w-[136px] bg-accent text-black">
                   {isSavingBusiness ? <Spinner size="sm" /> : t("saveChanges")}
                 </Button>
                 <Button
                   variant="secondary"
-                  className="w-[136px] bg-[#f4f7f7]"
+                  className="flex-1 sm:flex-none sm:w-[136px] bg-[#f4f7f7]"
                   onClick={handleResetTreatments}
                   disabled={isSavingBusiness}
                 >
@@ -477,10 +564,23 @@ export default function PractitionerProfilePage() {
             </div>
           </div>
 
-          {/* Left column — bank details */}
-          <div className="w-full lg:w-[417px] shrink-0">
-            <div className="rounded-[12px] border border-border bg-white p-6">
-              <h2 className="text-[22px] md:text-[26px] font-medium text-black mb-6">{t("bankAccountDetails")}</h2>
+          {/* Left column — payment details: bank account, VAT status and
+              business number, under one name the client can find (client
+              notes 2026-10-25), with the way to the monthly receipts. */}
+          <div className="w-full min-w-0 lg:w-[417px] shrink-0">
+            <div
+              id="payment-details"
+              className="scroll-mt-24 rounded-[12px] border border-border bg-white p-4 sm:p-6"
+            >
+              <h2 className="text-[22px] md:text-[26px] font-medium text-black">{tEdit("paymentTitle")}</h2>
+              <p className="mt-1 mb-3 text-[13px] text-muted-foreground">{tEdit("paymentSubtitle")}</p>
+              <Link
+                href="/income#receipts"
+                className="mb-6 inline-flex items-center gap-1 text-[14px] font-medium text-primary hover:underline"
+              >
+                {tEdit("receiptsLink")}
+                <ArrowLeft className="size-3.5 ltr:rotate-180" aria-hidden />
+              </Link>
 
               <div className="flex flex-col gap-5">
                 <FormField label={t("bankName")} htmlFor="bankName">
@@ -567,11 +667,11 @@ export default function PractitionerProfilePage() {
                   <Button
                     onClick={handleSaveBusiness}
                     disabled={isSavingBusiness}
-                    className="bg-accent text-black w-[160px]"
+                    className="bg-accent text-black flex-1 sm:flex-none sm:w-[160px]"
                   >
                     {isSavingBusiness ? <Spinner size="sm" /> : t("saveChanges")}
                   </Button>
-                  <Button variant="secondary" className="bg-[#f4f7f7] w-[136px]" onClick={handleResetBank}>
+                  <Button variant="secondary" className="bg-[#f4f7f7] flex-1 sm:flex-none sm:w-[136px]" onClick={handleResetBank}>
                     {t("cancelChanges")}
                   </Button>
                 </div>
@@ -585,8 +685,11 @@ export default function PractitionerProfilePage() {
       {activeTab === "personal" && (
         <div className="flex flex-col lg:flex-row gap-8">
           {/* Right column — personal details */}
-          <div className="flex-1">
-            <div className="rounded-[12px] border border-border bg-white p-6">
+          <div className="min-w-0 flex-1">
+            <div
+              id="personal-details"
+              className="scroll-mt-24 rounded-[12px] border border-border bg-white p-4 sm:p-6"
+            >
               <h2 className="text-[22px] font-semibold text-black mb-6">{t("personalDetails")}</h2>
 
               {/* #53 / PRD §8.4 — the photo is required, and an approved
@@ -617,88 +720,23 @@ export default function PractitionerProfilePage() {
                 <p className="text-[14px] text-muted-foreground">{profile.email}</p>
               </div>
 
-              <div className="flex flex-col gap-5">
-                <FormField label={t("fullName")} htmlFor="name">
-                  <div className="h-[48px] rounded-[10px] border border-border-input bg-[#f9f9f9] px-3 flex items-center text-[14px] text-black">
-                    {profile.name}
-                  </div>
-                </FormField>
-
-                <FormField label={t("email")} htmlFor="email">
-                  <div className="h-[48px] rounded-[10px] border border-border-input bg-[#f9f9f9] px-3 flex items-center text-[14px] text-black">
-                    {profile.email}
-                  </div>
-                </FormField>
-
-                <FormField label={t("phone")} htmlFor="phone">
-                  <div className="h-[48px] rounded-[10px] border border-border-input bg-[#f9f9f9] px-3 flex items-center text-[14px] text-black">
-                    {profile.phone || "—"}
-                  </div>
-                </FormField>
-
-                <FormField label={t("clinicLocation")} htmlFor="city">
-                  <div className="min-h-[48px] rounded-[10px] border border-border-input bg-[#f9f9f9] px-3 py-2 flex flex-wrap gap-2 items-center text-[14px] text-black">
-                    {profile.clinicCities.length > 0
-                      ? profile.clinicCities.map((c) => (
-                          <span key={c} className="bg-primary/10 text-primary rounded-full px-3 py-0.5 text-[13px]">{c}</span>
-                        ))
-                      : profile.city || "—"
-                    }
-                  </div>
-                </FormField>
-
-                <FormField label={t("languages")} htmlFor="languages">
-                  <div className={readOnlyBox}>
-                    {profile.languages.map(languageLabel).join(", ") || "—"}
-                  </div>
-                </FormField>
-
-                {/* #51 — what the therapist wrote in onboarding. Shown here;
-                    changed through admin once approved (PRD §7.3). */}
-                <FormField label={tOnboarding("aboutLabel")} htmlFor="bio">
-                  <div className={`${readOnlyBox} whitespace-pre-line`}>
-                    {profile.bio || "—"}
-                  </div>
-                </FormField>
-
-                <FormField label={tOnboarding("certificationLabel")} htmlFor="certificationDescription">
-                  <div className={`${readOnlyBox} whitespace-pre-line`}>
-                    {profile.certificationDescription || "—"}
-                  </div>
-                </FormField>
-
-                <div className="flex flex-col items-start gap-2 rounded-[10px] bg-muted px-4 py-3">
-                  <span className="flex items-center gap-2 text-[14px] text-foreground">
-                    <Lock className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                    {isApproved ? tProfile("lockedApproved") : tProfile("editInRegistration")}
-                  </span>
-                  {isApproved ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="bg-white"
-                      onClick={() => setShowChangeRequest(true)}
-                    >
-                      {tProfile("requestChange")}
-                    </Button>
-                  ) : (
-                    <Link
-                      href="/practitioner-onboarding"
-                      className="text-[14px] font-medium text-primary hover:underline"
-                    >
-                      {tProfile("openRegistration")}
-                    </Link>
-                  )}
-                </div>
-
-                <p className="text-[14px] text-muted-foreground">{t("contactSupportNote")}</p>
-              </div>
+              {/* Client notes 2026-10-25 — every part editable in place, each
+                  with its own "עריכה"; replaces the read-only list and the
+                  "request a change" dead end. */}
+              <ProfileDetailsSection
+                name={profile.name}
+                email={profile.email}
+                onRequestChange={() => setShowChangeRequest(true)}
+              />
             </div>
           </div>
 
           {/* Left column — password change */}
-          <div className="w-full lg:w-[417px] shrink-0">
-            <div className="rounded-[12px] border border-border bg-white p-6">
+          <div className="w-full min-w-0 lg:w-[417px] shrink-0">
+            <div
+              id="change-password"
+              className="scroll-mt-24 rounded-[12px] border border-border bg-white p-4 sm:p-6"
+            >
               <h2 className="text-[22px] font-medium text-black mb-6">{t("changePassword")}</h2>
 
               <div className="flex flex-col gap-4">

@@ -238,6 +238,12 @@ export function accountWelcomeEmail(params: {
   /** Where to go next — discovery for a patient, onboarding for a therapist. */
   link: string;
   locale?: Locale;
+  /**
+   * Admin-edited wording — client notes 2026-10-25 (lib/email/managed-lifecycle.ts):
+   * `introduction` replaces the body paragraph, `subject` the subject; blank
+   * keeps the wording below. The greeting and the button stay.
+   */
+  copy?: { subject?: string; introduction?: string } | null;
 }) {
   const locale = params.locale ?? "he";
   const he = locale !== "en";
@@ -249,7 +255,11 @@ export function accountWelcomeEmail(params: {
     : he
       ? "שלום,"
       : "Hi,";
-  const body = therapist
+  const editedBody = params.copy?.introduction?.trim();
+  const editedSubject = params.copy?.subject?.trim();
+  const body = editedBody
+    ? editedBody
+    : therapist
     ? he
       ? "ההרשמה שלך כמטפל/ת ב-Heali התקבלה. השלב הבא: להשלים את הפרופיל ולהעלות את המסמכים, כדי שנוכל לבדוק ולאשר אותו."
       : "Your therapist registration with Heali has been received. Next, complete your profile and upload your documents so we can review and approve it."
@@ -265,7 +275,9 @@ export function accountWelcomeEmail(params: {
       : "Find a therapist";
 
   return {
-    subject: therapist
+    subject: editedSubject
+      ? editedSubject
+      : therapist
       ? he
         ? "ברוכים הבאים ל-Heali — ההרשמה שלך התקבלה"
         : "Welcome to Heali — your registration was received"
@@ -277,7 +289,7 @@ export function accountWelcomeEmail(params: {
       `
         <h1 style="color: #21544E;">${he ? "ברוכים הבאים ל-Heali" : "Welcome to Heali"}</h1>
         <p>${escapeHtml(greeting)}</p>
-        <p>${escapeHtml(body)}</p>
+        <p>${escapeHtml(body).replace(/\r?\n/g, "<br>")}</p>
         ${button(params.link, cta)}
       `
     ),

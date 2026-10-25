@@ -393,11 +393,29 @@ export function practitionerApprovedEmail(params: {
    * published, the usual case.
    */
   isPublished?: boolean;
+  /**
+   * practitioner_profiles.gender — client notes 2026-10-25: the greeting
+   * follows it ("ברוכה הבאה" / "ברוך הבא"). Anything else keeps the neutral form.
+   */
+  gender?: string | null;
+  /** Client notes 2026-10-25 — the site, their public profile and the agreement. */
+  siteUrl: string;
+  profileUrl: string;
+  agreementUrl: string;
   locale?: Locale;
 }) {
   const he = params.locale !== "en";
   const changes = params.changedFieldLabels ?? [];
   const published = params.isPublished !== false;
+  const welcome = !he
+    ? "Welcome to Heali!"
+    : params.gender === "female"
+      ? "ברוכה הבאה ל-Heali!"
+      : params.gender === "male"
+        ? "ברוך הבא ל-Heali!"
+        : "ברוך/ה הבא/ה ל-Heali!";
+  const link = (href: string, label: string) =>
+    `<a href="${escapeHtml(href)}" style="color:#21544E;font-weight:bold;">${label}</a>`;
   const statusBlock = changes.length === 0
     ? `<p style="font-size:16px;color:#21544E;font-weight:600;">${he ? "אושרת!" : "You're approved!"}</p>`
     : `
@@ -413,21 +431,27 @@ export function practitionerApprovedEmail(params: {
       : (he ? "הפרופיל שלך אושר — בוצעו עדכונים" : "Your profile is approved — with edits"),
     html: `
       <div dir="${emailDirection(params.locale ?? "he")}" style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <h1 style="color: #21544E;">${he ? "ברוך/ה הבא/ה ל-Heali!" : "Welcome to Heali!"}</h1>
+        <h1 style="color: #21544E;">${welcome}</h1>
         <p>${he ? `שלום ${escapeHtml(params.practitionerName)},` : `Hi ${escapeHtml(params.practitionerName)},`}</p>
         ${statusBlock}
         <p>${published
           ? he
-            ? "הפרופיל שלך גלוי למטופלים. הדפס את ה-QR שלהלן והצג בקליניקה — מטופלים סורקים אותו בסיום הטיפול."
-            : "Your profile is now visible to patients. Print the QR code below and display it in your clinic — patients scan it at the end of a session."
+            // Client notes 2026-10-25 — their wording, verbatim.
+            ? "הפרופיל שלך גלוי למטופלים. ניתן להדפיס את ה-QR שלהלן. מטופלים יסרקו את הקוד על מנת לאשר את הטיפול בפועל."
+            : "Your profile is visible to patients. You can print the QR code below. Patients scan it to confirm that the session actually took place."
           : he
-            ? "כדי שהפרופיל שלך יופיע למטופלים חסרה רק תמונת פרופיל — מעלים אותה מעמוד הפרופיל, והפרופיל יתפרסם מיד. בינתיים אפשר כבר להדפיס את ה-QR שלהלן ולהציג אותו בקליניקה — מטופלים סורקים אותו בסיום הטיפול."
-            : "Your profile will be visible to patients as soon as you add a profile photo on your profile page — it goes live straight away. You can already print the QR code below and display it in your clinic — patients scan it at the end of a session."}</p>
+            ? "כדי שהפרופיל שלך יופיע למטופלים חסרה רק תמונת פרופיל — מעלים אותה מעמוד הפרופיל, והפרופיל יתפרסם מיד. בינתיים כבר ניתן להדפיס את ה-QR שלהלן. מטופלים יסרקו את הקוד על מנת לאשר את הטיפול בפועל."
+            : "Your profile will be visible to patients as soon as you add a profile photo on your profile page — it goes live straight away. You can already print the QR code below. Patients scan it to confirm that the session actually took place."}</p>
         <div style="text-align:center;margin:24px 0;padding:24px;border:2px solid #21544E;border-radius:12px;">
           <img src="${escapeHtml(params.qrImageUrl)}" alt="${he ? "קוד QR לאישור הגעה" : "Attendance QR code"}" width="240" height="240" style="display:block;margin:0 auto;width:240px;height:240px;" />
           <div style="font-size:12px;color:#666;margin-top:12px;word-break:break-all;">${escapeHtml(params.scanUrl)}</div>
           <a href="${escapeHtml(params.qrImageUrl)}" style="display:inline-block;margin-top:12px;color:#21544E;font-weight:bold;">${he ? "לפתיחת קוד ה-QR להדפסה" : "Open the QR code to print"}</a>
         </div>
+        <ul style="margin:0 0 12px;padding-inline-start:18px;line-height:1.8;">
+          <li>${link(params.siteUrl, he ? "לאתר Heali" : "The Heali website")}</li>
+          <li>${link(params.profileUrl, he ? "לפרופיל הציבורי שלך" : "Your public profile")}</li>
+          <li>${link(params.agreementUrl, he ? "להסכם המטפל" : "The therapist agreement")}</li>
+        </ul>
         <p style="color:#9f9f9f;margin-top:24px;">${he ? "צוות Heali" : "The Heali team"}</p>
       </div>
     `,
@@ -760,6 +784,48 @@ export function attendanceRecordedPatientEmail(params: {
           ? "אם הטיפול לא התקיים, השיבו למייל הזה ונטפל בכך."
           : "If the session didn't take place, reply to this email and we'll sort it out."}</p>
         <a href="${escapeHtml(params.treatmentsUrl)}" style="display:inline-block;padding:12px 24px;background:#7DE4A8;color:#08190C;border-radius:8px;text-decoration:none;margin-top:16px;">${he ? "לטיפולים שלי" : "My treatments"}</a>
+        <p style="color:#9f9f9f;margin-top:24px;">${he ? "צוות Heali" : "The Heali team"}</p>
+      </div>
+    `,
+  };
+}
+
+/**
+ * Client notes 2026-10-25 — a signed-out patient scanned the therapist's
+ * printed card and typed the email or phone on their account. This goes to the
+ * account's own address with the booking's single-use confirmation link, so
+ * only the inbox owner can close the session.
+ */
+export function attendanceLinkEmail(params: {
+  patientName: string;
+  practitionerName: string;
+  date: string;
+  time: string;
+  attendUrl: string;
+  locale?: Locale;
+}) {
+  const he = params.locale !== "en";
+  const practitioner = escapeHtml(params.practitionerName);
+  const subject = he ? "אישור הטיפול שלך ב-Heali" : "Confirm your Heali session";
+  const text = he
+    ? `שלום ${params.patientName},\n\nלאישור הטיפול אצל ${params.practitionerName} (${params.date}, ${params.time}) יש לפתוח את הקישור:\n${params.attendUrl}\n\nאם לא סרקת קוד אצל מטפל/ת, אפשר להתעלם מהמייל הזה.\n\nצוות Heali`
+    : `Hi ${params.patientName},\n\nTo confirm your session with ${params.practitionerName} (${params.date}, ${params.time}), open this link:\n${params.attendUrl}\n\nIf you didn't scan a therapist's code, you can ignore this email.\n\nThe Heali team`;
+  return {
+    subject,
+    text,
+    html: `
+      <div dir="${emailDirection(params.locale ?? "he")}" style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+        <h1 style="color: #21544E;">${he ? "אישור הגעה לטיפול" : "Confirm your session"}</h1>
+        <p>${he ? `שלום ${escapeHtml(params.patientName)},` : `Hi ${escapeHtml(params.patientName)},`}</p>
+        <p>${he
+          ? `לאישור הטיפול אצל <strong>${practitioner}</strong> יש ללחוץ על הכפתור. אחרי האישור אפשר גם לדרג את הטיפול.`
+          : `Tap the button to confirm your session with <strong>${practitioner}</strong>. Once it's confirmed you can rate it too.`}</p>
+        <p><strong>${he ? "תאריך:" : "Date:"}</strong> ${escapeHtml(params.date)}</p>
+        <p><strong>${he ? "שעה:" : "Time:"}</strong> ${escapeHtml(params.time)}</p>
+        <a href="${escapeHtml(params.attendUrl)}" style="display:inline-block;padding:12px 24px;background:#7DE4A8;color:#08190C;border-radius:8px;text-decoration:none;margin-top:16px;">${he ? "אישור הטיפול" : "Confirm the session"}</a>
+        <p style="color:#9f9f9f;margin-top:24px;font-size:13px;">${he
+          ? "אם לא סרקת קוד אצל מטפל/ת, אפשר להתעלם מהמייל הזה."
+          : "If you didn't scan a therapist's code, you can ignore this email."}</p>
         <p style="color:#9f9f9f;margin-top:24px;">${he ? "צוות Heali" : "The Heali team"}</p>
       </div>
     `,

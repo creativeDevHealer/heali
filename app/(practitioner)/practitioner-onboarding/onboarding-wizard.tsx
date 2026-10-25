@@ -136,8 +136,27 @@ export function OnboardingWizard() {
   const progress = Math.round(
     (Math.max(currentStep, lastFilledStep) / TOTAL_ONBOARDING_STEPS) * 100
   );
-  const goBack = () => setCurrentStep((s) => Math.max(s - 1, 1));
-  const underReview = ["submitted", "pending_approval"].includes(verificationStatus);
+  // A step opened from the review screen's Edit goes back there, not to the
+  // step before it (client notes 2026-10-25: "edit should go straight to the
+  // page and then let me finish").
+  const goBack = () => {
+    if (returnToReview && currentStep !== ONBOARDING_STEP.review) {
+      setReturnToReview(false);
+      setCurrentStep(ONBOARDING_STEP.review);
+      return;
+    }
+    setReturnToReview(false);
+    setCurrentStep((s) => Math.max(s - 1, 1));
+  };
+
+  // Client notes 2026-10-25 — a step change kept the scroll position of the
+  // long step before it, so the next step opened with its title under the
+  // sticky header. Every step starts at the top.
+  useEffect(() => {
+    if (!isInitializing) window.scrollTo({ top: 0 });
+  }, [currentStep, isInitializing]);
+
+  const underReview =["submitted", "pending_approval"].includes(verificationStatus);
 
   // Step 2 writes straight to the database, so the summary is re-read from
   // there whenever that step is left.

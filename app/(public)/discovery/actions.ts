@@ -14,12 +14,14 @@ import {
 } from "@/lib/taxonomy/localised";
 import { geocodeCity, isGeocodingEnabled, type GeoPoint } from "@/lib/maps/geocoding";
 import {
+  practitionerIdsInBounds,
   practitionerIdsNearPoint,
   practitionerPoints,
   type ClinicPoint,
   type PractitionerGeoRow,
 } from "@/lib/maps/clinic-locations";
 import { isRadiusKm, NEAR_ME_DEFAULT_RADIUS_KM } from "@/lib/maps/radius";
+import { normaliseBounds, type MapBounds } from "@/lib/maps/bounds";
 import { cityCentre } from "@/lib/constants/city-coordinates";
 import { redeemablePackageFor } from "@/lib/packages/redeem";
 import { fetchCardExtras } from "@/lib/search/card-extras";
@@ -68,6 +70,12 @@ export interface PractitionerSearchParams {
    */
   nearLat?: number;
   nearLng?: number;
+  /**
+   * Client notes 2026-10-25 — "the filtering should be by the map": the map's
+   * "search this area" rectangle. Therapists with a clinic inside it; ANDed
+   * with every other filter, so paging and the count stay right.
+   */
+  bounds?: MapBounds;
   /** "male" | "female" — practitioner_profiles.gender (2026-10-discovery.sql). */
   gender?: string;
   language?: string;
@@ -317,6 +325,18 @@ export async function searchPractitioners(
       return { practitioners: [], total: 0, page, totalPages: 0 };
     }
     query = query.in("id", cityIds);
+  }
+
+  // Client notes 2026-10-25 — the map area: a clinic inside the rectangle the
+  // patient searched on the map. Null from the lookup means the frame holds
+  // everyone, so nothing is narrowed.
+  const mapArea = normaliseBounds(params.bounds);
+  if (mapArea) {
+    const mapAreaIds = await practitionerIdsInBounds(mapArea);
+    if (mapAreaIds && mapAreaIds.length === 0) {
+      return { practitioners: [], total: 0, page, totalPages: 0 };
+    }
+    if (mapAreaIds) query = query.in("id", mapAreaIds);
   }
 
   // PRD §6.2 — filter by area: a clinic in any city listed under it. An id

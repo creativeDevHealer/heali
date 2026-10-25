@@ -78,6 +78,18 @@ async function pendingSubmitters(
       .map((i) => i.practitioner_id as string)
   );
 
+  // Client notes 2026-10-25 — an uploaded receipt is exactly what these
+  // reminders ask for, so its owner isn't chased (a rejected one still is).
+  // Before the receipts migration the query errors and changes nothing.
+  const { data: receipts } = await admin
+    .from("practitioner_receipts")
+    .select("practitioner_id, status")
+    .eq("period_start", period.start)
+    .in("practitioner_id", practitionerIds);
+  for (const r of receipts ?? []) {
+    if (r.status !== "rejected") submitted.add(r.practitioner_id as string);
+  }
+
   const targets = includeSubmitted
     ? practitionerIds
     : practitionerIds.filter((id) => !submitted.has(id));

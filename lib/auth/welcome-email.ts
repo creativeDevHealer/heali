@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/email/client";
 import { accountWelcomeEmail } from "@/lib/email/account-templates";
 import { localeForUser } from "@/lib/email/locale";
+import { managedCopyFor } from "@/lib/email/managed-lifecycle";
 import { publicSiteUrl } from "@/lib/site-url";
 import { emitLifecycleEvent } from "@/lib/inngest/lifecycle-events";
 
@@ -44,11 +45,14 @@ async function sendWelcomeEmailOnce(userId: string): Promise<void> {
     if (role !== "patient" && role !== "practitioner") return;
 
     const base = publicSiteUrl();
+    const locale = await localeForUser(userId);
     const template = accountWelcomeEmail({
       name: (account.full_name as string | null) ?? "",
       kind: role,
       link: role === "practitioner" ? `${base}/practitioner-onboarding` : `${base}/discovery`,
-      locale: await localeForUser(userId),
+      locale,
+      // Admin-edited subject and paragraph, per role — client notes 2026-10-25.
+      copy: await managedCopyFor(role === "practitioner" ? "account_welcome_practitioner" : "account_welcome_patient", locale),
     });
     const sent = await sendEmail({ to: account.email as string, ...template });
     if (!sent.success) {

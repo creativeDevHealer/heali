@@ -24,14 +24,26 @@ export interface MapsEventListener {
   remove(): void;
 }
 
+export interface LatLngBoundsLiteral {
+  north: number;
+  south: number;
+  east: number;
+  west: number;
+}
+
 export interface GoogleMap {
-  fitBounds(bounds: GoogleLatLngBounds, padding?: number): void;
+  fitBounds(bounds: GoogleLatLngBounds | LatLngBoundsLiteral, padding?: number): void;
   setCenter(center: LatLngLiteral): void;
   setZoom(zoom: number): void;
+  /** The visible area — the map-area filter's "search this area" (client notes 2026-10-25). */
+  getBounds(): GoogleLatLngBounds | undefined;
+  getZoom(): number | undefined;
+  addListener(event: "idle", handler: () => void): MapsEventListener;
 }
 
 export interface GoogleLatLngBounds {
   extend(point: LatLngLiteral): GoogleLatLngBounds;
+  toJSON(): LatLngBoundsLiteral;
 }
 
 export interface GoogleInfoWindow {

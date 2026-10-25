@@ -271,7 +271,9 @@ export function TreatmentTypesEditor({
               {t("invoicesLabel")}
             </label>
             <span className="text-[13px] text-muted-foreground">{t("invoicesHint")}</span>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            {/* One row of five even on phones — two columns left the fifth
+                slot alone on its own line (client notes 2026-10-25). */}
+            <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
               {[0, 1, 2, 3, 4].map((slot) => (
                 <UploadSlot
                   key={slot}

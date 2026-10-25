@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { getPractitionerCapability } from "@/lib/auth/practitioner-capability";
 import { getTranslations } from "next-intl/server";
 import { NextResponse } from "next/server";
 
@@ -34,9 +35,14 @@ export async function POST(request: Request) {
     } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ error: t("notSignedIn") }, { status: 401 });
 
-    // Only the two roles that write articles.
+    // Only the two roles that write articles — and a patient who also joined
+    // as a therapist, who keeps role 'patient' (client notes 2026-10-25).
     const { data: me } = await supabase.from("users").select("role").eq("id", user.id).single();
-    if (me?.role !== "admin" && me?.role !== "practitioner") {
+    const writesArticles =
+      me?.role === "admin" ||
+      me?.role === "practitioner" ||
+      (me?.role === "patient" && !!(await getPractitionerCapability(supabase, user.id)));
+    if (!writesArticles) {
       return NextResponse.json({ error: t("unauthorized") }, { status: 403 });
     }
 

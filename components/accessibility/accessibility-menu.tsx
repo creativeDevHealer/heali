@@ -139,9 +139,13 @@ export function AccessibilityMenu() {
         aria-expanded={open}
         aria-haspopup="dialog"
         title={t("open")}
-        className="fixed bottom-24 start-7 z-50 flex size-12 items-center justify-center rounded-full bg-primary text-white shadow-lg transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
+        // Client notes 2026-10-25 — at bottom-24 the launcher floated over form
+        // fields mid-screen on phones. It now sits in the bottom corner (the
+        // WhatsApp button it used to clear isn't rendered), smaller on phones;
+        // the assistant launcher holds the opposite corner.
+        className="fixed bottom-4 start-4 z-50 flex size-11 items-center justify-center rounded-full bg-primary text-white shadow-lg transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 md:bottom-6 md:start-6 md:size-12"
       >
-        <Accessibility className="size-7" aria-hidden />
+        <Accessibility className="size-6 md:size-7" aria-hidden />
       </button>
 
       {open && (
@@ -156,7 +160,7 @@ export function AccessibilityMenu() {
             aria-modal="true"
             aria-labelledby={titleId}
             onKeyDown={onPanelKeyDown}
-            className="fixed bottom-40 start-4 z-[71] flex max-h-[calc(100dvh-11rem)] w-[340px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[16px] border border-border bg-white shadow-2xl"
+            className="fixed bottom-20 start-4 z-[71] flex max-h-[calc(100dvh-7rem)] w-[340px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[16px] border border-border bg-white shadow-2xl"
           >
             <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
               <h2 id={titleId} className="text-[18px] font-semibold text-foreground">

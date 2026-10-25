@@ -84,6 +84,7 @@ export default function AdminPractitionerDetailPage() {
 
   // Editable field state — what admin can override
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [city, setCity] = useState("");
   const [clinicCitiesText, setClinicCitiesText] = useState("");
   const [clinicAddressesText, setClinicAddressesText] = useState("");
@@ -185,6 +186,7 @@ export default function AdminPractitionerDetailPage() {
   useEffect(() => {
     if (!practitioner) return;
     setPhone(practitioner.phone);
+    setEmail(practitioner.email);
     setCity(practitioner.city);
     setClinicCitiesText(practitioner.clinicCities.join(", "));
     setClinicAddressesText(practitioner.clinicAddresses.join("\n"));
@@ -247,6 +249,10 @@ export default function AdminPractitionerDetailPage() {
     if (!practitioner) return;
     setIsSubmitting(true);
     const res = await updatePractitionerDetails(practitioner.id, {
+      // Only sent when changed — it is the login, so a no-op write is avoided.
+      ...(email.trim() && email.trim().toLowerCase() !== practitioner.email.toLowerCase()
+        ? { email }
+        : {}),
       phone,
       city,
       clinic_cities: clinicCitiesText.split(",").map((s) => s.trim()).filter(Boolean),
@@ -383,9 +389,6 @@ export default function AdminPractitionerDetailPage() {
 
             {/* Read-only identity */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-6">
-              <FormField label={t("labelEmail")} htmlFor="email">
-                <div className="h-[48px] rounded-[10px] border border-border-input bg-[#f9f9f9] px-3 flex items-center text-[14px]">{practitioner.email}</div>
-              </FormField>
               <FormField label={t("labelJoinDate")} htmlFor="date">
                 <div className="h-[48px] rounded-[10px] border border-border-input bg-[#f9f9f9] px-3 flex items-center text-[14px]">{new Date(practitioner.createdAt).toLocaleDateString(dateLocale)}</div>
               </FormField>
@@ -404,6 +407,10 @@ export default function AdminPractitionerDetailPage() {
             {/* Editable fields — admin checklist */}
             <h2 className="text-[16px] font-semibold text-black mb-3">{t("editableSectionTitle")}</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {/* Client notes 2026-10-25 — email, phone and city are all editable. */}
+              <FormField label={t("labelEmail")} htmlFor="email">
+                <Input id="email" type="email" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} />
+              </FormField>
               <FormField label={t("labelPhone")} htmlFor="phone">
                 <Input id="phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
               </FormField>

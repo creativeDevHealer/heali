@@ -9,6 +9,9 @@ export default async function PractitionerLayout({
   let userName = "";
   let userAvatarUrl = "";
   let userId = "";
+  // A patient who also joined as a therapist keeps role 'patient' (client
+  // notes 2026-10-25; lib/auth/practitioner-capability.ts).
+  let isAlsoPatient = false;
 
   try {
     const supabase = await createClient();
@@ -18,9 +21,10 @@ export default async function PractitionerLayout({
       userId = user.id;
       const { data: userData } = await supabase
         .from("users")
-        .select("full_name")
+        .select("full_name, role")
         .eq("id", user.id)
         .single();
+      isAlsoPatient = userData?.role === "patient";
 
       const { data: profile } = await supabase
         .from("practitioner_profiles")
@@ -37,7 +41,12 @@ export default async function PractitionerLayout({
 
   return (
     <>
-      <PractitionerHeader userName={userName} userAvatarUrl={userAvatarUrl} userId={userId} />
+      <PractitionerHeader
+        userName={userName}
+        userAvatarUrl={userAvatarUrl}
+        userId={userId}
+        isAlsoPatient={isAlsoPatient}
+      />
       <main>{children}</main>
     </>
   );

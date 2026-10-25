@@ -22,6 +22,12 @@ import {
 } from "@/lib/validations/auth";
 import { signUpPractitioner } from "../../auth/actions";
 import { trackEvent } from "@/lib/analytics/events";
+import { BECOME_PRACTITIONER_PATH } from "@/lib/auth/practitioner-capability";
+
+// Client notes 2026-10-25 — an email that already has an account logs in and
+// lands on joining as a therapist with that account; a therapist's own account
+// is sent on from there to its area.
+const JOIN_WITH_ACCOUNT_LOGIN = `/login?next=${encodeURIComponent(BECOME_PRACTITIONER_PATH)}`;
 
 // lat/lng: set when the address was picked from Google Places (map view).
 type ClinicAddress = { city: string; street: string; lat?: number; lng?: number };
@@ -36,6 +42,7 @@ const GENDER_OPTIONS = [
 export default function PractitionerRegisterPage() {
   const t = useTranslations("registerPractitioner");
   const tPages = useTranslations("authPages");
+  const tJoin = useTranslations("becomePractitioner.registerHint");
   const router = useRouter();
   const [serverError, setServerError] = useState("");
   const [canResume, setCanResume] = useState(false);
@@ -142,7 +149,13 @@ export default function PractitionerRegisterPage() {
         <FormField label={t("email")} htmlFor="email" error={errors.email?.message} required>
           <Input id="email" type="email" placeholder={t("emailPlaceholder")} {...register("email")} aria-invalid={!!errors.email} />
           {/* Client notes 2026-10-04 — say it now, not after the whole form. */}
-          <EmailTakenHint email={watch("email")} />
+          {/* Client notes 2026-10-25 — "log in" continues into joining as a
+              therapist with that account. */}
+          <EmailTakenHint
+            email={watch("email")}
+            loginHref={JOIN_WITH_ACCOUNT_LOGIN}
+            note={tJoin("existingAccountNote")}
+          />
         </FormField>
 
         {/* Client notes 2026-10-04 — show/hide toggle on both password fields. */}
@@ -272,15 +285,20 @@ export default function PractitionerRegisterPage() {
 
         {serverError && (
           <div className="flex flex-col gap-2">
-            <p className="text-[14px] text-destructive">{serverError}</p>
+            {/* Client notes 2026-10-25 — an address that already has an account
+                (most often a patient's) isn't a dead end: log in and join as a
+                therapist with that same account. */}
+            <p className="text-[14px] text-destructive">
+              {canResume ? tJoin("emailRegistered") : serverError}
+            </p>
             {canResume && (
               <Button
                 type="button"
                 variant="secondary"
-                className="w-full bg-accent/10 text-primary border border-primary/20"
-                onClick={() => router.push("/login")}
+                className="h-auto min-h-[48px] w-full whitespace-normal border border-primary/20 bg-accent/10 py-2 text-primary"
+                onClick={() => router.push(JOIN_WITH_ACCOUNT_LOGIN)}
               >
-                {t("loginAndContinue")}
+                {tJoin("loginAndJoin")}
               </Button>
             )}
           </div>
@@ -298,7 +316,9 @@ export default function PractitionerRegisterPage() {
             type="button"
             variant="secondary"
             className="bg-[#F4F7F7]"
-            onClick={() => router.push("/register")}
+            // Back to the therapist gate this form is reached from — /register
+            // redirects to the PATIENT sign-up (client notes 2026-10-25).
+            onClick={() => router.push("/for-therapists")}
           >
             {t("back")}
           </Button>

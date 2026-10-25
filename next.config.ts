@@ -18,6 +18,13 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  // /register is only a fork to the patient sign-up (patient notes #11). As a
+  // page-level redirect() it crashed the client router on first load
+  // ("Rendered more hooks than during the previous render"); redirecting here
+  // happens before any React renders.
+  async redirects() {
+    return [{ source: "/register", destination: "/register/patient", permanent: false }];
+  },
   async headers() {
     return [
       {

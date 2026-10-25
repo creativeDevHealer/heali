@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { idListOf } from "@/lib/packages/track-packages";
 
 /**
  * Tracks — Therapist Agreement §3.1–3.2. Heali approves each therapist for the
@@ -14,6 +15,12 @@ import { createAdminClient } from "@/lib/supabase/admin";
  *    `package_track_approved`. They are on the track only when both are true —
  *    an approval doesn't enrol someone who never asked, and a request doesn't
  *    enrol anyone Heali hasn't approved.
+ *
+ * Client notes 2026-10-25 — the request names WHICH packages
+ * (`requested_package_ids`), and an approval or an invite records the ones
+ * Heali approved (`approved_package_ids`). Being on the track is still the two
+ * booleans above; the package lists say what the request and the approval
+ * were for. lib/packages/track-packages.ts.
  */
 
 export type Track = "package" | "private";
@@ -26,12 +33,20 @@ export interface TrackState {
   /** Requested and approved: bookable with a package, listed by the package filter. */
   onPackageTrack: boolean;
   onPrivateTrack: boolean;
+  /** The packages the request names. Empty before the 2026-10 request migration. */
+  requestedPackageIds: string[];
+  /** The packages Heali approved or invited the therapist to. */
+  approvedPackageIds: string[];
+  /** False until db/migrations/2026-10-package-track-request.sql has run. */
+  packageChoiceSupported: boolean;
 }
 
 export function trackStateOf(row: {
   package_model_enabled?: unknown;
   package_track_approved?: unknown;
   private_track_approved?: unknown;
+  requested_package_ids?: unknown;
+  approved_package_ids?: unknown;
 }): TrackState {
   const packageRequested = Boolean(row.package_model_enabled);
   const packageApproved = Boolean(row.package_track_approved);
@@ -43,6 +58,9 @@ export function trackStateOf(row: {
     privateApproved,
     onPackageTrack: packageRequested && packageApproved,
     onPrivateTrack: privateApproved,
+    requestedPackageIds: idListOf(row.requested_package_ids),
+    approvedPackageIds: idListOf(row.approved_package_ids),
+    packageChoiceSupported: "requested_package_ids" in row,
   };
 }
 

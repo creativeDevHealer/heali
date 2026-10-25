@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatIsoDate, formatPeriodLabel } from "@/lib/income/period";
 import { PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
+import { ReceiptsSection } from "./receipts-section";
 import {
   fetchIncome,
   saveBusinessNumber,
@@ -37,6 +38,7 @@ export default function IncomePage() {
   const t = useTranslations("practitioner.income");
   const tp = useTranslations("adminPlus");
   const tCommon = useTranslations("common");
+  const tr = useTranslations("practitionerReceipts");
   const locale = useLocale();
   const queryClient = useQueryClient();
   const [businessNumber, setBusinessNumber] = useState<string | null>(null);
@@ -107,6 +109,15 @@ export default function IncomePage() {
         <p className="mt-1 max-w-[70ch] text-[15px] text-muted-foreground">{t("intro")}</p>
         {/* Agreement §7.2 / §8.2 — approved reports pay too, not only QR scans. */}
         <p className="mt-1 max-w-[70ch] text-[14px] text-muted-foreground">{tp("income.eligibilityNote")}</p>
+        {/* Client notes 2026-10-25 — the receipt upload sits below the fold;
+            say up front that it exists and where. */}
+        <a
+          href="#receipts"
+          className="mt-2 inline-flex items-center gap-1.5 text-[14px] font-medium text-primary hover:underline"
+        >
+          <FileText className="size-4 shrink-0" aria-hidden />
+          {tr("jumpToReceipts")}
+        </a>
       </div>
 
       {/* T59 — persistent inline settings row, not a modal */}
@@ -136,7 +147,7 @@ export default function IncomePage() {
             <p className="flex h-12 items-center text-[15px] text-muted-foreground">
               {VAT_LABEL_KEYS[data.vatStatus] ? t(VAT_LABEL_KEYS[data.vatStatus]) : t("vatNotSet")}
               {!data.vatStatus && (
-                <Link href="/profile" className="ms-2 text-primary hover:underline">
+                <Link href="/profile#payment-details" className="ms-2 text-primary hover:underline">
                   {t("setInProfile")}
                 </Link>
               )}
@@ -298,7 +309,7 @@ export default function IncomePage() {
           <p className="flex items-center gap-2 rounded-[10px] bg-[#fff6e5] p-3 text-[14px] text-[#7a5200]">
             <AlertCircle className="size-4 shrink-0" />
             {t("bankDetailsRequired")}
-            <Link href="/profile" className="text-primary hover:underline">
+            <Link href="/profile#payment-details" className="text-primary hover:underline">
               {t("toProfile")}
             </Link>
           </p>
@@ -336,6 +347,10 @@ export default function IncomePage() {
           )}
         </div>
       </section>
+
+      {/* Client notes 2026-10-25 — the therapist's own receipt / tax invoice,
+          which Heali pays against on net+X terms. */}
+      <ReceiptsSection />
 
       {/* Agreement §7.5 — offsets: what Heali deducts, why, and when. */}
       {data.offsets.length > 0 && (

@@ -14,6 +14,11 @@ import {
   fetchPackageSessionPayout,
 } from "../actions";
 import { useTranslations } from "next-intl";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  PackageTrackPicker,
+  PACKAGE_TRACK_OPTIONS_KEY,
+} from "@/components/practitioner/package-track-picker";
 
 interface StepTreatmentPricingProps {
   /**
@@ -46,6 +51,10 @@ export function StepTreatmentPricing({
   const t = useTranslations("onboarding.practitioner");
   const { blocks, setBlocks, domains, specialties, isLoading } = useTreatmentTypeData();
   const [packageEnabled, setPackageEnabled] = useState(initialPackageEnabled);
+  // Client notes 2026-10-25 — which packages the request is for; undefined
+  // when there is nothing to choose (see PackageTrackPicker).
+  const [packageIds, setPackageIds] = useState<string[] | undefined>(undefined);
+  const queryClient = useQueryClient();
   const [packagePayout, setPackagePayout] = useState(150);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
@@ -57,8 +66,18 @@ export function StepTreatmentPricing({
   const handleSave = async () => {
     setIsSaving(true);
     setError("");
-    const packageResult = await savePackageModel(packageEnabled);
-    if (packageResult.success) onPackageEnabledSaved(packageEnabled);
+    const packageResult = await savePackageModel(packageEnabled, packageIds);
+    if (packageResult.success) {
+      onPackageEnabledSaved(packageEnabled);
+      // The review step lists the requested packages from this query.
+      void queryClient.invalidateQueries({ queryKey: PACKAGE_TRACK_OPTIONS_KEY });
+    } else if (packageIds !== undefined) {
+      // Client notes 2026-10-25 — a request has to name a package; say so
+      // rather than move on with the request unsaved.
+      setIsSaving(false);
+      setError(packageResult.error ?? t("saveFailed"));
+      return;
+    }
     const result = await saveTreatmentTypes(toPayload(blocks));
     setIsSaving(false);
     if (result.success) onNext();
@@ -104,6 +123,9 @@ export function StepTreatmentPricing({
             </span>
           </span>
         </label>
+        {packageEnabled && (
+          <PackageTrackPicker blocks={blocks} selected={packageIds} onChange={setPackageIds} />
+        )}
       </div>
 
       <TreatmentTypesEditor

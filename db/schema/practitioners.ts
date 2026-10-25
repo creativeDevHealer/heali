@@ -6,6 +6,7 @@ import {
   numeric,
   integer,
   timestamp,
+  date,
   jsonb,
   unique,
 } from "drizzle-orm/pg-core";
@@ -51,6 +52,14 @@ export const practitionerProfiles = pgTable("practitioner_profiles", {
    */
   packageTrackApproved: boolean("package_track_approved").notNull().default(false),
   privateTrackApproved: boolean("private_track_approved").notNull().default(true),
+  /**
+   * Client notes 2026-10-25 — the packages-track request names WHICH packages
+   * (treatment_packages ids) the therapist wants to join, and Heali's approval
+   * or invite records the ones it approved (admin-only, trigger-guarded).
+   * Cleared with the switch. db/migrations/2026-10-package-track-request.sql.
+   */
+  requestedPackageIds: uuid("requested_package_ids").array().notNull().default([]),
+  approvedPackageIds: uuid("approved_package_ids").array().notNull().default([]),
   /**
    * Terms §11.1 — admin marks a venue as a spa and enters its own terms, which
    * the patient must accept when booking there. `spaTermsEn` is optional; the
@@ -154,6 +163,28 @@ export const practitionerAvailability = pgTable(
   // practitioner — prevents accidental duplicate inserts when the UI
   // double-fires saveAvailabilitySlot.
   (t) => [unique().on(t.practitionerId, t.weekday, t.startTime)]
+);
+
+/**
+ * Hours on one calendar date, on top of the weekly hours — client notes
+ * 2026-10-25 (a therapist marks days "only this week" or "every week").
+ * Wall-clock date + "HH:MM" like practitioner_availability; slot generation
+ * merges the two, and blocks still win. Created by
+ * db/migrations/2026-10-date-availability.sql.
+ */
+export const practitionerDateAvailability = pgTable(
+  "practitioner_date_availability",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    practitionerId: uuid("practitioner_id").notNull().references(() => practitionerProfiles.id, { onDelete: "cascade" }),
+    date: date("date").notNull(), // "YYYY-MM-DD"
+    startTime: text("start_time").notNull(), // "HH:MM"
+    endTime: text("end_time").notNull(), // "HH:MM", exclusive
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("practitioner_date_availability_unique_slot").on(t.practitionerId, t.date, t.startTime),
+  ]
 );
 
 export const availabilityBlocks = pgTable(

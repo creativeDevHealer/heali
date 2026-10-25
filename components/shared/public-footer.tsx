@@ -63,6 +63,7 @@ function TikTokIcon({ className }: { className?: string }) {
 
 export function PublicFooter() {
   const t = useTranslations("footer");
+  const tJoin = useTranslations("becomePractitioner.nav");
   const pathname = usePathname();
   const { data: domains = [] } = useDomainHighlights();
 
@@ -120,6 +121,17 @@ export function PublicFooter() {
                   </Link>
                 </li>
               ))}
+              {/* Client notes 2026-10-25 — the therapist entry, for everyone.
+                  /for-therapists sends a signed-in patient on to join with the
+                  account they already have. */}
+              <li>
+                <Link
+                  href="/for-therapists"
+                  className="text-[14px] font-light text-white/50 hover:text-white transition-colors"
+                >
+                  {tJoin("join")}
+                </Link>
+              </li>
             </ul>
           </div>
 

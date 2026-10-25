@@ -17,6 +17,7 @@ import {
   type PendingReview,
 } from "./actions";
 import { TestimonialsPanel } from "./testimonials-panel";
+import { ExternalRecommendationsPanel } from "./external-recommendations-panel";
 
 type ReviewStatus = PendingReview["status"];
 
@@ -60,11 +61,14 @@ export default function AdminReviewsPage() {
   const tCommon = useTranslations("common");
   const tPlus = useTranslations("sitePlus.adminTestimonials");
   const tReviews = useTranslations("contentPlus.reviews");
+  const tExternal = useTranslations("adminPanel.externalRecommendations");
   const locale = useLocale();
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<ReviewStatus>("submitted");
   // Client notes 2026-09-28 §3 — the site testimonials get their own tab here.
-  const [view, setView] = useState<"reviews" | "testimonials">("reviews");
+  // Client notes 2026-10-25 — therapists' screenshots of recommendations from
+  // elsewhere are moderated in a tab of their own too.
+  const [view, setView] = useState<"reviews" | "testimonials" | "external">("reviews");
   // The review whose comment is open for editing, and the draft text.
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
 
@@ -163,10 +167,22 @@ export default function AdminReviewsPage() {
         >
           {tPlus("tab")}
         </button>
+        <button
+          type="button"
+          onClick={() => setView("external")}
+          aria-pressed={view === "external"}
+          className={`flex-1 whitespace-nowrap px-3 py-2.5 rounded-[8px] text-[15px] transition-colors ${
+            view === "external" ? "bg-accent font-normal text-black" : "font-light text-black"
+          }`}
+        >
+          {tExternal("tab")}
+        </button>
       </div>
 
       {view === "testimonials" ? (
         <TestimonialsPanel />
+      ) : view === "external" ? (
+        <ExternalRecommendationsPanel />
       ) : isLoading ? (
         <div className="flex justify-center py-20">
           <Spinner />

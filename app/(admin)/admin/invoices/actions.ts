@@ -11,8 +11,16 @@ import {
   type BillingPeriod,
 } from "@/lib/income/period";
 import { emailDirection, localeForUser } from "@/lib/email/locale";
-import { fetchPayoutSettings, fetchVatStatuses, payoutForBooking } from "@/lib/payouts/amounts";
+import {
+  fetchPayoutSettings,
+  fetchVatStatuses,
+  payoutDueDate,
+  payoutForBooking,
+} from "@/lib/payouts/amounts";
 import { wherePayable } from "@/lib/payouts/eligibility";
+import { readReceipts } from "@/lib/income/receipts-server";
+import type { ReceiptRow } from "@/lib/income/receipts";
+import { isMissingTableError } from "@/lib/supabase/schema-errors";
 import type { Locale } from "@/i18n/request";
 import { getTranslations } from "next-intl/server";
 
@@ -43,6 +51,11 @@ export interface InvoiceTrackingRow {
   submittedAt: string | null;
   status: "draft" | "pending_approval" | "approved";
   paidAt: string | null;
+  /**
+   * Client notes 2026-10-25 — the therapist's own receipt / tax invoice for
+   * the month, which Heali pays against; null when none was uploaded.
+   */
+  receipt: ReceiptRow | null;
 }
 
 export interface InvoiceTracking {
@@ -50,6 +63,10 @@ export interface InvoiceTracking {
   rows: InvoiceTrackingRow[];
   submittedCount: number;
   totalAmount: number;
+  /** False until the receipts migration has run — the page hides the column. */
+  receiptsReady: boolean;
+  /** "שוטף + X" — when this month is due: its last day + X days. */
+  expectedPayDate: string;
 }
 
 /**
@@ -65,7 +82,7 @@ export async function fetchInvoiceTracking(periodStart?: string): Promise<Invoic
   const period = periodStart ? periodFromIso(periodStart) : resolveCurrentPeriod().period;
   const admin = createAdminClient();
 
-  const [{ data: bookings }, { data: invoices }, settings, vatStatuses] = await Promise.all([
+  const [{ data: bookings }, { data: invoices }, settings, vatStatuses, receiptsRead] = await Promise.all([
     // The payout eligibility rule (lib/payouts/eligibility.ts) — the same
     // sessions the therapist's own invoice counts.
     wherePayable(
@@ -81,7 +98,13 @@ export async function fetchInvoiceTracking(periodStart?: string): Promise<Invoic
       .eq("period_start", period.start),
     fetchPayoutSettings(),
     fetchVatStatuses(),
+    // Empty (and `ready: false`) before the receipts migration has run.
+    readReceipts({ periodStart: period.start }),
   ]);
+  const receiptByPractitioner = new Map(
+    receiptsRead.receipts.map((r) => [r.practitionerId, r])
+  );
+  const expectedPayDate = payoutDueDate(period.start, settings.payoutTermsDays);
 
   // What the therapist is owed, not what the patient paid — the same rule the
   // therapist's own income page and invoice use.
@@ -98,12 +121,24 @@ export async function fetchInvoiceTracking(periodStart?: string): Promise<Invoic
     (invoices ?? []).map((i) => [i.practitioner_id as string, i])
   );
 
-  // Include anyone who either earned this month or already submitted.
+  // Include anyone who earned this month, already submitted, or uploaded a
+  // receipt for it.
   const practitionerIds = [
-    ...new Set([...earned.keys(), ...invoiceByPractitioner.keys()]),
+    ...new Set([
+      ...earned.keys(),
+      ...invoiceByPractitioner.keys(),
+      ...receiptByPractitioner.keys(),
+    ]),
   ];
   if (practitionerIds.length === 0) {
-    return { period, rows: [], submittedCount: 0, totalAmount: 0 };
+    return {
+      period,
+      rows: [],
+      submittedCount: 0,
+      totalAmount: 0,
+      receiptsReady: receiptsRead.ready,
+      expectedPayDate,
+    };
   }
 
   const { data: profiles } = await admin
@@ -119,6 +154,10 @@ export async function fetchInvoiceTracking(periodStart?: string): Promise<Invoic
     .map((id) => {
       const invoice = invoiceByPractitioner.get(id);
       const stats = earned.get(id);
+      const receipt = receiptByPractitioner.get(id) ?? null;
+      // An uploaded receipt is a submission too (it is what the reminders ask
+      // for) — unless it was rejected, which leaves the month owed.
+      const receiptCounts = Boolean(receipt && receipt.status !== "rejected");
       return {
         practitionerId: id,
         invoiceId: (invoice?.id as string) ?? null,
@@ -126,10 +165,12 @@ export async function fetchInvoiceTracking(periodStart?: string): Promise<Invoic
         // The submitted invoice is the source of truth once it exists.
         sessions: invoice ? Number(invoice.sessions) : stats?.sessions ?? 0,
         amount: Number((invoice ? Number(invoice.amount) : stats?.amount ?? 0).toFixed(2)),
-        submitted: Boolean(invoice?.submitted_at),
-        submittedAt: (invoice?.submitted_at as string) ?? null,
+        submitted: Boolean(invoice?.submitted_at) || receiptCounts,
+        submittedAt:
+          (invoice?.submitted_at as string) ?? (receiptCounts ? receipt!.submittedAt : null),
         status: (invoice?.status as InvoiceTrackingRow["status"]) ?? "draft",
         paidAt: (invoice?.paid_at as string) ?? null,
+        receipt,
       };
     })
     // Not-yet-submitted first: those are the ones admin has to chase.
@@ -140,6 +181,8 @@ export async function fetchInvoiceTracking(periodStart?: string): Promise<Invoic
     rows,
     submittedCount: rows.filter((r) => r.submitted).length,
     totalAmount: Number(rows.reduce((sum, r) => sum + r.amount, 0).toFixed(2)),
+    receiptsReady: receiptsRead.ready,
+    expectedPayDate,
   };
 }
 
@@ -196,13 +239,181 @@ export async function markInvoicePaid(invoiceId: string): Promise<ActionResult> 
   if (!(await requireAdmin())) return { success: false, error: t("noPermission") };
 
   const admin = createAdminClient();
-  const { error } = await admin
+  const paidAt = new Date().toISOString();
+  const { data: paidInvoice, error } = await admin
     .from("practitioner_invoices")
-    .update({ paid_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+    .update({ paid_at: paidAt, updated_at: paidAt })
     .eq("id", invoiceId)
-    .eq("status", "approved");
+    .eq("status", "approved")
+    .select("practitioner_id, period_start")
+    .maybeSingle();
 
   if (error) return { success: false, error: t("paymentUpdateFailed") };
+  // Client notes 2026-10-25 — one transfer pays the month, so the month's
+  // approved receipt is paid with it. Best-effort: no receipts table yet, or no
+  // receipt, simply changes nothing.
+  if (paidInvoice) {
+    await markMonthReceiptPaid(
+      paidInvoice.practitioner_id as string,
+      paidInvoice.period_start as string,
+      paidAt
+    );
+  }
+  return { success: true };
+}
+
+// ── Therapist receipts — client notes 2026-10-25 ───────────────────────────
+// The therapist's own receipt / tax invoice for the month (uploaded from My
+// Income through /api/upload-practitioner-receipt). Admin checks it against the
+// month's payable sessions, approves or rejects it with a reason, and marks it
+// paid when the transfer goes out on the "שוטף + X" date.
+
+type ReceiptDecision = "approved" | "rejected" | "paid";
+
+/** Tell the therapist where their receipt stands, in the panel and nowhere else. */
+async function notifyReceiptDecision(
+  practitionerId: string,
+  periodStart: string,
+  decision: ReceiptDecision,
+  extra: { reason?: string } = {}
+) {
+  const admin = createAdminClient();
+  const { data: profile } = await admin
+    .from("practitioner_profiles")
+    .select("user_id")
+    .eq("id", practitionerId)
+    .maybeSingle();
+  if (!profile?.user_id) return;
+  const settings = await fetchPayoutSettings();
+  const { error } = await admin.from("notifications").insert({
+    user_id: profile.user_id,
+    type: "receipt_reviewed",
+    // The ISO start: the panel writes the month in the reader's language.
+    payload: {
+      decision,
+      periodStart,
+      expectedPayDate: payoutDueDate(periodStart, settings.payoutTermsDays),
+      ...(extra.reason ? { reason: extra.reason } : {}),
+    },
+  });
+  if (error) console.error("[notifyReceiptDecision] insert failed:", error);
+}
+
+async function markMonthReceiptPaid(practitionerId: string, periodStart: string, paidAt: string) {
+  const { data, error } = await createAdminClient()
+    .from("practitioner_receipts")
+    .update({ status: "paid", paid_at: paidAt, updated_at: paidAt })
+    .eq("practitioner_id", practitionerId)
+    .eq("period_start", periodStart)
+    .eq("status", "approved")
+    .select("id");
+  if (error) {
+    if (!isMissingTableError(error)) console.error("[markMonthReceiptPaid] failed:", error);
+    return;
+  }
+  if (data && data.length > 0) {
+    await notifyReceiptDecision(practitionerId, periodStart, "paid");
+  }
+}
+
+/** Approve a submitted (or previously rejected) receipt. */
+export async function approveReceipt(receiptId: string): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  const tReceipts = await getTranslations("adminReceipts.errors");
+  const adminUserId = await requireAdmin();
+  if (!adminUserId) return { success: false, error: t("noPermission") };
+
+  const now = new Date().toISOString();
+  const { data, error } = await createAdminClient()
+    .from("practitioner_receipts")
+    .update({
+      status: "approved",
+      rejection_reason: null,
+      reviewed_at: now,
+      reviewed_by: adminUserId,
+      updated_at: now,
+    })
+    .eq("id", receiptId)
+    .in("status", ["submitted", "rejected"])
+    .select("practitioner_id, period_start")
+    .maybeSingle();
+  if (error) return { success: false, error: tReceipts("updateFailed") };
+  if (!data) return { success: false, error: tReceipts("notPending") };
+
+  await notifyReceiptDecision(data.practitioner_id as string, data.period_start as string, "approved");
+  return { success: true };
+}
+
+const MAX_REASON_LENGTH = 500;
+
+/** Send a receipt back with what to fix; the therapist's next upload replaces it. */
+export async function rejectReceipt(receiptId: string, reason: string): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  const tReceipts = await getTranslations("adminReceipts.errors");
+  const adminUserId = await requireAdmin();
+  if (!adminUserId) return { success: false, error: t("noPermission") };
+
+  const trimmed = (reason ?? "").trim();
+  if (trimmed.length < 3) return { success: false, error: tReceipts("reasonRequired") };
+  if (trimmed.length > MAX_REASON_LENGTH) {
+    return { success: false, error: tReceipts("reasonTooLong", { max: MAX_REASON_LENGTH }) };
+  }
+
+  const now = new Date().toISOString();
+  const { data, error } = await createAdminClient()
+    .from("practitioner_receipts")
+    .update({
+      status: "rejected",
+      rejection_reason: trimmed,
+      reviewed_at: now,
+      reviewed_by: adminUserId,
+      updated_at: now,
+    })
+    .eq("id", receiptId)
+    // A paid receipt is history; an approved one can still be withdrawn
+    // before the transfer.
+    .in("status", ["submitted", "approved"])
+    .select("practitioner_id, period_start")
+    .maybeSingle();
+  if (error) return { success: false, error: tReceipts("updateFailed") };
+  if (!data) return { success: false, error: tReceipts("notPending") };
+
+  await notifyReceiptDecision(data.practitioner_id as string, data.period_start as string, "rejected", {
+    reason: trimmed,
+  });
+  return { success: true };
+}
+
+/**
+ * The transfer went out. Also closes the month's approved invoice, if any, so
+ * the two never disagree about whether the month is paid.
+ */
+export async function markReceiptPaid(receiptId: string): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  const tReceipts = await getTranslations("adminReceipts.errors");
+  if (!(await requireAdmin())) return { success: false, error: t("noPermission") };
+
+  const admin = createAdminClient();
+  const paidAt = new Date().toISOString();
+  const { data, error } = await admin
+    .from("practitioner_receipts")
+    .update({ status: "paid", paid_at: paidAt, updated_at: paidAt })
+    .eq("id", receiptId)
+    .eq("status", "approved")
+    .select("practitioner_id, period_start")
+    .maybeSingle();
+  if (error) return { success: false, error: t("paymentUpdateFailed") };
+  if (!data) return { success: false, error: tReceipts("notApproved") };
+
+  await admin
+    .from("practitioner_invoices")
+    .update({ paid_at: paidAt, updated_at: paidAt })
+    .eq("practitioner_id", data.practitioner_id)
+    .eq("period_start", data.period_start)
+    .eq("status", "approved")
+    .is("paid_at", null);
+
+  await notifyReceiptDecision(data.practitioner_id as string, data.period_start as string, "paid");
   return { success: true };
 }
 

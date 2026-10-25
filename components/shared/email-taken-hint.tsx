@@ -31,11 +31,17 @@ function useSettled<T>(value: T, delay: number): T {
 export function EmailTakenHint({
   email,
   loginHref = "/login",
+  note,
 }: {
   /** The email field's live value. */
   email: string | undefined;
   /** Where "log in" goes — a form in the middle of a purchase passes its return path. */
   loginHref?: string;
+  /**
+   * An extra line under the hint — the therapist form explains that the
+   * existing account can join as a therapist (client notes 2026-10-25).
+   */
+  note?: string;
 }) {
   const t = useTranslations("accountFix");
   const address = useSettled((email ?? "").trim().toLowerCase(), 600);
@@ -69,6 +75,7 @@ export function EmailTakenHint({
           </Link>
         ),
       })}
+      {note && <span className="mt-1 block text-foreground">{note}</span>}
     </p>
   );
 }

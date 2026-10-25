@@ -7,6 +7,9 @@ import { sendEmail } from "@/lib/email/client";
 import { practitionerAgreementCopyEmail } from "@/lib/email/templates";
 import { practitionerUnderReviewEmail } from "@/lib/email/practitioner-templates";
 import { isMissingColumnError } from "@/lib/supabase/schema-errors";
+import { trackStateOf } from "@/lib/tracks";
+import { fetchTrackPackageCatalogue } from "@/lib/packages/track-request";
+import type { PackageTrackOptions } from "@/lib/packages/track-packages";
 import { localeForUser } from "@/lib/email/locale";
 import { checkUploadBase64, uploadProblemMessage } from "@/lib/storage/upload-validation";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -1031,8 +1034,15 @@ function sameBlockContent(
   );
 }
 
-/** #15 — one package-model switch for the whole therapist. */
-export async function savePackageModel(enabled: boolean): Promise<ActionResult> {
+/**
+ * #15 — one package-model switch for the whole therapist.
+ *
+ * Client notes 2026-10-25 — the request names which packages: `packageIds` is
+ * what the picker under the switch chose. Left out (no picker: an empty
+ * catalogue, or a database before the request migration) it saves the bare
+ * switch as before. Turning the switch off withdraws the whole request.
+ */
+export async function savePackageModel(enabled: boolean, packageIds?: string[]): Promise<ActionResult> {
   const t = await getTranslations("actionErrors");
   const supabase = await createClient();
   const {
@@ -1040,14 +1050,71 @@ export async function savePackageModel(enabled: boolean): Promise<ActionResult> 
   } = await supabase.auth.getUser();
   if (!user) return { success: false, error: t("notSignedIn") };
 
+  const admin = createAdminClient();
+  let requested: string[] | undefined;
+  if (packageIds) {
+    // Only ids still in the catalogue; relevance to the therapist is a picker
+    // convenience — the admin sees the names and decides.
+    const ids = [...new Set(packageIds)];
+    const { data: known } = ids.length > 0
+      ? await admin.from("treatment_packages").select("id").in("id", ids)
+      : { data: [] as { id: string }[] };
+    requested = enabled ? (known ?? []).map((p) => p.id as string) : [];
+    if (enabled && requested.length === 0) {
+      const tTrack = await getTranslations("packageTrack");
+      return { success: false, error: tTrack("chooseAtLeastOne") };
+    }
+  }
+
   // Service role, scoped to the caller's own profile: practitioner_profiles
   // is written only by the server (db/migrations/2026-10-security.sql).
-  const { error } = await createAdminClient()
+  const base = { package_model_enabled: enabled, updated_at: new Date().toISOString() };
+  let { error } = await admin
     .from("practitioner_profiles")
-    .update({ package_model_enabled: enabled, updated_at: new Date().toISOString() })
+    .update(requested ? { ...base, requested_package_ids: requested } : base)
     .eq("user_id", user.id);
+  // Before the request migration: the bare switch, as before.
+  if (error && requested && isMissingColumnError(error)) {
+    ({ error } = await admin.from("practitioner_profiles").update(base).eq("user_id", user.id));
+  }
   if (error) return { success: false, error: "שגיאה בשמירה" };
   return { success: true };
+}
+
+/**
+ * The packages a therapist can name in a packages-track request, with what
+ * they asked for and what Heali approved — client notes 2026-10-25. The picker
+ * narrows the list to the treatment types on screen (lib/packages/track-packages).
+ */
+export async function fetchPackageTrackOptions(): Promise<PackageTrackOptions> {
+  const empty: PackageTrackOptions = {
+    supported: false,
+    packages: [],
+    requestedIds: [],
+    approvedIds: [],
+    trackApproved: false,
+  };
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return empty;
+
+  const locale = (await getLocale()) as Locale;
+  const [{ data: profile }, packages] = await Promise.all([
+    // `*` so a database before the request migration reads as "not supported".
+    createAdminClient().from("practitioner_profiles").select("*").eq("user_id", user.id).maybeSingle(),
+    fetchTrackPackageCatalogue(locale),
+  ]);
+  if (!profile) return empty;
+  const state = trackStateOf(profile);
+  return {
+    supported: state.packageChoiceSupported,
+    packages,
+    requestedIds: state.requestedPackageIds,
+    approvedIds: state.approvedPackageIds,
+    trackApproved: state.packageApproved,
+  };
 }
 
 /** #42 — the per-session figure under the package model, set by admin. */

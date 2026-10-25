@@ -116,6 +116,27 @@ export type PractitionerRegisterValues = z.infer<
   ReturnType<typeof makePractitionerRegisterSchema>
 >;
 
+/**
+ * A signed-in patient joining as a therapist with the same account (client
+ * notes 2026-10-25): name, email, password and consent come from the account
+ * they already have, so only the therapist-specific fields are asked.
+ */
+export function makePractitionerUpgradeSchema(t: Translator) {
+  return z
+    .object({
+      phone: z.string().trim().min(9, t("invalidPhone")),
+      // #6 — therapists are Male / Female only.
+      gender: z.enum(["male", "female"], { message: t("selectGender") }),
+      clinicAddresses: z.array(makeClinicAddressSchema(t)),
+      homeVisits: z.boolean(),
+    })
+    .refine((data) => data.clinicAddresses.length > 0 || data.homeVisits, {
+      message: t("clinicOrHomeVisits"),
+      path: ["clinicAddresses"],
+    });
+}
+export type PractitionerUpgradeValues = z.infer<ReturnType<typeof makePractitionerUpgradeSchema>>;
+
 export function makeForgotPasswordSchema(t: Translator) {
   return z.object({
     email: z.string().email(t("invalidEmail")),

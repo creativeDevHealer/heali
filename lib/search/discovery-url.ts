@@ -1,6 +1,7 @@
 import type { PractitionerSearchParams } from "@/app/(public)/discovery/actions";
 import { WALLET_PACKAGE_PARAM } from "@/lib/packages/redeem-link";
 import { NEAR_ME_DEFAULT_RADIUS_KM, isRadiusKm } from "@/lib/maps/radius";
+import { boundsKey, parseBoundsKey } from "@/lib/maps/bounds";
 
 /**
  * /discovery's filters live in its address — client notes 2026-10-04 (part 3):
@@ -44,6 +45,8 @@ const NAMES = {
   radiusKm: "radius",
   /** "lat,lng" of "near my location". */
   near: "near",
+  /** "south,west,north,east" of the map's "search this area" (client notes 2026-10-25). */
+  bounds: "bbox",
   gender: "gender",
   language: "language",
   minPrice: "minPrice",
@@ -116,6 +119,7 @@ export function parseDiscoveryUrl(source: ParamSource): DiscoveryUrlState {
       city,
       nearLat: near?.lat,
       nearLng: near?.lng,
+      bounds: parseBoundsKey(source.get(NAMES.bounds)) ?? undefined,
       // A radius needs a centre; "near me" without one uses the same default
       // the search does.
       radiusKm: isRadiusKm(radius) && (near || city) ? radius : near ? NEAR_ME_DEFAULT_RADIUS_KM : undefined,
@@ -154,6 +158,7 @@ export function discoveryQueryString({ params: p, view, matched }: DiscoveryUrlS
     put(NAMES.city, p.city);
     if (p.city) put(NAMES.radiusKm, p.radiusKm);
   }
+  if (p.bounds) put(NAMES.bounds, boundsKey(p.bounds));
   put(NAMES.gender, p.gender);
   put(NAMES.language, p.language);
   put(NAMES.minPrice, p.minPrice);

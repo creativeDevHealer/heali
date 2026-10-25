@@ -16,3 +16,6 @@ export * from "./analytics";
 export * from "./calendar";
 export * from "./site";
 export * from "./content";
+export * from "./receipts";
+export * from "./external-recommendations";
+export * from "./email";

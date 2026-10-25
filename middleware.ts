@@ -2,6 +2,11 @@ import { createServerClient } from "@supabase/ssr";
 import type { User } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_ONLY_COOKIE, withoutExpiry } from "@/lib/supabase/session-cookie";
+import {
+  BECOME_PRACTITIONER_PATH,
+  getPractitionerCapability,
+  isPractitionerOnboardingOpen,
+} from "@/lib/auth/practitioner-capability";
 
 // Every protected route prefix mapped to the roles allowed to access it.
 // `admin` is allowed everywhere. Keep this in sync with the route groups.
@@ -34,7 +39,12 @@ const ROUTE_ROLES: Record<string, string[]> = {
   "/favorites": ["patient", "admin"],
 };
 // Require any authenticated user (row-level ownership is enforced in the action).
-const AUTH_ONLY_PREFIXES = ["/scan", "/survey"];
+// /scan is deliberately NOT here (client notes 2026-10-25): the printed card is
+// scanned in the treatment room, and a patient who isn't signed in identifies
+// their booking by email or phone instead (app/(public)/scan/[code]).
+// /become-practitioner (client notes 2026-10-25) — a signed-out visitor logs in
+// first and comes back to it; the page itself turns away anyone but a patient.
+const AUTH_ONLY_PREFIXES = ["/survey", BECOME_PRACTITIONER_PATH];
 const AUTH_PAGES = ["/login", "/register"];
 
 // A patient account that hasn't finished registering — a Google sign-up with no
@@ -223,7 +233,35 @@ export async function middleware(request: NextRequest) {
       }
     } else if (profile.role === "patient") {
       // (An unfinished account was already sent to COMPLETE_PROFILE above.)
+      // Client notes 2026-10-25 — a patient opening the therapist registration
+      // form joins with the account they're signed in to instead of being
+      // bounced home.
+      if (prefixMatches(pathname, "/register/practitioner")) {
+        return redirectTo(BECOME_PRACTITIONER_PATH);
+      }
       return redirectTo("/home");
+    }
+  }
+
+  // Client notes 2026-10-25 — a patient who also joined as a therapist keeps
+  // role 'patient' (lib/auth/practitioner-capability.ts explains why); their
+  // practitioner profile is what opens the therapist routes to them. Like a
+  // therapist who hasn't finished onboarding, a profile still in draft is held
+  // in the wizard. Looked up only for a patient on a therapist route.
+  if (
+    matchedPrefix &&
+    profile?.role === "patient" &&
+    ROUTE_ROLES[matchedPrefix].includes("practitioner")
+  ) {
+    const capability = await getPractitionerCapability(supabase, user!.id);
+    if (capability) {
+      if (
+        isPractitionerOnboardingOpen(capability.verificationStatus) &&
+        !prefixMatches(pathname, "/practitioner-onboarding")
+      ) {
+        return redirectTo("/practitioner-onboarding");
+      }
+      return supabaseResponse;
     }
   }
 

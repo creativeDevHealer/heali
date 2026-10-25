@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isMissingTableError } from "@/lib/supabase/schema-errors";
 import { appNow } from "./app-time";
 import { sessionMinutes } from "./duration";
 import {
@@ -46,7 +47,10 @@ export type SlotProblem =
   | "unverified";
 
 interface DaySchedule {
-  /** Weekly availability for that weekday, adjacent rows merged. */
+  /**
+   * Weekly availability for that weekday plus any hours opened for this exact
+   * date (client notes 2026-10-25), overlapping and adjacent rows merged.
+   */
   windows: MinuteRange[];
   /** The therapist blocked the whole date. */
   blocked: boolean;
@@ -100,12 +104,18 @@ async function loadDaySchedule(
     .in("status", [...ACTIVE_BOOKING_STATUSES]);
   if (excludeBookingId) bookingsQuery = bookingsQuery.neq("id", excludeBookingId);
 
-  const [weekly, blocks, busy, bookings] = await Promise.all([
+  const [weekly, dated, blocks, busy, bookings] = await Promise.all([
     admin
       .from("practitioner_availability")
       .select("start_time, end_time")
       .eq("practitioner_id", practitionerId)
       .eq("weekday", weekdayOf(date)),
+    // Client notes 2026-10-25 — hours the therapist opened on this date only.
+    admin
+      .from("practitioner_date_availability")
+      .select("start_time, end_time")
+      .eq("practitioner_id", practitionerId)
+      .eq("date", date),
     admin
       .from("availability_blocks")
       .select("id")
@@ -120,8 +130,18 @@ async function loadDaySchedule(
     bookingsQuery,
   ]);
 
+  // Before 2026-10-date-availability.sql has run the table doesn't exist, so
+  // the day just has no date-specific hours — the weekly-only behaviour. Any
+  // other failure reading it counts like every other source below.
+  const datedMissing = isMissingTableError(dated.error);
+
   // Fail closed: a day we couldn't read in full must not be offered as free.
-  const failed = weekly.error ?? blocks.error ?? busy.error ?? bookings.error;
+  const failed =
+    weekly.error ??
+    (datedMissing ? null : dated.error) ??
+    blocks.error ??
+    busy.error ??
+    bookings.error;
   if (failed) {
     console.error("[availability] loading the day failed:", failed);
     return null;
@@ -133,7 +153,10 @@ async function loadDaySchedule(
   });
 
   return {
-    windows: mergeRanges((weekly.data ?? []).map(toRange)),
+    windows: mergeRanges([
+      ...(weekly.data ?? []).map(toRange),
+      ...(datedMissing ? [] : (dated.data ?? []).map(toRange)),
+    ]),
     blocked: (blocks.data ?? []).length > 0,
     busy: (busy.data ?? []).map(toRange),
     booked: (bookings.data ?? []).map(bookingRange),
@@ -157,9 +180,9 @@ function conflictAt(
 
 /**
  * The start times ("HH:MM", ascending) a session of this length can be booked
- * at on this date: inside the weekly availability with room to finish, on a
- * day that isn't blocked, clear of Google Calendar busy time and of every
- * other active booking, and not already started.
+ * at on this date: inside the weekly or date-specific availability with room
+ * to finish, on a day that isn't blocked, clear of Google Calendar busy time
+ * and of every other active booking, and not already started.
  */
 export async function availableSessionStarts(
   practitionerId: string,

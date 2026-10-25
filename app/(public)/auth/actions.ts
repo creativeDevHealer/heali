@@ -15,7 +15,7 @@ import { isKnownCity } from "@/lib/constants/israel-cities";
 import { sendPasswordResetEmail, sendVerificationCode } from "@/lib/auth/auth-email";
 import { LOCALE_COOKIE, LOCALES, type Locale } from "@/i18n/request";
 import { getLocale, getTranslations } from "next-intl/server";
-import { saveClinicLocations } from "@/lib/maps/clinic-locations";
+import { clinicCities, createDraftPractitionerProfile } from "@/lib/practitioners/draft-profile";
 import { syncLeadToCrm } from "@/lib/crm/gohighlevel";
 
 interface ActionResult {
@@ -440,18 +440,13 @@ export async function signUpPractitioner(
     return { success: false, error: t("tooManyAttempts", { seconds: rl.retryAfterSeconds }) };
   }
 
-  const cities = Array.from(new Set(clinicAddresses.map((a) => a.city).filter(Boolean)));
+  const cities = clinicCities(clinicAddresses);
   // Clinic cities come from the fixed list only (client request, 2026-09) —
   // re-checked here so a typo can't reach the profile and miss every patient
   // searching that city.
   if (cities.some((city) => !isKnownCity(city))) {
     return { success: false, error: (await getTranslations("validation"))("selectCityFromList") };
   }
-  // #7 — street is optional, so a city-only clinic still gets stored. Only the
-  // city decides whether the row is real.
-  const formattedAddresses = clinicAddresses
-    .filter((a) => a.city)
-    .map((a) => (a.street ? `${a.city} - ${a.street}` : a.city));
   const admin = createAdminClient();
   // Same reasoning as the patient path: the language they registered in is the
   // one every later email — approval, rejection, new booking — is written in.
@@ -514,7 +509,11 @@ export async function signUpPractitioner(
           return { success: false, error: t("emailAlreadyRegistered") };
         }
       } else {
-        // Genuine confirmed duplicate — offer to resume by logging in.
+        // Genuine confirmed duplicate — offer to resume by logging in. The
+        // form sends that login on to /become-practitioner (client notes
+        // 2026-10-25): a patient account continues there as a therapist with
+        // the same login, and a therapist account is sent on to its own area,
+        // so the answer stays the same whichever kind of account owns it.
         return {
           success: false,
           canResume: true,
@@ -546,39 +545,21 @@ export async function signUpPractitioner(
       return { success: false, error: `DB user error: ${userError.message}` };
     }
 
-    // Create practitioner profile with draft status
-    const { error: profileError } = await admin
-      .from("practitioner_profiles")
-      .insert({
-        user_id: authData.user.id,
-        phone,
-        city: cities[0] ?? "",
-        clinic_cities: cities,
-        clinic_addresses: formattedAddresses,
-        home_visits: homeVisits,
-        verification_status: "draft",
-      });
+    // Create practitioner profile with draft status — the same helper a
+    // patient joining as a therapist uses (client notes 2026-10-25), so both
+    // start the onboarding wizard from the same row. It also stores the
+    // gender on the profile and the clinics' Places coordinates.
+    const { error: profileError } = await createDraftPractitionerProfile(admin, authData.user.id, {
+      phone,
+      clinicAddresses,
+      homeVisits,
+      gender,
+    });
 
     if (profileError) {
       console.error("Practitioner profile insert error:", profileError);
       return { success: false, error: `DB profile error: ${profileError.message}` };
     }
-
-    // Discovery's gender filter and PRD §8.1 matching read the profile, not
-    // the auth metadata above. A separate write so a database the 2026-10
-    // discovery migration hasn't reached yet (no column) can't fail the
-    // sign-up; that migration backfills from the metadata anyway.
-    if (gender === "male" || gender === "female" || gender === "other") {
-      const { error: genderError } = await admin
-        .from("practitioner_profiles")
-        .update({ gender })
-        .eq("user_id", authData.user.id);
-      if (genderError) console.error("[signUpPractitioner] gender not saved:", genderError.message);
-    }
-
-    // QA 2026-09-28 §4 — keep the Places coordinates so the clinics can be
-    // pinned on the discovery map. Best-effort; never fails the sign-up.
-    await saveClinicLocations(authData.user.id, clinicAddresses);
 
     // Best-effort verification email (same pattern as patient). A send failure
     // must NOT fail the signup — the account exists and the user can request a

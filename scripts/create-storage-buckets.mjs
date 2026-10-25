@@ -13,6 +13,13 @@
 //                              Must never be public.
 //   article-images   public  — article cover images (app/api/upload-article-image),
 //                              served via getPublicUrl()
+//   external-recommendations
+//                    PRIVATE — therapists' screenshots of recommendations from
+//                              elsewhere (client notes 2026-10-25). They show
+//                              third parties' names/photos and are moderated,
+//                              so pending/rejected ones must not be reachable;
+//                              read only through short-lived signed URLs
+//                              (lib/external-recommendations/server.ts).
 import { createClient } from "@supabase/supabase-js";
 import { requireEnv } from "./_env.mjs";
 
@@ -21,6 +28,7 @@ const BUCKETS = [
   { id: "certificates", public: true, fileSizeLimit: 10 * 1024 * 1024 },
   { id: "client-documents", public: false, fileSizeLimit: 10 * 1024 * 1024 },
   { id: "article-images", public: true, fileSizeLimit: 5 * 1024 * 1024 },
+  { id: "external-recommendations", public: false, fileSizeLimit: 5 * 1024 * 1024 },
 ];
 
 const admin = createClient(

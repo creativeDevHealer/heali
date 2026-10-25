@@ -3,6 +3,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { cityCentre, distanceKm } from "@/lib/constants/city-coordinates";
 import { geocodeCities, isGeocodingEnabled, type GeoPoint } from "./geocoding";
+import { boundsCentre, boundsContain, type MapBounds } from "./bounds";
 
 /**
  * Where a therapist's clinics are — QA 2026-09-28 §4 (map view and radius
@@ -191,7 +192,30 @@ const RADIUS_MAX_IDS = 300;
  * page; a minute-old picture of where clinics are is plenty.
  */
 const RADIUS_SCAN_TTL_MS = 60 * 1000;
-let radiusScan: { at: number; points: Map<string, ClinicPoint[]> } | null = null;
+let radiusScan: { at: number; points: Map<string, ClinicPoint[]>; scanned: number } | null = null;
+
+/**
+ * Every approved, public practitioner's clinic points — the same points the
+ * map pins (practitionerPoints), cached for a minute and shared by the radius
+ * and map-area filters. `scanned` counts the practitioners read, placed or
+ * not. Null when the read failed.
+ */
+async function scanClinicPoints(): Promise<{ points: Map<string, ClinicPoint[]>; scanned: number } | null> {
+  if (radiusScan && Date.now() - radiusScan.at < RADIUS_SCAN_TTL_MS) return radiusScan;
+  const { data, error } = await createAdminClient()
+    .from("practitioner_profiles")
+    .select("id, city, clinic_cities, clinic_addresses")
+    .eq("verification_status", "approved")
+    .eq("is_publicly_visible", true)
+    .limit(RADIUS_SCAN_LIMIT);
+  if (error) {
+    console.error("[clinic-locations] radius scan failed:", error.message);
+    return null;
+  }
+  const rows = (data ?? []) as PractitionerGeoRow[];
+  radiusScan = { at: Date.now(), points: await practitionerPoints(rows), scanned: rows.length };
+  return radiusScan;
+}
 
 /**
  * Ids of approved, public practitioners with a clinic within `radiusKm` of
@@ -203,23 +227,10 @@ export async function practitionerIdsWithin(
   radiusKm: number
 ): Promise<string[] | null> {
   if (!isGeocodingEnabled()) return null;
-  let points = radiusScan && Date.now() - radiusScan.at < RADIUS_SCAN_TTL_MS ? radiusScan.points : null;
-  if (!points) {
-    const { data, error } = await createAdminClient()
-      .from("practitioner_profiles")
-      .select("id, city, clinic_cities, clinic_addresses")
-      .eq("verification_status", "approved")
-      .eq("is_publicly_visible", true)
-      .limit(RADIUS_SCAN_LIMIT);
-    if (error) {
-      console.error("[clinic-locations] radius scan failed:", error.message);
-      return null;
-    }
-    points = await practitionerPoints((data ?? []) as PractitionerGeoRow[]);
-    radiusScan = { at: Date.now(), points };
-  }
+  const scan = await scanClinicPoints();
+  if (!scan) return null;
   const within: { id: string; km: number }[] = [];
-  for (const [id, list] of points) {
+  for (const [id, list] of scan.points) {
     const km = Math.min(...list.map((p) => distanceKm(centre, p)));
     if (km <= radiusKm) within.push({ id, km });
   }
@@ -276,6 +287,38 @@ export async function practitionerIdsNearPoint(centre: GeoPoint, radiusKm: numbe
     if (km <= radiusKm) within.push({ id: row.id, km });
   }
   return within
+    .sort((a, b) => a.km - b.km)
+    .slice(0, RADIUS_MAX_IDS)
+    .map((w) => w.id);
+}
+
+/**
+ * Practitioners with a clinic inside a map rectangle — client notes
+ * 2026-10-25, the map's "search this area". Measured against exactly the
+ * points the map pins (exact Places coordinates, else the city's centre), with
+ * or without the Maps key, so what the list keeps is what the map shows inside
+ * the frame.
+ *
+ * Null means "no narrowing": the rectangle holds every practitioner there is
+ * (the whole country in view), which also keeps a country-wide frame from
+ * becoming a few hundred ids in the request URL. Past RADIUS_MAX_IDS the ones
+ * nearest the frame's centre are kept, as the radius filter does.
+ */
+export async function practitionerIdsInBounds(bounds: MapBounds): Promise<string[] | null> {
+  const scan = await scanClinicPoints();
+  // Nothing to measure with: an empty list rather than silently everyone.
+  if (!scan) return [];
+  const centre = boundsCentre(bounds);
+  const inside: { id: string; km: number }[] = [];
+  for (const [id, list] of scan.points) {
+    const hits = list.filter((point) => boundsContain(bounds, point));
+    if (hits.length > 0) inside.push({ id, km: Math.min(...hits.map((p) => distanceKm(centre, p))) });
+  }
+  if (inside.length === scan.scanned && scan.scanned < RADIUS_SCAN_LIMIT) return null;
+  if (inside.length > RADIUS_MAX_IDS) {
+    console.warn("[clinic-locations] map area matched", inside.length, "— keeping the nearest", RADIUS_MAX_IDS);
+  }
+  return inside
     .sort((a, b) => a.km - b.km)
     .slice(0, RADIUS_MAX_IDS)
     .map((w) => w.id);

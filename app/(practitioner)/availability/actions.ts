@@ -9,6 +9,7 @@ import { fetchBookingExtras } from "@/lib/bookings/booking-extras";
 import type { BookingMinor } from "@/lib/bookings/minor";
 import { appNow } from "@/lib/availability/app-time";
 import { DEFAULT_SESSION_MINUTES } from "@/lib/availability/duration";
+import { isMissingTableError } from "@/lib/supabase/schema-errors";
 
 interface ActionResult {
   success: boolean;
@@ -27,13 +28,47 @@ export interface BlockedDate {
   blockedDate: string;
 }
 
-export async function fetchAvailability(): Promise<{
+/**
+ * Hours on one calendar date only — client notes 2026-10-25 ("allow the days
+ * the practitioner marks to be specifically for the current week OR
+ * recurring"). Added on top of the weekly hours; a block on that date wins.
+ */
+export interface DateAvailabilitySlot {
+  id: string;
+  /** "YYYY-MM-DD", Israel wall-clock. */
+  date: string;
+  startTime: string;
+  endTime: string;
+}
+
+export interface AvailabilityData {
   slots: AvailabilitySlot[];
   blocks: BlockedDate[];
-}> {
+  /** Today onwards — past dates no longer offer anything. */
+  dateSlots: DateAvailabilitySlot[];
+  /**
+   * False until db/migrations/2026-10-date-availability.sql has run; the page
+   * then offers weekly hours only, as before.
+   */
+  dateSlotsSupported: boolean;
+}
+
+const DATE_TABLE = "practitioner_date_availability";
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** A real calendar date in YYYY-MM-DD form (rejects 2026-02-30). */
+function isValidDate(date: string): boolean {
+  if (!DATE_RE.test(date)) return false;
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+}
+
+export async function fetchAvailability(): Promise<AvailabilityData> {
+  const empty: AvailabilityData = { slots: [], blocks: [], dateSlots: [], dateSlotsSupported: true };
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { slots: [], blocks: [] };
+  if (!user) return empty;
 
   // Get practitioner profile ID
   const { data: profile } = await supabase
@@ -42,9 +77,9 @@ export async function fetchAvailability(): Promise<{
     .eq("user_id", user.id)
     .single();
 
-  if (!profile) return { slots: [], blocks: [] };
+  if (!profile) return empty;
 
-  const [slotsRes, blocksRes] = await Promise.all([
+  const [slotsRes, blocksRes, datedRes] = await Promise.all([
     supabase
       .from("practitioner_availability")
       .select("id, weekday, start_time, end_time")
@@ -56,9 +91,33 @@ export async function fetchAvailability(): Promise<{
       .select("id, blocked_date")
       .eq("practitioner_id", profile.id)
       .order("blocked_date"),
+    // Today in Israel — the server's UTC date is yesterday's until 02:00/03:00.
+    supabase
+      .from(DATE_TABLE)
+      .select("id, date, start_time, end_time")
+      .eq("practitioner_id", profile.id)
+      .gte("date", appNow().date)
+      .order("date")
+      .order("start_time"),
   ]);
 
+  // Before the migration the table is missing: hide the feature rather than
+  // fail the page. Any other read error just shows no date-specific rows.
+  const dateSlotsSupported = !isMissingTableError(datedRes.error);
+  if (datedRes.error && dateSlotsSupported) {
+    console.error("[availability] reading date-specific hours failed:", datedRes.error);
+  }
+
   return {
+    dateSlotsSupported,
+    dateSlots: datedRes.error
+      ? []
+      : (datedRes.data ?? []).map((d: { id: string; date: string; start_time: string; end_time: string }) => ({
+          id: d.id,
+          date: d.date,
+          startTime: d.start_time,
+          endTime: d.end_time,
+        })),
     slots: (slotsRes.data ?? []).map((s) => ({
       id: s.id,
       weekday: s.weekday,
@@ -198,6 +257,95 @@ export async function removeBlockedDate(blockId: string): Promise<ActionResult> 
     .maybeSingle();
 
   if (error) return { success: false, error: t("unblockDateFailed") };
+  if (!data) return { success: false, error: t("unauthorized") };
+  return { success: true };
+}
+
+// ── Date-specific hours — client notes 2026-10-25. The therapist chooses
+// between "every week" (saveAvailabilitySlot above) and "only on this date".
+
+export async function saveDateAvailabilitySlot(
+  date: string,
+  startTime: string,
+  endTime: string
+): Promise<ActionResult & { id?: string }> {
+  const t = await getTranslations("actionErrors");
+  const tDates = await getTranslations("practitioner.calendar.specificDates.errors");
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { success: false, error: t("notSignedIn") };
+
+  if (!isValidDate(date)) return { success: false, error: tDates("invalidDate") };
+  // Israel's today, not the server's: a date already gone can never be booked,
+  // so saving hours on it would only clutter the list.
+  if (date < appNow().date) return { success: false, error: tDates("pastDate") };
+  if (!TIME_RE.test(startTime) || !TIME_RE.test(endTime) || startTime >= endTime) {
+    return { success: false, error: t("invalidTimeRange") };
+  }
+
+  const { data: profile } = await supabase
+    .from("practitioner_profiles")
+    .select("id")
+    .eq("user_id", user.id)
+    .single();
+
+  if (!profile) return { success: false, error: t("profileNotFound") };
+
+  // Same rule as the weekly rows: no overlapping ranges on one date. Overlap
+  // with the weekly hours is allowed — the slot generator merges the two.
+  const { data: existing, error: readError } = await supabase
+    .from(DATE_TABLE)
+    .select("start_time, end_time")
+    .eq("practitioner_id", profile.id)
+    .eq("date", date);
+  if (isMissingTableError(readError)) return { success: false, error: tDates("unavailable") };
+  if (readError) return { success: false, error: t("availabilitySaveFailed") };
+  const overlaps = (existing ?? []).some(
+    (s: { start_time: string; end_time: string }) => startTime < s.end_time && endTime > s.start_time
+  );
+  if (overlaps) return { success: false, error: t("availabilityOverlaps") };
+
+  const { data, error } = await supabase
+    .from(DATE_TABLE)
+    .insert({
+      practitioner_id: profile.id,
+      date,
+      start_time: startTime,
+      end_time: endTime,
+    })
+    .select("id")
+    .single();
+
+  if (isMissingTableError(error)) return { success: false, error: tDates("unavailable") };
+  if (error || !data) return { success: false, error: t("availabilitySaveFailed") };
+  // The page swaps its optimistic placeholder for this id, so a delete right
+  // after adding targets the real row.
+  return { success: true, id: data.id as string };
+}
+
+export async function deleteDateAvailabilitySlot(slotId: string): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { success: false, error: t("unauthorized") };
+
+  const { data: profile } = await supabase
+    .from("practitioner_profiles")
+    .select("id")
+    .eq("user_id", user.id)
+    .single();
+  if (!profile) return { success: false, error: t("unauthorized") };
+
+  // Scoped to the caller's practitioner_id, like deleteAvailabilitySlot.
+  const { data, error } = await supabase
+    .from(DATE_TABLE)
+    .delete()
+    .eq("id", slotId)
+    .eq("practitioner_id", profile.id)
+    .select("id")
+    .maybeSingle();
+
+  if (error) return { success: false, error: t("availabilityDeleteFailed") };
   if (!data) return { success: false, error: t("unauthorized") };
   return { success: true };
 }

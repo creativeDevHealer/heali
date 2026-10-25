@@ -6,15 +6,27 @@ import { requireAdmin } from "@/lib/auth/require-admin";
 import { sendEmail } from "@/lib/email/client";
 import { practitionerApprovedEmail, practitionerRejectedEmail } from "@/lib/email/templates";
 import { localeForUser } from "@/lib/email/locale";
+import { applyManagedLifecycleCopy } from "@/lib/email/managed-lifecycle";
 import { practitionerSuspensionEmail } from "@/lib/email/practitioner-templates";
 import { practitionerQrImageUrl, practitionerScanUrl } from "@/lib/qr/practitioner-qr";
+import { publicSiteUrl } from "@/lib/site-url";
 import {
   TAXONOMY_NAME_COLUMNS,
   localisedName,
   localisedNameMap,
 } from "@/lib/taxonomy/localised";
 import type { Locale } from "@/i18n/request";
-import { fetchTrackState, type Track, type TrackState } from "@/lib/tracks";
+import { trackStateOf, type Track, type TrackState } from "@/lib/tracks";
+import {
+  fetchOfferedScope,
+  fetchTrackPackageCatalogue,
+  namedPackages,
+} from "@/lib/packages/track-request";
+import {
+  isPackageRelevantTo,
+  type NamedPackage,
+  type TrackPackageOption,
+} from "@/lib/packages/track-packages";
 import { logAdminAction } from "@/lib/admin/audit";
 import { isMissingColumnError } from "@/lib/supabase/schema-errors";
 import { AWAITING_APPROVAL_STATUSES } from "@/lib/bookings/lifecycle";
@@ -598,14 +610,22 @@ export async function approvePractitioner(
     FIELD_LABELS[k] ? tLabels(FIELD_LABELS[k].key) : k
   );
 
-  const { subject, html } = practitionerApprovedEmail({
+  // Admin can add an opening paragraph and swap the subject from /admin/email
+  // (client notes 2026-10-25); it is laid above the template, which stays as is.
+  const { subject, html } = await applyManagedLifecycleCopy("practitioner_approved", emailLocale, practitionerApprovedEmail({
     practitionerName: user.full_name,
     qrImageUrl,
     scanUrl,
     changedFieldLabels: emailFieldLabels,
     isPublished: hasPhoto,
+    // Client notes 2026-10-25 — a gendered greeting and three links. The
+    // gender as approved, including an edit the admin made just now.
+    gender: ((updates.gender ?? before.gender) as string | null) ?? null,
+    siteUrl: publicSiteUrl(),
+    profileUrl: `${publicSiteUrl()}/practitioners/${practitionerId}`,
+    agreementUrl: `${publicSiteUrl()}/practitioner-agreement`,
     locale: emailLocale,
-  });
+  }));
   await sendEmail({ to: user.email, subject, html });
 
   return { success: true, changedFieldLabels };
@@ -974,10 +994,46 @@ export async function fetchPractitionerTreatmentTypes(
     .sort((a, b) => order[a.status] - order[b.status] || a.createdAt.localeCompare(b.createdAt));
 }
 
+/**
+ * What the admin tracks panel shows: the track facts, plus — client notes
+ * 2026-10-25 — the packages the request names and the ones Heali approved, and
+ * the catalogue to choose from when inviting (relevant packages first).
+ */
+export interface AdminTrackView extends TrackState {
+  requestedPackages: NamedPackage[];
+  approvedPackages: NamedPackage[];
+  packageOptions: (TrackPackageOption & { relevant: boolean })[];
+}
+
 /** Tracks — Agreement §3.1–3.2. Where a therapist stands on each. */
-export async function fetchPractitionerTracks(practitionerId: string): Promise<TrackState | null> {
+export async function fetchPractitionerTracks(practitionerId: string): Promise<AdminTrackView | null> {
   await requireAdmin();
-  return fetchTrackState(practitionerId);
+  const { data: row } = await createAdminClient()
+    .from("practitioner_profiles")
+    // `*` so this keeps working before the tracks / request migrations.
+    .select("*")
+    .eq("id", practitionerId)
+    .maybeSingle();
+  if (!row) return null;
+  const state = trackStateOf(row);
+  if (!state.packageChoiceSupported) {
+    return { ...state, requestedPackages: [], approvedPackages: [], packageOptions: [] };
+  }
+
+  const locale = (await getLocale()) as Locale;
+  const [catalogue, offered] = await Promise.all([
+    fetchTrackPackageCatalogue(locale),
+    fetchOfferedScope(practitionerId, row),
+  ]);
+  const packageOptions = catalogue
+    .map((p) => ({ ...p, relevant: isPackageRelevantTo(p, offered) }))
+    .sort((a, b) => Number(b.relevant) - Number(a.relevant));
+  return {
+    ...state,
+    requestedPackages: namedPackages(state.requestedPackageIds, catalogue),
+    approvedPackages: namedPackages(state.approvedPackageIds, catalogue),
+    packageOptions,
+  };
 }
 
 /**
@@ -986,21 +1042,56 @@ export async function fetchPractitionerTracks(practitionerId: string): Promise<T
  * packages track also needs the therapist's own request (lib/tracks.ts); an
  * approval given before they ask simply waits for it.
  *
+ * Client notes 2026-10-25 — approving the packages track records which
+ * packages: `packageIds` when the admin chose them (an invite, or a request
+ * that names none), otherwise the ones the request names. An invite has to
+ * name a package. Before the request migration it is the bare switch.
+ *
  * The therapist is told either way: a track decides which bookings they get.
  */
 export async function setPractitionerTrack(
   practitionerId: string,
   track: Track,
-  approved: boolean
+  approved: boolean,
+  packageIds?: string[]
 ): Promise<ActionResult> {
   const t = await getTranslations("actionErrors");
   await requireAdmin();
+  const admin = createAdminClient();
   const column = track === "package" ? "package_track_approved" : "private_track_approved";
+  const update: Record<string, unknown> = { [column]: approved, updated_at: new Date().toISOString() };
+  let packageNames: string[] = [];
+  let invited = false;
+
+  if (track === "package") {
+    const { data: row } = await admin
+      .from("practitioner_profiles")
+      .select("*")
+      .eq("id", practitionerId)
+      .maybeSingle();
+    const state = row ? trackStateOf(row) : null;
+    if (row && state?.packageChoiceSupported) {
+      if (approved) {
+        // Names in the therapist's language — they go into their notification.
+        const catalogue = await fetchTrackPackageCatalogue(await localeForUser(row.user_id as string));
+        const chosen = namedPackages(packageIds ?? state.requestedPackageIds, catalogue);
+        if (chosen.length === 0 && catalogue.length > 0) {
+          const tTrack = await getTranslations("packageTrack");
+          return { success: false, error: tTrack("adminChooseError") };
+        }
+        update.approved_package_ids = chosen.map((p) => p.id);
+        packageNames = chosen.map((p) => p.name);
+        invited = !state.packageRequested;
+      } else {
+        update.approved_package_ids = [];
+      }
+    }
+  }
 
   // Conditioned on the value changing, so a double-click can't notify twice.
-  const { data: changed, error } = await createAdminClient()
+  const { data: changed, error } = await admin
     .from("practitioner_profiles")
-    .update({ [column]: approved, updated_at: new Date().toISOString() })
+    .update(update)
     .eq("id", practitionerId)
     .neq(column, approved)
     .select("user_id");
@@ -1010,18 +1101,77 @@ export async function setPractitionerTrack(
   }
 
   if (changed && changed.length > 0) {
-    const { error: notifyError } = await createAdminClient().from("notifications").insert({
+    const { error: notifyError } = await admin.from("notifications").insert({
       user_id: changed[0].user_id as string,
       type: "track_updated",
-      payload: { track, approved, actionUrl: "/profile" },
+      payload: {
+        track,
+        approved,
+        actionUrl: "/profile",
+        // The notification names the packages, and says when it is an invite.
+        ...(packageNames.length > 0 ? { packageNames } : {}),
+        ...(invited ? { invited: true } : {}),
+      },
     });
     if (notifyError) console.error("[setPractitionerTrack] notification failed:", notifyError);
   }
   return { success: true };
 }
 
+/**
+ * A therapist already on the packages track asked to join more packages —
+ * client notes 2026-10-25. Approves the requested ones not yet approved and
+ * tells the therapist which.
+ */
+export async function approveRequestedPackages(practitionerId: string): Promise<ActionResult> {
+  const t = await getTranslations("actionErrors");
+  await requireAdmin();
+  const admin = createAdminClient();
+  const { data: row } = await admin
+    .from("practitioner_profiles")
+    .select("*")
+    .eq("id", practitionerId)
+    .maybeSingle();
+  const state = row ? trackStateOf(row) : null;
+  if (!row || !state?.packageChoiceSupported || !state.packageApproved) {
+    return { success: false, error: t("practitionerUpdateFailed") };
+  }
+
+  const catalogue = await fetchTrackPackageCatalogue(await localeForUser(row.user_id as string));
+  const added = namedPackages(
+    state.requestedPackageIds.filter((id) => !state.approvedPackageIds.includes(id)),
+    catalogue
+  );
+  if (added.length === 0) return { success: true };
+
+  const { data: changed, error } = await admin
+    .from("practitioner_profiles")
+    .update({
+      approved_package_ids: [...new Set([...state.approvedPackageIds, ...added.map((p) => p.id)])],
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", practitionerId)
+    .eq("package_track_approved", true)
+    .select("user_id");
+  if (error) {
+    console.error("[approveRequestedPackages] update failed:", error);
+    return { success: false, error: t("practitionerUpdateFailed") };
+  }
+  if (changed && changed.length > 0) {
+    const { error: notifyError } = await admin.from("notifications").insert({
+      user_id: changed[0].user_id as string,
+      type: "track_updated",
+      payload: { track: "package", approved: true, actionUrl: "/profile", packageNames: added.map((p) => p.name) },
+    });
+    if (notifyError) console.error("[approveRequestedPackages] notification failed:", notifyError);
+  }
+  return { success: true };
+}
+
 export interface PractitionerFullEdits extends PractitionerEdits {
   full_name?: string;
+  /** The login and contact address — client notes 2026-10-25. */
+  email?: string;
   display_name?: string;
   business_number?: string;
   vat_status?: string;
@@ -1061,6 +1211,7 @@ export async function updatePractitionerDetails(
 
   const {
     full_name,
+    email,
     display_name,
     business_number,
     vat_status,
@@ -1089,6 +1240,36 @@ export async function updatePractitionerDetails(
       .from("practitioner_profiles")
       .update({ display_name: display_name.trim(), updated_at: new Date().toISOString() })
       .eq("id", practitionerId);
+  }
+
+  // Client notes 2026-10-25 — admin needs to correct a practitioner's email.
+  // It is their login, so it changes in auth first (confirmed, like the
+  // patient-side edit in admin/patients) and then on the users row.
+  if (email !== undefined) {
+    const nextEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(nextEmail)) {
+      return { success: false, error: t("invalidEmailAddress") };
+    }
+    const { data: current } = await supabase
+      .from("users")
+      .select("email")
+      .eq("id", profile.user_id)
+      .maybeSingle();
+    if (current && (current.email as string).toLowerCase() !== nextEmail) {
+      const { error } = await supabase.auth.admin.updateUserById(profile.user_id as string, {
+        email: nextEmail,
+        email_confirm: true,
+      });
+      if (error) {
+        const taken = (error.message ?? "").toLowerCase().includes("already");
+        return { success: false, error: taken ? t("emailAlreadyInUse") : t("profileDetailsUpdateFailed") };
+      }
+      const { error: rowError } = await supabase
+        .from("users")
+        .update({ email: nextEmail, updated_at: new Date().toISOString() })
+        .eq("id", profile.user_id);
+      if (rowError) return { success: false, error: t("profileDetailsUpdateFailed") };
+    }
   }
 
   if (full_name !== undefined) {

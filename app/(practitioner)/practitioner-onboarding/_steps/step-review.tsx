@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { AlertTriangle, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { submitForApproval } from "../actions";
+import { submitForApproval, fetchPackageTrackOptions } from "../actions";
+import { useQuery } from "@tanstack/react-query";
+import { PACKAGE_TRACK_OPTIONS_KEY } from "@/components/practitioner/package-track-picker";
 import type { BioValues } from "@/lib/validations/practitioner-onboarding";
 import { useLanguageLabel } from "./step-languages";
 import { ONBOARDING_STEP, REQUIRED_INVOICES } from "./step-order";
@@ -75,8 +77,19 @@ export function StepReview({
   const tCommon = useTranslations("common");
   const tProfile = useTranslations("practitioner.profile");
   const languageLabel = useLanguageLabel();
+  const tTrack = useTranslations("packageTrack");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  // Client notes 2026-10-25 — the packages the request names, read the same
+  // way as the picker on step 2 (which refreshes this after saving).
+  const { data: trackOptions } = useQuery({
+    queryKey: PACKAGE_TRACK_OPTIONS_KEY,
+    queryFn: fetchPackageTrackOptions,
+    enabled: packageModelEnabled,
+  });
+  const requestedPackageNames = (trackOptions?.packages ?? [])
+    .filter((p) => trackOptions?.requestedIds.includes(p.id))
+    .map((p) => p.name);
 
   // The same checks submitForApproval makes, listed up front with a way to each
   // step — a single "complete your profile" error left the therapist guessing.
@@ -227,6 +240,11 @@ export function StepReview({
           <p className="mt-3 border-t border-border-input pt-3 text-[13px] text-[#666]">
             {packageModelEnabled ? tReview("packageModelOn") : tReview("packageModelOff")}
           </p>
+          {packageModelEnabled && requestedPackageNames.length > 0 && (
+            <p className="mt-1 break-words text-[13px] text-[#666]">
+              {tTrack("reviewPackages", { packages: requestedPackageNames.join(", ") })}
+            </p>
+          )}
         </ReviewCard>
 
         <ReviewCard

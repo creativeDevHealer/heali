@@ -2,12 +2,14 @@
 
 import { Suspense, useState, useMemo } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { SlidersHorizontal, ChevronDown, LayoutGrid, Map as MapIcon } from "lucide-react";
 import { PractitionerCard } from "@/components/shared/practitioner-card";
 import { DiscoveryFilters, type FilterValues } from "@/components/shared/discovery-filters";
 import { PractitionerMap } from "@/components/shared/practitioner-map";
+import { MapAreaChip, MapAreaControls } from "@/components/shared/map-area-controls";
 import { EmptyState } from "@/components/shared/empty-state";
+import type { MapBounds } from "@/lib/maps/bounds";
 import { CARD_GRID_WITH_SIDEBAR, PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
@@ -69,10 +71,17 @@ function DiscoveryContent() {
   const [ownQuery, setOwnQuery] = useState<string | null>(null);
   const [seenQuery, setSeenQuery] = useState(query);
   const [filtersVersion, setFiltersVersion] = useState(0);
+  // Client notes 2026-10-25 — filtering by the map. The area the visitor
+  // moved the map to and hasn't searched yet (shows "search this area"), and
+  // whether every move searches straight away (off by default, like Airbnb).
+  // Neither is a filter, so neither is in the address.
+  const [pendingArea, setPendingArea] = useState<MapBounds | null>(null);
+  const [searchAsMove, setSearchAsMove] = useState(false);
   if (query !== seenQuery) {
     setSeenQuery(query);
     if (query !== ownQuery) setFiltersVersion((v) => v + 1);
     setOwnQuery(null);
+    setPendingArea(null);
   }
 
   // What the sidebar starts from — the filters actually in force, so the
@@ -86,12 +95,26 @@ function DiscoveryContent() {
    * without a server round trip or a reload — Next.js picks the address up
    * from the history API and this component re-renders with it.
    */
-  const showList = (params: PractitionerSearchParams, nextView: DiscoveryView = view) => {
+  const showList = (
+    params: PractitionerSearchParams,
+    nextView: DiscoveryView = view,
+    {
+      replace = false,
+      resetSidebar = false,
+    }: {
+      /** Replace the history entry instead of adding one ("search as the map moves"). */
+      replace?: boolean;
+      /** The sidebar's fields changed under it, so it starts again from the address. */
+      resetSidebar?: boolean;
+    } = {}
+  ) => {
     const next = discoveryQueryString({ params, view: nextView, matched: isMatchedView });
     if (sameQuery(next, query)) return;
     // As useSearchParams will report it back, so this write is recognised.
-    setOwnQuery(new URLSearchParams(next).toString());
-    window.history.pushState(null, "", next ? `${pathname}?${next}` : pathname);
+    setOwnQuery(resetSidebar ? null : new URLSearchParams(next).toString());
+    const url = next ? `${pathname}?${next}` : pathname;
+    if (replace) window.history.replaceState(null, "", url);
+    else window.history.pushState(null, "", url);
   };
   const setView = (nextView: DiscoveryView) => showList(searchParams, nextView);
 
@@ -111,7 +134,19 @@ function DiscoveryContent() {
     queryKey: ["practitioner-map", mapParams],
     queryFn: () => fetchPractitionerMap(mapParams),
     enabled: showMap,
+    // Client notes 2026-10-25 — the pins stay while a moved or searched map
+    // area loads, instead of the map blanking under a spinner on every move.
+    placeholderData: keepPreviousData,
   });
+
+  // PractitionerMap shows an empty state instead of a map when it has no pins,
+  // no searched centre and no map area to frame.
+  const googleMapBlank =
+    useGoogleMap &&
+    !isMapLoading &&
+    (mapData?.practitioners.length ?? 0) === 0 &&
+    !mapData?.centre &&
+    !searchParams.bounds;
 
   const practitioners = data?.practitioners ?? [];
   const total = data?.total ?? 0;
@@ -143,8 +178,50 @@ function DiscoveryContent() {
           : undefined,
       minRating: filters.minRating > 0 ? filters.minRating : undefined,
       radiusKm: (near || filters.city) && filters.radiusKm > 0 ? filters.radiusKm : undefined,
+      // Client notes 2026-10-25 — the map area stays with the other filters,
+      // until a city, area or "near me" is chosen: that is a new place to
+      // look, and ANDing it with the old map frame would usually show nobody.
+      bounds: near || filters.city || filters.areaId ? undefined : searchParams.bounds,
       page: 1,
     });
+  };
+
+  /**
+   * Client notes 2026-10-25 — "search this area": the list and the map keep
+   * the therapists with a clinic inside the visible map, with every other
+   * filter as it was. The map frame is the place now, so it replaces the city,
+   * area and "near me" (as on Airbnb, where moving the map replaces the
+   * destination) — otherwise panning from Tel Aviv to Haifa would show nobody.
+   */
+  const handleSearchArea = (area: MapBounds, { auto = false }: { auto?: boolean } = {}) => {
+    setPendingArea(null);
+    const hadPlace = Boolean(searchParams.city || searchParams.areaId || searchParams.nearLat !== undefined);
+    showList(
+      {
+        ...searchParams,
+        bounds: area,
+        city: undefined,
+        areaId: undefined,
+        nearLat: undefined,
+        nearLng: undefined,
+        radiusKm: undefined,
+        page: 1,
+      },
+      view,
+      // Searching as the map moves would otherwise leave a history entry per
+      // drag; only the first search of a run is one.
+      { replace: auto && searchParams.bounds !== undefined, resetSidebar: hadPlace }
+    );
+  };
+
+  const handleUserMove = (area: MapBounds) => {
+    if (searchAsMove) handleSearchArea(area, { auto: true });
+    else setPendingArea(area);
+  };
+
+  const handleClearArea = () => {
+    setPendingArea(null);
+    showList({ ...searchParams, bounds: undefined, page: 1 });
   };
 
   // "Reset filters" empties the address of filters. The package being
@@ -256,6 +333,14 @@ function DiscoveryContent() {
         <div className="flex gap-8">
           {/* Main content — placed first in DOM so it sits on the RIGHT in RTL */}
           <main className="flex-1 min-w-0">
+            {/* Client notes 2026-10-25 — the map-area filter, removable from
+                the list as well as the map. */}
+            {searchParams.bounds && (
+              <div className="mb-4 flex">
+                <MapAreaChip onClear={handleClearArea} />
+              </div>
+            )}
+
             {/* Desktop sort bar */}
             <div className="hidden lg:flex items-center justify-between mb-6">
               <div className="flex items-center gap-2">
@@ -289,23 +374,41 @@ function DiscoveryContent() {
             </div>
 
             {/* QA 2026-09-28 §4 — map view: same filters, every match pinned */}
-            {showMap && (useGoogleMap ? (
-              <PractitionerMap
-                practitioners={mapData?.practitioners ?? []}
-                centre={mapData?.centre ?? null}
-                radiusKm={searchParams.radiusKm}
-                isLoading={isMapLoading}
-                redeemPackageId={searchParams.walletPackageId}
-              />
-            ) : (
-              <PractitionerMapOpen
-                practitioners={mapData?.practitioners ?? []}
-                centre={mapData?.centre ?? null}
-                radiusKm={searchParams.radiusKm}
-                isLoading={isMapLoading}
-                redeemPackageId={searchParams.walletPackageId}
-              />
-            ))}
+            {showMap && (
+              <div className="relative">
+                {useGoogleMap ? (
+                  <PractitionerMap
+                    practitioners={mapData?.practitioners ?? []}
+                    centre={mapData?.centre ?? null}
+                    radiusKm={searchParams.radiusKm}
+                    isLoading={isMapLoading}
+                    redeemPackageId={searchParams.walletPackageId}
+                    areaBounds={searchParams.bounds ?? null}
+                    onUserMove={handleUserMove}
+                  />
+                ) : (
+                  <PractitionerMapOpen
+                    practitioners={mapData?.practitioners ?? []}
+                    centre={mapData?.centre ?? null}
+                    radiusKm={searchParams.radiusKm}
+                    isLoading={isMapLoading}
+                    redeemPackageId={searchParams.walletPackageId}
+                    areaBounds={searchParams.bounds ?? null}
+                    onUserMove={handleUserMove}
+                  />
+                )}
+                {/* Client notes 2026-10-25 — filtering by the map. Not over
+                    the Google map's empty state, where there is no map. */}
+                {!googleMapBlank && (
+                  <MapAreaControls
+                    pending={pendingArea !== null}
+                    searchAsMove={searchAsMove}
+                    onSearchArea={() => pendingArea && handleSearchArea(pendingArea)}
+                    onSearchAsMoveChange={setSearchAsMove}
+                  />
+                )}
+              </div>
+            )}
 
             {/* Loading — the first load, or a new filter after an empty result */}
             {!showMap && (isLoading || (isPlaceholderData && isFetching && practitioners.length === 0)) && (

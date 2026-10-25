@@ -35,17 +35,27 @@ interface PractitionerHeaderProps {
   userName?: string;
   userAvatarUrl?: string;
   userId?: string;
+  /**
+   * True for a patient who also joined as a therapist (client notes
+   * 2026-10-25) — the menu then leads back to their patient area too.
+   */
+  isAlsoPatient?: boolean;
 }
 
 export function PractitionerHeader({
   userName = "",
   userAvatarUrl,
   userId = "",
+  isAlsoPatient = false,
 }: PractitionerHeaderProps) {
   const t = useTranslations("practitioner");
+  const tJoin = useTranslations("becomePractitioner.nav");
   const tNav = useTranslations("nav");
   const pathname = usePathname();
   const router = useRouter();
+  // Client notes 2026-10-25 — during onboarding none of these pages is open
+  // yet (middleware sends them back to the wizard), so the bar only confused.
+  const showNav = !pathname.startsWith("/practitioner-onboarding");
 
   return (
     <header className="sticky top-0 z-50 w-full">
@@ -87,10 +97,17 @@ export function PractitionerHeader({
                 </Avatar>
                 <ChevronDown className="size-4 text-white/70" />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuContent align="end" className="w-56 max-w-[calc(100vw-32px)]">
                 <DropdownMenuItem onClick={() => router.push("/profile")}>
                   {t("personalArea")}
                 </DropdownMenuItem>
+                {/* Their bookings, wallet and packages live on the patient
+                    side of the same account. */}
+                {isAlsoPatient && (
+                  <DropdownMenuItem onClick={() => router.push("/home")}>
+                    <span className="whitespace-normal">{tJoin("patientArea")}</span>
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={() => signOut()}
@@ -105,10 +122,13 @@ export function PractitionerHeader({
         </div>
       </div>
 
-      {/* Nav bar — white */}
+      {/* Nav bar — white. Client notes 2026-10-25: on phones the single
+          scrolling row cut the last label mid-word ("הבי…") with no sign it
+          scrolled, so phones get the six items as a 3×2 grid instead. */}
+      {showNav && (
       <div className="w-full border-b border-border bg-white">
         <div className={cn(PAGE_CONTAINER, "flex min-h-[50px] items-center")}>
-          <nav className="flex min-w-0 items-center gap-5 overflow-x-auto py-3 md:gap-10 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <nav className="grid w-full grid-cols-3 gap-x-2 gap-y-1 py-2 md:flex md:w-auto md:min-w-0 md:items-center md:gap-10 md:py-3">
             {NAV_ITEMS.map((item) => {
               const active =
                 item.href === "/dashboard"
@@ -119,7 +139,7 @@ export function PractitionerHeader({
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    "relative shrink-0 text-[14px] md:text-[16px] text-foreground transition-colors hover:text-primary whitespace-nowrap pb-[2px]",
+                    "relative py-1 text-center text-[13px] text-foreground transition-colors hover:text-primary whitespace-nowrap pb-[2px] md:shrink-0 md:py-0 md:text-start md:text-[16px]",
                     active ? "font-semibold" : "font-light"
                   )}
                 >
@@ -133,6 +153,7 @@ export function PractitionerHeader({
           </nav>
         </div>
       </div>
+      )}
     </header>
   );
 }

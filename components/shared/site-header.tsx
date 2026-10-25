@@ -3,6 +3,7 @@ import { PatientHeader } from "@/components/patient/patient-header";
 import { PractitionerHeader } from "@/components/practitioner/practitioner-header";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { createClient } from "@/lib/supabase/server";
+import { getPractitionerCapability } from "@/lib/auth/practitioner-capability";
 
 /**
  * The header for a page anyone can open — the visitor's own when signed in,
@@ -30,12 +31,21 @@ export async function SiteHeader() {
     const name = userData?.full_name ?? "";
 
     if (userData?.role === "patient") {
-      const { data: profile } = await supabase
-        .from("patient_profiles")
-        .select("profile_photo_url")
-        .eq("user_id", user.id)
-        .single();
-      return <PatientHeader userName={name} userAvatarUrl={profile?.profile_photo_url ?? ""} userId={user.id} />;
+      // The practitioner profile tells the header whether to offer joining as
+      // a therapist or the way into their therapist area (client notes
+      // 2026-10-25).
+      const [{ data: profile }, capability] = await Promise.all([
+        supabase.from("patient_profiles").select("profile_photo_url").eq("user_id", user.id).single(),
+        getPractitionerCapability(supabase, user.id),
+      ]);
+      return (
+        <PatientHeader
+          userName={name}
+          userAvatarUrl={profile?.profile_photo_url ?? ""}
+          userId={user.id}
+          practitionerStatus={capability?.verificationStatus ?? null}
+        />
+      );
     }
 
     if (userData?.role === "practitioner") {

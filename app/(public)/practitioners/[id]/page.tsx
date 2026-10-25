@@ -13,6 +13,8 @@ import { TrackOnMount } from "@/components/analytics/track-on-mount";
 import { CARD_GRID_WITH_SIDEBAR, PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 import { fetchPractitionerById, fetchPractitionerReviews, fetchSimilarPractitioners, fetchPractitionerCertificates, fetchPractitionerArticles, fetchPractitionerOfferings, fetchPackageSessionPrice } from "./actions";
 import { ReviewsSection } from "./reviews-section";
+import { ExternalRecommendationsGallery } from "./external-recommendations-gallery";
+import { fetchApprovedExternalRecommendations } from "@/lib/external-recommendations/server";
 import { BOOKING_PACKAGE_PARAM, bookingHref, carriedPackageId } from "@/lib/packages/book-with-package";
 import { redeemHref } from "@/lib/packages/redeem-link";
 
@@ -54,13 +56,15 @@ export default async function PractitionerProfilePage({ params, searchParams }: 
   const { id } = await params;
   const carried = (await searchParams)?.[BOOKING_PACKAGE_PARAM];
   const redeemPackageId = carriedPackageId(typeof carried === "string" ? carried : null);
-  const [practitioner, reviewsPage, certificates, articles, offerings] = await Promise.all([
+  const [practitioner, reviewsPage, certificates, articles, offerings, externalRecommendations] = await Promise.all([
     fetchPractitionerById(id),
     // The first few; "view all" loads the rest (ReviewsSection).
     fetchPractitionerReviews(id, { limit: INITIAL_REVIEWS }),
     fetchPractitionerCertificates(id),
     fetchPractitionerArticles(id),
     fetchPractitionerOfferings(id),
+    // Client notes 2026-10-25 — approved screenshots only; [] before the migration.
+    fetchApprovedExternalRecommendations(id),
   ]);
 
   if (!practitioner) {
@@ -359,6 +363,11 @@ export default async function PractitionerProfilePage({ params, searchParams }: 
               initialReviews={reviewsPage.reviews}
               total={reviewsPage.total}
             />
+
+            {/* Client notes 2026-10-25 — screenshots of recommendations the
+                therapist received elsewhere, admin-approved. Its own section
+                with no stars: it never feeds the rating above. */}
+            <ExternalRecommendationsGallery items={externalRecommendations} />
 
             {/* Similar practitioners */}
             {similar.length > 0 && (

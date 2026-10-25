@@ -12,7 +12,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * the log. Failures are logged and swallowed; this never throws.
  */
 
-export type AuditEntity = "practitioner" | "article" | "review";
+// "external_recommendation" — a therapist's screenshot of a recommendation from
+// elsewhere (client notes 2026-10-25).
+export type AuditEntity = "practitioner" | "article" | "review" | "external_recommendation";
 
 type AuditValue = string | number | boolean | null | undefined;
 

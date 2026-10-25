@@ -39,7 +39,7 @@ export function HealiAssistant() {
         type="button"
         onClick={() => setIsOpen(true)}
         aria-label={t("launcher")}
-        className="fixed bottom-6 end-6 z-50 flex h-14 items-center gap-2 rounded-full bg-primary px-5 text-[15px] font-medium text-white shadow-lg transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
+        className="fixed bottom-4 end-4 z-50 flex h-11 items-center gap-2 rounded-full bg-primary px-3.5 text-[15px] font-medium text-white shadow-lg transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 sm:h-14 sm:px-5 md:bottom-6 md:end-6"
       >
         <Sparkles className="size-5" />
         <span className="hidden sm:inline">{t("launcher")}</span>

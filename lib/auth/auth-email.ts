@@ -8,6 +8,7 @@ import {
   therapistWelcomeEmail,
   verificationCodeEmail,
 } from "@/lib/email/auth-templates";
+import { managedCopyFor } from "@/lib/email/managed-lifecycle";
 import { publicSiteUrl } from "@/lib/site-url";
 import type { Locale } from "@/i18n/request";
 
@@ -73,7 +74,9 @@ export async function sendVerificationCode(email: string, locale: Locale): Promi
   // what "verify your email" should hand out.
   if (data.user?.email_confirmed_at) return { success: false, alreadyVerified: true };
 
-  const template = verificationCodeEmail({ code: data.properties.email_otp, locale });
+  // Admin-edited subject and opening line, when set — client notes 2026-10-25.
+  const copy = await managedCopyFor("auth_verification_code", locale);
+  const template = verificationCodeEmail({ code: data.properties.email_otp, locale, copy });
   const sent = await sendEmail({ to: email, ...template });
   if (sent.success) return { success: true };
 
@@ -117,7 +120,8 @@ export async function sendPasswordResetEmail(email: string, locale: Locale): Pro
 
   const link = await passwordLink(email);
   if (!link) return;
-  const template = passwordResetEmail({ link, locale });
+  const copy = await managedCopyFor("auth_password_reset", locale);
+  const template = passwordResetEmail({ link, locale, copy });
   await sendEmail({ to: email, ...template });
 }
 
@@ -144,7 +148,8 @@ export async function sendTherapistWelcomeEmail(
   const link = await passwordLink(email);
   if (!link) return false;
   const renewUrl = `${publicSiteUrl()}/forgot-password?email=${encodeURIComponent(email)}`;
-  const template = therapistWelcomeEmail({ name, email, link, renewUrl, locale });
+  const copy = await managedCopyFor("therapist_invite", locale);
+  const template = therapistWelcomeEmail({ name, email, link, renewUrl, locale, copy });
   const sent = await sendEmail({ to: email, ...template });
   return sent.success;
 }

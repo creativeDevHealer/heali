@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { EmptyState } from "@/components/shared/empty-state";
 import { fetchMyReviews } from "./actions";
+import { ExternalRecommendationsSection } from "./external-recommendations-section";
 import { NARROW_COLUMN, PAGE_BODY_Y, PAGE_CONTAINER } from "@/components/shared/page-container";
 
 /** Dates follow the active UI language, not the Hebrew-first default. */
@@ -111,6 +112,10 @@ export default function MyReviewsPage() {
           ))}
         </div>
       )}
+
+      {/* Client notes 2026-10-25 — screenshots of recommendations from
+          elsewhere, so a new therapist doesn't start with an empty page. */}
+      <ExternalRecommendationsSection />
       </div>
     </div>
   );

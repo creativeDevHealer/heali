@@ -2,17 +2,20 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/require-admin";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import type { OutcomeReport } from "@/lib/bookings/lifecycle";
+import type { Locale } from "@/i18n/request";
+import { idListOf } from "@/lib/packages/track-packages";
+import { fetchTrackPackageCatalogue, namedPackages } from "@/lib/packages/track-request";
 
 /**
  * Admin Pending Approvals — therapist notes #73–#75.
  *
  * One real-time action queue for everything waiting on admin. The note lists
- * seven categories; five have storage today. "Profile changes" needs per-field
- * change tracking and "Monthly receipts" needs My Income (#57–72) — both are
- * returned with a zero count rather than hidden, because #75 is explicit that
- * a category showing 0 still shows.
+ * seven categories. "Monthly receipts" are the therapists' uploaded receipts
+ * (client notes 2026-10-25). A category with nothing waiting is returned with a
+ * zero count rather than hidden, because #75 is explicit that a category
+ * showing 0 still shows.
  */
 export type PendingCategory =
   | "new_therapist"
@@ -85,6 +88,8 @@ export async function fetchPendingQueue(): Promise<PendingQueue> {
   const t = await getTranslations("actionLabels");
   const tPlus = await getTranslations("adminPlus");
   const tLife = await getTranslations("bookingLifecycle.pending");
+  const tReceipts = await getTranslations("adminReceipts");
+  const tTrack = await getTranslations("packageTrack");
   await requireAdmin();
   const admin = createAdminClient();
 
@@ -183,16 +188,60 @@ export async function fetchPendingQueue(): Promise<PendingQueue> {
   // Agreement §3.1 — a therapist asked to join the packages track and Heali
   // hasn't approved it yet. Read on its own so a database before the tracks
   // migration just shows none.
-  const { data: trackRequests } = await admin
-    .from("practitioner_profiles")
-    .select("id, display_name, updated_at")
-    .eq("package_model_enabled", true)
-    .eq("package_track_approved", false);
+  //
+  // Client notes 2026-10-25 — the item names the packages the request is for,
+  // and a therapist already on the track who asks for more packages is a
+  // request too. `*` so a database before the request migration reads as
+  // requests that name nothing (the label then stays the generic one).
+  const [{ data: trackRequests }, { data: onTrack }] = await Promise.all([
+    admin
+      .from("practitioner_profiles")
+      .select("*")
+      .eq("package_model_enabled", true)
+      .eq("package_track_approved", false),
+    admin
+      .from("practitioner_profiles")
+      .select("*")
+      .eq("package_model_enabled", true)
+      .eq("package_track_approved", true),
+  ]);
+  const additionalRequests = (onTrack ?? [])
+    .map((p) => {
+      const approvedIds = idListOf(p.approved_package_ids);
+      // Only where Heali recorded an approval to compare against.
+      const extra = approvedIds.length > 0
+        ? idListOf(p.requested_package_ids).filter((id) => !approvedIds.includes(id))
+        : [];
+      return { profile: p, extra };
+    })
+    .filter((r) => r.extra.length > 0);
+  const anyPackageIds =
+    additionalRequests.length > 0 || (trackRequests ?? []).some((p) => idListOf(p.requested_package_ids).length > 0);
+  const catalogue = anyPackageIds ? await fetchTrackPackageCatalogue((await getLocale()) as Locale) : [];
+  const packageNames = (ids: string[]) => namedPackages(ids, catalogue).map((p) => p.name).join(", ");
+
   for (const p of trackRequests ?? []) {
+    const requested = packageNames(idListOf(p.requested_package_ids));
     items.push({
       id: `${p.id}:package-track`,
       category: "profile_change",
-      label: tPlus("pending.packageTrackRequest"),
+      label: requested
+        ? tTrack("pendingRequestWithPackages", { packages: requested })
+        : tPlus("pending.packageTrackRequest"),
+      therapistName: (p.display_name as string) ?? "",
+      therapistId: p.id as string,
+      createdAt: p.updated_at as string,
+      href: `/admin/practitioners/${p.id}`,
+    });
+  }
+  for (const { profile: p, extra } of additionalRequests) {
+    const requested = packageNames(extra);
+    // A package deleted from the catalogue since leaves nothing to approve.
+    if (!requested) continue;
+    items.push({
+      id: `${p.id}:package-track`,
+      category: "profile_change",
+      label: tTrack("pendingAdditionalPackages", { packages: requested }),
       therapistName: (p.display_name as string) ?? "",
       therapistId: p.id as string,
       createdAt: p.updated_at as string,
@@ -245,6 +294,32 @@ export async function fetchPendingQueue(): Promise<PendingQueue> {
       createdAt: (b.outcome_reported_at as string) ?? "",
       // Reviewed in the section at the top of this same page.
       href: "/admin/pending#outcome-reports",
+    });
+  }
+
+  // Client notes 2026-10-25 — "Monthly receipts" finally has storage: a
+  // therapist's uploaded receipt waiting for an admin to check it. Read on its
+  // own so a database before the receipts migration just shows none.
+  const { data: receipts } = await admin
+    .from("practitioner_receipts")
+    .select("id, practitioner_id, period_start, submitted_at, practitioner_profiles!inner ( display_name )")
+    .eq("status", "submitted");
+  const receiptDateLocale = (await getLocale()) === "he" ? "he-IL" : "en-GB";
+  for (const r of receipts ?? []) {
+    const profile = r.practitioner_profiles as unknown as { display_name: string | null } | null;
+    const [year, month] = String(r.period_start).split("-").map(Number);
+    const period = new Date(year, (month || 1) - 1, 1).toLocaleDateString(receiptDateLocale, {
+      month: "long",
+      year: "numeric",
+    });
+    items.push({
+      id: `${r.id}:receipt`,
+      category: "monthly_receipt",
+      label: tReceipts("pendingItem", { period }),
+      therapistName: profile?.display_name ?? "",
+      therapistId: r.practitioner_id as string,
+      createdAt: r.submitted_at as string,
+      href: "/admin/invoices",
     });
   }
 
